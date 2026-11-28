@@ -28,8 +28,10 @@ import (
 // Settings writes the same preferences.
 
 const (
-	windowW = 1000
-	windowH = 680
+	// The default window is exactly one design frame, so a 100% display gets
+	// the layout at its authored size.
+	windowW = designWidth
+	windowH = designHeight
 
 	wmDestroy    = 0x0002
 	wmClose      = 0x0010
