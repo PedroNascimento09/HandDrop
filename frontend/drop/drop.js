@@ -982,9 +982,12 @@
       if (!response.ok) {
         const gate = await response.json().catch(() => ({}));
         const left = Number(gate.attempts_left);
-        el.pinError.textContent = Number.isFinite(left) && left > 0
-          ? `Wrong PIN. ${left} ${left === 1 ? 'attempt' : 'attempts'} left.`
-          : 'Wrong PIN. Check Settings → Security on the PC.';
+        el.pinError.textContent = 'Wrong PIN.';
+        // Keep the counter and the error in agreement: one says what went
+        // wrong, the other how many tries this phone still has.
+        el.pinAttempts.textContent = Number.isFinite(left) && left > 0
+          ? `${left} of 5 attempts left on this phone.`
+          : 'Check Settings → Security on the PC.';
         el.pinError.hidden = false;
         el.pinInput.select();
         return;
