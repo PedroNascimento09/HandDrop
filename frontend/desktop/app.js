@@ -118,6 +118,7 @@
     hotkey: 'Ctrl+Shift+V',
     receiveHotkey: 'Ctrl+Shift+R',
     pinSet: false,
+    pendingEnable: false,
     folderDefault: '',
     receiveFolder: '',
     receiveZip: false,
@@ -318,7 +319,9 @@
     const wasSecurityMode = state.securityMode;
     state.securityMode = Boolean(data.security_mode);
     if (state.securityMode && !wasSecurityMode) state.pinVerified = false;
-    if (!el.securityMode.matches(':focus')) el.securityMode.checked = state.securityMode;
+    if (!state.pendingEnable && !el.securityMode.matches(':focus')) {
+      el.securityMode.checked = state.securityMode;
+    }
     syncSecurityPanel();
 
     if (previousAddress && state.address && previousAddress !== state.address) {
@@ -972,7 +975,9 @@
   };
 
   const syncSecurityPanel = () => {
-    el.pinSetting.hidden = false;
+    // The PIN exists to unlock Security mode, so its editor stays out of the
+    // way until the owner asks for the protection that needs it.
+    el.pinSetting.hidden = !el.securityMode.checked;
     el.pinSettingHint.textContent = state.pinSet
       ? 'PIN set. It is never shown on screen. Enter a new one to replace it; changing it unlinks remembered phones.'
       : 'No PIN set yet. Choose six digits; it is never shown on screen.';
@@ -991,11 +996,20 @@
 
   el.securityMode.addEventListener('change', async () => {
     const wanted = el.securityMode.checked;
-    if (wanted && !state.pinSet) {
-      el.securityMode.checked = false;
-      state.securityMode = false;
+    if (!wanted && !state.securityMode) {
+      // Nothing reached the server yet, so this only closes a half-finished
+      // attempt instead of turning the protection off.
+      state.pendingEnable = false;
       syncSecurityPanel();
-      setFeedback(el.pinSettingStatus, 'Set a six-digit PIN before turning on Security mode.', 'error');
+      setFeedback(el.pinSettingStatus, '');
+      return;
+    }
+    if (wanted && !state.pinSet) {
+      // Keep the box on: the owner asked for protection and the PIN below is
+      // the missing half. Saving it turns Security mode on in one step.
+      state.pendingEnable = true;
+      syncSecurityPanel();
+      setFeedback(el.pinSettingStatus, 'Choose six digits below to turn Security mode on.');
       el.securityPin.focus();
       return;
     }
@@ -1004,6 +1018,7 @@
       const data = await saveSetting({ security_mode: wanted });
       state.securityMode = Boolean(data.security_mode);
       state.pinSet = Boolean(data.pin_set);
+      state.pendingEnable = false;
       if (state.securityMode) state.pinVerified = false;
       el.securityMode.checked = state.securityMode;
       syncSecurityPanel();
@@ -1011,6 +1026,7 @@
     } catch (error) {
       el.securityMode.checked = !wanted;
       state.securityMode = !wanted;
+      state.pendingEnable = false;
       syncSecurityPanel();
       toast(error.message, 'error');
     } finally {
@@ -1034,19 +1050,28 @@
     el.savePin.disabled = true;
     el.savePin.textContent = 'Saving…';
     try {
-      const data = await saveSetting({ pin });
+      // A box that is already on means the owner wanted protection but had no
+      // PIN for it: this save finishes the job instead of asking for a second
+      // click on the same switch.
+      const enableNow = el.securityMode.checked && !state.securityMode;
+      const data = enableNow
+        ? await saveSetting({ pin, security_mode: true })
+        : await saveSetting({ pin });
       state.pinSet = Boolean(data.pin_set);
+      state.securityMode = Boolean(data.security_mode);
+      state.pendingEnable = false;
       state.pinVerified = false;
+      el.securityMode.checked = state.securityMode;
       el.securityPin.value = '';
       setFeedback(
         el.pinSettingStatus,
         state.securityMode
-          ? 'PIN updated. Phones will ask for it next time.'
-          : 'PIN saved. Turn on Security mode to use it.',
+          ? 'PIN saved. Security mode is on; phones will ask for it.'
+          : 'PIN saved for when you turn on Security mode.',
         'ok'
       );
       syncSecurityPanel();
-      toast('Access PIN saved');
+      toast(state.securityMode ? 'Security mode is on' : 'Access PIN saved');
     } catch (error) {
       setFeedback(el.pinSettingStatus, error.message, 'error');
     } finally {
