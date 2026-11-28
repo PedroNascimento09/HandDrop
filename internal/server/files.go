@@ -275,7 +275,19 @@ func moveFile(source, target string) error {
 		os.Remove(target)
 		return err
 	}
-	return os.Remove(source)
+
+	// The bytes are in the destination now; the staged original is only
+	// litter. Saving to another drive copies instead of renaming, and on
+	// Windows a scanner or the indexer can hold the fresh source for a moment,
+	// so a refused delete must not turn a completed save into an error.
+	for attempt := 0; attempt < 5; attempt++ {
+		if err := os.Remove(source); err == nil || os.IsNotExist(err) {
+			return nil
+		}
+		time.Sleep(time.Duration(attempt+1) * 40 * time.Millisecond)
+	}
+	log.Printf("placed %s but left the staged copy at %s", target, source)
+	return nil
 }
 
 func uniquePath(folder, name string) string {
