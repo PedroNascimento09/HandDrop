@@ -5,7 +5,7 @@ encoder and an mDNS library.
 
 ```
                      ┌──────────────────────────────────────┐
-   browser           │            fotoshare.exe             │
+   browser           │            handdrop.exe             │
   (this machine)     │                                      │
   ┌───────────┐      │  ┌──────────────┐   ┌─────────────┐  │
   │ /desktop/ │◄─────┼─►│   server     │──►│   session   │  │
@@ -27,7 +27,7 @@ encoder and an mDNS library.
 
 | Package | Responsibility |
 |---|---|
-| `cmd/fotoshare` | Flags, interface selection, listener, graceful shutdown |
+| `cmd/handdrop` | Flags, interface selection, listener, graceful shutdown |
 | `internal/server` | Routes, headers, authorization, rate limiting, multipart streaming |
 | `internal/session` | Token, salted Access PIN hash, sliding expiry, shared and received file lists |
 | `internal/drops` | One 128-bit link per photo batch, five minute TTL, claim and discard |
@@ -47,7 +47,7 @@ encoder and an mDNS library.
 
 **Phone reads the QR.** The code contains `http://<ip>:<port>/?t=<token>`. The
 mobile client exchanges that token at `GET /api/session?t=...` for an HttpOnly
-`fotoshare_session` cookie, keeps the token only in memory, and removes it from
+`handdrop_session` cookie, keeps the token only in memory, and removes it from
 the address bar so a screenshot of the page does not leak it. The query form
 remains for compatibility; API requests use the cookie.
 
@@ -69,15 +69,15 @@ requests, so a page from another origin cannot borrow the loopback address.
 **Receive** posts to `/api/receive`, polls `/api/receive/<id>` and can cancel
 it. `/api/state` feeds the compact arrivals strip and the settings drawer;
 `/api/received/open` reveals the folder and `/api/logs/open` opens
-`fotoshare.log` beside `config.json`. A request from any other address gets
+`handdrop.log` beside `config.json`. A request from any other address gets
 403, which is why the tray opens `127.0.0.1/desktop/`, not the LAN URL.
 
 **A returning phone.** After a correct Access PIN the server sets two HttpOnly
-cookies: `fotoshare_session` for API authentication and `fotoshare_device`, a
+cookies: `handdrop_session` for API authentication and `handdrop_device`, a
 trusted-device cookie bound to the current session token. The next visit uses
 the cookie instead of the Access PIN; a share reset or a PIN change rotates the
 token and every remembered browser loses access at once. Trusted device records
-are in memory and last only while FotoShare runs; a linked `/phone` browser has
+are in memory and last only while HandDrop runs; a linked `/phone` browser has
 its own persistent pairing cookie.
 
 **One batch, one link.** The Windows tray or the Send tab posts the whole
@@ -125,7 +125,7 @@ includes a path. The X or the countdown calls `DELETE /api/receive/<id>`, and a
 second upload answers 409.
 
 **A phone that stays linked.** The first completed receive code calls
-`pair.Issue` and sets `fotoshare_phone`: a 32-byte token in an HttpOnly,
+`pair.Issue` and sets `handdrop_phone`: a 32-byte token in an HttpOnly,
 SameSite=Lax cookie. Only its SHA-256 hash is written to `paired.json` in the
 config directory. `GET /phone` serves the stable page; `GET /api/phone` tells
 it whether the cookie is still valid; `POST /api/phone/upload` streams into the

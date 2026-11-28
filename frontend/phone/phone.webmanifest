@@ -1,6 +1,6 @@
 {
-  "name": "FotoShare",
-  "short_name": "FotoShare",
+  "name": "HandDrop",
+  "short_name": "HandDrop",
   "description": "Send photos to your PC over the local Wi-Fi. No app, no account, no cloud.",
   "start_url": "/phone",
   "scope": "/",

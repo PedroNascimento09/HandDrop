@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/fotoshare/fotoshare/internal/pinauth"
+	"github.com/PedroNascimento09/handdrop/internal/pinauth"
 )
 
 // MaxBatchFiles is the number of parts one batch may contain. The byte limit
@@ -54,7 +54,7 @@ type Config struct {
 func Default() Config {
 	destination := ""
 	if home, err := os.UserHomeDir(); err == nil {
-		destination = filepath.Join(home, "Downloads", "FotoShare")
+		destination = filepath.Join(home, "Downloads", "HandDrop")
 	}
 	return Config{
 		Port:           8778,
@@ -65,7 +65,7 @@ func Default() Config {
 		SessionMinutes: 10,
 		DropMinutes:    5,
 		RememberDays:   30,
-		DeviceName:     "FotoShare",
+		DeviceName:     "HandDrop",
 		SecurityMode:   false,
 		ReceiveZip:     false,
 	}
@@ -76,17 +76,61 @@ func Path() (string, error) {
 	// file. On Windows UserConfigDir uses the known-folder API and ignores
 	// AppData/XDG_CONFIG_HOME, so those environment variables are not enough
 	// to keep a test from rewriting the developer's own settings.
-	if override := os.Getenv("FOTOSHARE_CONFIG"); override != "" {
+	if override := os.Getenv("HANDDROP_CONFIG"); override != "" {
 		return override, nil
 	}
 	base, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(base, "FotoShare", "config.json"), nil
+	return filepath.Join(base, "HandDrop", "config.json"), nil
+}
+
+// legacyDir is where the preview builds before the HandDrop rename kept
+// config.json and paired.json. The name is frozen on purpose: it is the old
+// product name, not something new code should use.
+func legacyDir() (string, error) {
+	base, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, "FotoShare"), nil
+}
+
+// adoptLegacy copies the settings and the linked phones from the old folder
+// the first time a renamed build starts, so an existing install keeps its
+// port, hotkeys, folder and PIN instead of silently starting from defaults.
+func adoptLegacy() {
+	if os.Getenv("HANDDROP_CONFIG") != "" {
+		return
+	}
+	current, err := Path()
+	if err != nil {
+		return
+	}
+	if _, err := os.Stat(current); err == nil {
+		return
+	}
+	old, err := legacyDir()
+	if err != nil {
+		return
+	}
+	dir := filepath.Dir(current)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return
+	}
+	for _, name := range []string{"config.json", "paired.json"} {
+		raw, err := os.ReadFile(filepath.Join(old, name))
+		if err != nil {
+			continue
+		}
+		_ = os.WriteFile(filepath.Join(dir, name), raw, 0o600)
+	}
 }
 
 func Load() (Config, error) {
+	adoptLegacy()
+
 	path, err := Path()
 	if err != nil {
 		return Default(), err
@@ -172,7 +216,7 @@ func (c Config) Normalize() Config {
 		c.ReceiveHotkey = "Ctrl+Shift+R"
 	}
 	if c.DeviceName == "" {
-		c.DeviceName = "FotoShare"
+		c.DeviceName = "HandDrop"
 	}
 	if c.Destination == "" {
 		c.Destination = Default().Destination

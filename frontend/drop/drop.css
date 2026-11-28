@@ -682,7 +682,7 @@
   }
 }
 /* Respect the operating system's reduce-motion preference. Every card, sheet
-   and toast in FotoShare animates, and none of that motion carries meaning. */
+   and toast in HandDrop animates, and none of that motion carries meaning. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

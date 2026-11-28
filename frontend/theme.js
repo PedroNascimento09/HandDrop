@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const KEY = 'fotoshare.theme';
+  const KEY = 'handdrop.theme';
   const root = document.documentElement;
   const media = window.matchMedia('(prefers-color-scheme: dark)');
 

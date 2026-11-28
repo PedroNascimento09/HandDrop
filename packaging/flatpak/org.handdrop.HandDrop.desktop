@@ -1,8 +1,8 @@
 [Desktop Entry]
-Name=FotoShare
+Name=HandDrop
 Comment=Share photos between your PC and phone over Wi-Fi
-Exec=fotoshare
-Icon=org.fotoshare.FotoShare
+Exec=handdrop
+Icon=org.handdrop.HandDrop
 Terminal=true
 Type=Application
 Categories=Network;FileTransfer;

@@ -16,7 +16,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fotoshare/fotoshare/internal/server"
+	"github.com/PedroNascimento09/handdrop/internal/server"
 )
 
 var mainCategories = map[string]bool{
@@ -213,7 +213,7 @@ func readFile(t *testing.T, path string) string {
 
 func loadDesktop(t *testing.T, root string) desktopEntry {
 	t.Helper()
-	path := filepath.Join(root, "packaging", "flatpak", "org.fotoshare.FotoShare.desktop")
+	path := filepath.Join(root, "packaging", "flatpak", "org.handdrop.HandDrop.desktop")
 
 	content := readFile(t, path)
 
@@ -248,7 +248,7 @@ func loadDesktop(t *testing.T, root string) desktopEntry {
 
 func flatpakManifest(t *testing.T, root string) string {
 	t.Helper()
-	return readFile(t, filepath.Join(root, "packaging", "flatpak", "org.fotoshare.FotoShare.yml"))
+	return readFile(t, filepath.Join(root, "packaging", "flatpak", "org.handdrop.HandDrop.yml"))
 }
 
 func yamlValue(manifest, key string) string {
@@ -533,7 +533,7 @@ func archiveNames(path string) ([]string, error) {
 
 func TestMetainfoDescribesTheProject(t *testing.T) {
 	root := repositoryRoot(t)
-	path := filepath.Join(root, "packaging", "flatpak", "org.fotoshare.FotoShare.metainfo.xml")
+	path := filepath.Join(root, "packaging", "flatpak", "org.handdrop.HandDrop.metainfo.xml")
 
 	var component appStream
 	if err := xml.Unmarshal([]byte(readFile(t, path)), &component); err != nil {
@@ -619,7 +619,7 @@ func TestIconMatchesDesktopEntryAndMetainfo(t *testing.T) {
 	entry := loadDesktop(t, root)
 	manifest := flatpakManifest(t, root)
 
-	path := filepath.Join(root, "packaging", "flatpak", "org.fotoshare.FotoShare.svg")
+	path := filepath.Join(root, "packaging", "flatpak", "org.handdrop.HandDrop.svg")
 	var svg struct {
 		XMLName xml.Name
 		ViewBox string `xml:"viewBox,attr"`
@@ -643,7 +643,7 @@ func TestIconMatchesDesktopEntryAndMetainfo(t *testing.T) {
 	}
 
 	var component appStream
-	if err := xml.Unmarshal([]byte(readFile(t, filepath.Join(root, "packaging", "flatpak", "org.fotoshare.FotoShare.metainfo.xml"))), &component); err != nil {
+	if err := xml.Unmarshal([]byte(readFile(t, filepath.Join(root, "packaging", "flatpak", "org.handdrop.HandDrop.metainfo.xml"))), &component); err != nil {
 		t.Fatalf("metainfo is not valid XML: %v", err)
 	}
 
@@ -662,9 +662,9 @@ func TestFlatpakManifestInstallsTheDesktopExtras(t *testing.T) {
 	manifest := flatpakManifest(t, root)
 
 	extras := map[string]string{
-		"org.fotoshare.FotoShare.desktop":      "/app/share/applications/org.fotoshare.FotoShare.desktop",
-		"org.fotoshare.FotoShare.metainfo.xml": "/app/share/metainfo/org.fotoshare.FotoShare.metainfo.xml",
-		"org.fotoshare.FotoShare.svg":          "/app/share/icons/hicolor/scalable/apps/org.fotoshare.FotoShare.svg",
+		"org.handdrop.HandDrop.desktop":      "/app/share/applications/org.handdrop.HandDrop.desktop",
+		"org.handdrop.HandDrop.metainfo.xml": "/app/share/metainfo/org.handdrop.HandDrop.metainfo.xml",
+		"org.handdrop.HandDrop.svg":          "/app/share/icons/hicolor/scalable/apps/org.handdrop.HandDrop.svg",
 	}
 
 	for name, target := range extras {
@@ -681,8 +681,8 @@ func TestFlatpakManifestInstallsTheDesktopExtras(t *testing.T) {
 		}
 	}
 
-	if yamlValue(manifest, "app-id") != "org.fotoshare.FotoShare" {
-		t.Errorf("app-id is %q, want org.fotoshare.FotoShare", yamlValue(manifest, "app-id"))
+	if yamlValue(manifest, "app-id") != "org.handdrop.HandDrop" {
+		t.Errorf("app-id is %q, want org.handdrop.HandDrop", yamlValue(manifest, "app-id"))
 	}
 }
 
@@ -693,7 +693,7 @@ type artifact struct {
 
 func homebrewArtifacts(t *testing.T, root string) []artifact {
 	t.Helper()
-	formula := readFile(t, filepath.Join(root, "packaging", "homebrew", "Formula", "fotoshare.rb"))
+	formula := readFile(t, filepath.Join(root, "packaging", "homebrew", "Formula", "handdrop.rb"))
 
 	urls := regexp.MustCompile(`url "([^"]+)"`).FindAllStringSubmatch(formula, -1)
 	hashes := regexp.MustCompile(`sha256 "([0-9a-f]{64})"`).FindAllStringSubmatch(formula, -1)
@@ -711,7 +711,7 @@ func homebrewArtifacts(t *testing.T, root string) []artifact {
 
 func wingetArtifacts(t *testing.T, root string) []artifact {
 	t.Helper()
-	installer := readFile(t, filepath.Join(root, "packaging", "winget", "manifests", "f", "FotoShare", "FotoShare", server.Version, "FotoShare.FotoShare.installer.yaml"))
+	installer := readFile(t, filepath.Join(root, "packaging", "winget", "manifests", "h", "HandDrop", "HandDrop", server.Version, "HandDrop.HandDrop.installer.yaml"))
 
 	urls := regexp.MustCompile(`InstallerUrl: (\S+)`).FindAllStringSubmatch(installer, -1)
 	hashes := regexp.MustCompile(`InstallerSha256: ([0-9a-f]{64})`).FindAllStringSubmatch(installer, -1)
@@ -750,7 +750,7 @@ func TestManifestsAgreeOnVersionBinariesAndHashes(t *testing.T) {
 	version := server.Version
 	base := "https://github.com/PedroNascimento09/HandDrop/releases/download/v" + version + "/"
 
-	name := regexp.MustCompile(`^fotoshare_` + regexp.QuoteMeta(version) + `_(windows|darwin|linux)_(amd64|arm64)\.(zip|tar\.gz)$`)
+	name := regexp.MustCompile(`^handdrop_` + regexp.QuoteMeta(version) + `_(windows|darwin|linux)_(amd64|arm64)\.(zip|tar\.gz)$`)
 
 	seen := map[string]string{}
 	byArtifact := map[string]string{}
@@ -764,7 +764,7 @@ func TestManifestsAgreeOnVersionBinariesAndHashes(t *testing.T) {
 			file := filepath.Base(item.url)
 			match := name.FindStringSubmatch(file)
 			if match == nil {
-				t.Errorf("artifact %s does not follow fotoshare_%s_<os>_<arch>.<ext>", item.url, version)
+				t.Errorf("artifact %s does not follow handdrop_%s_<os>_<arch>.<ext>", item.url, version)
 				continue
 			}
 
@@ -789,12 +789,12 @@ func TestManifestsAgreeOnVersionBinariesAndHashes(t *testing.T) {
 	}
 
 	want := []string{
-		"fotoshare_" + version + "_darwin_amd64.tar.gz",
-		"fotoshare_" + version + "_darwin_arm64.tar.gz",
-		"fotoshare_" + version + "_linux_amd64.tar.gz",
-		"fotoshare_" + version + "_linux_arm64.tar.gz",
-		"fotoshare_" + version + "_windows_amd64.zip",
-		"fotoshare_" + version + "_windows_arm64.zip",
+		"handdrop_" + version + "_darwin_amd64.tar.gz",
+		"handdrop_" + version + "_darwin_arm64.tar.gz",
+		"handdrop_" + version + "_linux_amd64.tar.gz",
+		"handdrop_" + version + "_linux_arm64.tar.gz",
+		"handdrop_" + version + "_windows_amd64.zip",
+		"handdrop_" + version + "_windows_arm64.zip",
 	}
 
 	for _, file := range want {
@@ -803,7 +803,7 @@ func TestManifestsAgreeOnVersionBinariesAndHashes(t *testing.T) {
 		}
 	}
 
-	homebrew := readFile(t, filepath.Join(root, "packaging", "homebrew", "Formula", "fotoshare.rb"))
+	homebrew := readFile(t, filepath.Join(root, "packaging", "homebrew", "Formula", "handdrop.rb"))
 	if !strings.Contains(homebrew, `version "`+version+`"`) {
 		t.Errorf("homebrew formula does not declare version %s", version)
 	}
@@ -811,13 +811,13 @@ func TestManifestsAgreeOnVersionBinariesAndHashes(t *testing.T) {
 		t.Errorf("homebrew formula license does not match LICENSE")
 	}
 
-	installerPath := filepath.Join(root, "packaging", "winget", "manifests", "f", "FotoShare", "FotoShare", version, "FotoShare.FotoShare.installer.yaml")
+	installerPath := filepath.Join(root, "packaging", "winget", "manifests", "h", "HandDrop", "HandDrop", version, "HandDrop.HandDrop.installer.yaml")
 	installer := readFile(t, installerPath)
 	if !strings.Contains(installer, "PackageVersion: "+version) {
 		t.Errorf("winget installer does not declare PackageVersion %s", version)
 	}
-	if !regexp.MustCompile(`(?m)^\s*-\s*RelativeFilePath:\s*fotoshare\.exe\s*$`).MatchString(installer) {
-		t.Errorf("winget nested installer does not point at fotoshare.exe")
+	if !regexp.MustCompile(`(?m)^\s*-\s*RelativeFilePath:\s*handdrop\.exe\s*$`).MatchString(installer) {
+		t.Errorf("winget nested installer does not point at handdrop.exe")
 	}
 	if !strings.Contains(installer, "NestedInstallerType: portable") {
 		t.Errorf("winget installer is not a portable nested installer")
@@ -873,7 +873,7 @@ func TestFlatpakManifestIsRenderedByTheScript(t *testing.T) {
 		filepath.Join("dist"),
 		filepath.Join("packaging", "flatpak"),
 		filepath.Join("packaging", "homebrew", "Formula"),
-		filepath.Join("packaging", "winget", "manifests", "f", "FotoShare", "FotoShare", version),
+		filepath.Join("packaging", "winget", "manifests", "h", "HandDrop", "HandDrop", version),
 	} {
 		if err := os.MkdirAll(filepath.Join(work, dir), 0o755); err != nil {
 			t.Fatalf("creating %s: %v", dir, err)
@@ -938,11 +938,11 @@ func TestFlatpakManifestIsRenderedByTheScript(t *testing.T) {
 	}
 
 	committed := []string{
-		filepath.Join("packaging", "homebrew", "Formula", "fotoshare.rb"),
-		filepath.Join("packaging", "winget", "manifests", "f", "FotoShare", "FotoShare", version, "FotoShare.FotoShare.yaml"),
-		filepath.Join("packaging", "winget", "manifests", "f", "FotoShare", "FotoShare", version, "FotoShare.FotoShare.locale.en-US.yaml"),
-		filepath.Join("packaging", "winget", "manifests", "f", "FotoShare", "FotoShare", version, "FotoShare.FotoShare.installer.yaml"),
-		filepath.Join("packaging", "flatpak", "org.fotoshare.FotoShare.yml"),
+		filepath.Join("packaging", "homebrew", "Formula", "handdrop.rb"),
+		filepath.Join("packaging", "winget", "manifests", "h", "HandDrop", "HandDrop", version, "HandDrop.HandDrop.yaml"),
+		filepath.Join("packaging", "winget", "manifests", "h", "HandDrop", "HandDrop", version, "HandDrop.HandDrop.locale.en-US.yaml"),
+		filepath.Join("packaging", "winget", "manifests", "h", "HandDrop", "HandDrop", version, "HandDrop.HandDrop.installer.yaml"),
+		filepath.Join("packaging", "flatpak", "org.handdrop.HandDrop.yml"),
 	}
 
 	for _, path := range committed {

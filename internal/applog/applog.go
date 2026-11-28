@@ -1,4 +1,4 @@
-// Package applog keeps a small log file beside config.json. FotoShare is
+// Package applog keeps a small log file beside config.json. HandDrop is
 // usually started by double-clicking an executable or a shortcut, so stderr
 // goes nowhere: without this file, "it does not open" is the only report a
 // user can give.
@@ -14,7 +14,7 @@ import (
 )
 
 // maxBytes keeps the file small enough to paste into a bug report. One old
-// generation (fotoshare.log.1) is kept, so the pair never exceeds ~2 MB.
+// generation (handdrop.log.1) is kept, so the pair never exceeds ~2 MB.
 const maxBytes = 1 << 20
 
 var (
@@ -23,7 +23,7 @@ var (
 	file *os.File
 )
 
-// Setup opens fotoshare.log next to configPath and sends the standard logger
+// Setup opens handdrop.log next to configPath and sends the standard logger
 // to both the file and stderr. A failure is reported to the caller and leaves
 // the default stderr logger untouched.
 func Setup(configPath string) (string, error) {
@@ -34,7 +34,7 @@ func Setup(configPath string) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	target := filepath.Join(dir, "fotoshare.log")
+	target := filepath.Join(dir, "handdrop.log")
 	rotate(target)
 
 	opened, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)

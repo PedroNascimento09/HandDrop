@@ -1,4 +1,4 @@
-package fotoshare
+package handdrop
 
 import "embed"
 

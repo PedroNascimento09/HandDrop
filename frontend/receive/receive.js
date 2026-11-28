@@ -97,7 +97,7 @@
   };
 
   const deviceName = () => {
-    try { return localStorage.getItem('fotoshare.name') || guessDevice(); } catch { return guessDevice(); }
+    try { return localStorage.getItem('handdrop.name') || guessDevice(); } catch { return guessDevice(); }
   };
 
   const gone = (title, sub, hint) => {
@@ -221,7 +221,7 @@
         if (body && body.connected) {
           el.linkedTitle.textContent = `This phone is linked to ${state.pc}`;
           el.linked.hidden = false;
-          el.doneHint.textContent = 'This code was used. Next time, open FotoShare from your home screen.';
+          el.doneHint.textContent = 'This code was used. Next time, open HandDrop from your home screen.';
         }
 
         show('done');
@@ -302,7 +302,7 @@
     } catch {
       gone(
         'The PC is not responding',
-        'Check that FotoShare is open on the PC and that this phone is on the same Wi-Fi.',
+        'Check that HandDrop is open on the PC and that this phone is on the same Wi-Fi.',
         'Nothing was sent.'
       );
       return;
@@ -329,7 +329,7 @@
     if (!response.ok) {
       gone(
         'The PC is not responding',
-        'Check that FotoShare is open on the PC and that this phone is on the same Wi-Fi.',
+        'Check that HandDrop is open on the PC and that this phone is on the same Wi-Fi.',
         'Nothing was sent.'
       );
       return;

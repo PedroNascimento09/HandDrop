@@ -18,11 +18,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fotoshare/fotoshare"
-	"github.com/fotoshare/fotoshare/internal/inbox"
-	"github.com/fotoshare/fotoshare/internal/qr"
-	"github.com/fotoshare/fotoshare/internal/session"
-	"github.com/fotoshare/fotoshare/internal/storage"
+	"github.com/PedroNascimento09/handdrop"
+	"github.com/PedroNascimento09/handdrop/internal/inbox"
+	"github.com/PedroNascimento09/handdrop/internal/qr"
+	"github.com/PedroNascimento09/handdrop/internal/session"
+	"github.com/PedroNascimento09/handdrop/internal/storage"
 )
 
 // handleReceiveCreate is the PC's receive door: a fresh, one-use code that
@@ -426,7 +426,7 @@ func (s *Server) handleReceiveQR(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleReceivePage(w http.ResponseWriter, r *http.Request) {
-	body, err := fs.ReadFile(fotoshare.ReceiveFS, "frontend/receive/index.html")
+	body, err := fs.ReadFile(handdrop.ReceiveFS, "frontend/receive/index.html")
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "page missing"})
 		return
@@ -518,7 +518,7 @@ func (s *Server) handleReceiveUnlock(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleReceiveAsset(name, contentType string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		body, err := fs.ReadFile(fotoshare.ReceiveFS, "frontend/receive/"+name)
+		body, err := fs.ReadFile(handdrop.ReceiveFS, "frontend/receive/"+name)
 		if err != nil {
 			writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "not found"})
 			return

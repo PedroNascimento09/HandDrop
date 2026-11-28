@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fotoshare/fotoshare/internal/drops"
-	"github.com/fotoshare/fotoshare/internal/inbox"
+	"github.com/PedroNascimento09/handdrop/internal/drops"
+	"github.com/PedroNascimento09/handdrop/internal/inbox"
 )
 
 func (s *Server) trusted(r *http.Request) bool {

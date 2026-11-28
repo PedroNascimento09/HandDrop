@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fotoshare/fotoshare/internal/pinauth"
+	"github.com/PedroNascimento09/handdrop/internal/pinauth"
 )
 
 var ErrExpired = errors.New("session expired")
@@ -254,7 +254,7 @@ func randomPin() string {
 func mustToken() string {
 	token := randomToken()
 	if token == "" {
-		panic("fotoshare: crypto/rand is unavailable; refusing to create an empty session token")
+		panic("handdrop: crypto/rand is unavailable; refusing to create an empty session token")
 	}
 	return token
 }
@@ -262,7 +262,7 @@ func mustToken() string {
 func mustPin() string {
 	pin := randomPin()
 	if !pinauth.Valid(pin) {
-		panic("fotoshare: crypto/rand is unavailable; refusing to create a predictable PIN")
+		panic("handdrop: crypto/rand is unavailable; refusing to create a predictable PIN")
 	}
 	return pin
 }

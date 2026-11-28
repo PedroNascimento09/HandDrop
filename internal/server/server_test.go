@@ -17,13 +17,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fotoshare/fotoshare/internal/config"
-	"github.com/fotoshare/fotoshare/internal/drops"
-	"github.com/fotoshare/fotoshare/internal/inbox"
-	"github.com/fotoshare/fotoshare/internal/pair"
-	"github.com/fotoshare/fotoshare/internal/session"
-	"github.com/fotoshare/fotoshare/internal/storage"
-	"github.com/fotoshare/fotoshare/internal/trust"
+	"github.com/PedroNascimento09/handdrop/internal/config"
+	"github.com/PedroNascimento09/handdrop/internal/drops"
+	"github.com/PedroNascimento09/handdrop/internal/inbox"
+	"github.com/PedroNascimento09/handdrop/internal/pair"
+	"github.com/PedroNascimento09/handdrop/internal/session"
+	"github.com/PedroNascimento09/handdrop/internal/storage"
+	"github.com/PedroNascimento09/handdrop/internal/trust"
 )
 
 var pngBytes = append([]byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a}, bytes.Repeat([]byte{9}, 96)...)
@@ -64,7 +64,7 @@ func newHarness(t *testing.T) *harness {
 func harnessDir(t *testing.T) string {
 	t.Helper()
 
-	dir, err := os.MkdirTemp("", "fotoshare-server-*")
+	dir, err := os.MkdirTemp("", "handdrop-server-*")
 	if err != nil {
 		t.Fatalf("temp dir: %v", err)
 	}
@@ -87,9 +87,9 @@ func newHarnessWith(t *testing.T, converter storage.Converter, ttl time.Duration
 
 	root := harnessDir(t)
 	// Settings chosen in a test must never rewrite the developer's real
-	// FotoShare config. The explicit path works on Windows too, where
+	// HandDrop config. The explicit path works on Windows too, where
 	// UserConfigDir uses the known-folder API rather than %AppData%.
-	t.Setenv("FOTOSHARE_CONFIG", filepath.Join(root, "config.json"))
+	t.Setenv("HANDDROP_CONFIG", filepath.Join(root, "config.json"))
 	store, err := storage.New(filepath.Join(root, "photos"), converter)
 	if err != nil {
 		t.Fatalf("store: %v", err)
@@ -877,7 +877,7 @@ func TestDropIsOneScreenshotWithItsOwnLink(t *testing.T) {
 	// The save label is computed per device at runtime; the page must carry
 	// the control and the hand-off title, not a hard-coded native-share label.
 	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `id="save"`) ||
-		!strings.Contains(page.Body.String(), "FotoShare — Save photos") {
+		!strings.Contains(page.Body.String(), "HandDrop — Save photos") {
 		t.Fatalf("drop page missing: %d", page.Code)
 	}
 
@@ -1252,7 +1252,7 @@ func TestThemeAssetsAreServed(t *testing.T) {
 	if js.Code != http.StatusOK || js.Header().Get("Content-Type") != "text/javascript; charset=utf-8" {
 		t.Fatalf("theme js: %d %s", js.Code, js.Header().Get("Content-Type"))
 	}
-	if !strings.Contains(js.Body.String(), "fotoshare.theme") {
+	if !strings.Contains(js.Body.String(), "handdrop.theme") {
 		t.Fatal("theme js does not persist the choice")
 	}
 

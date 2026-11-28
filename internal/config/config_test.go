@@ -10,7 +10,7 @@ import (
 
 func configTempDir(t *testing.T) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "fotoshare-config-*")
+	dir, err := os.MkdirTemp("", "handdrop-config-*")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestDropTTLUsesItsMinutes(t *testing.T) {
 
 func TestSaveIsAtomicAndLeavesNoTemporaryFile(t *testing.T) {
 	path := filepath.Join(configTempDir(t), "config.json")
-	t.Setenv("FOTOSHARE_CONFIG", path)
+	t.Setenv("HANDDROP_CONFIG", path)
 	cfg := Default()
 	cfg.DeviceName = "Portatil de teste"
 	cfg.ReceiveFolder = configTempDir(t)
@@ -154,7 +154,7 @@ func TestSaveIsAtomicAndLeavesNoTemporaryFile(t *testing.T) {
 
 func TestLoadMigratesLegacyPlaintextPIN(t *testing.T) {
 	path := filepath.Join(configTempDir(t), "config.json")
-	t.Setenv("FOTOSHARE_CONFIG", path)
+	t.Setenv("HANDDROP_CONFIG", path)
 	if err := os.WriteFile(path, []byte(`{"security_pin":"314159","security_mode":true}`), 0o600); err != nil {
 		t.Fatal(err)
 	}

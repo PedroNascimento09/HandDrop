@@ -1,6 +1,6 @@
 # iPhone Shortcut: send from Photos to the PC in two taps
 
-FotoShare is open source and free. There is no paid Apple developer account,
+HandDrop is open source and free. There is no paid Apple developer account,
 no App Store app, no signing profile, no MDM, and no paid Google Play service.
 Everything here uses only what iOS already provides.
 
@@ -13,8 +13,8 @@ skip the QR.
 ## What you need
 
 - iPhone and PC on the same WiFi.
-- The PC running `./fotoshare -lan` (the shortcut uses
-  `fotoshare.local:8778`; the iPhone resolves it over mDNS, so it keeps working
+- The PC running `./handdrop -lan` (the shortcut uses
+  `handdrop.local:8778`; the iPhone resolves it over mDNS, so it keeps working
   when the router changes the PC's IP).
 - A six-digit Access PIN chosen in **Settings → Security mode** on the PC.
   The PIN is never displayed; ask the owner or set it yourself. Security mode
@@ -25,7 +25,7 @@ skip the QR.
 1. Open **Shortcuts** → **+** → **Add Action**.
 2. Search for **Get Contents of URL** and add it.
 3. Tap the action → **Show More** → method **POST**.
-4. In URL enter `http://fotoshare.local:8778/api/upload`.
+4. In URL enter `http://handdrop.local:8778/api/upload`.
 5. Under **Headers** add `X-Pin: 123456` (replace with your chosen Access PIN)
    and `X-Filename: photo.jpg`.
 6. Under **Request Body** choose **Shortcut Input**, then save the shortcut as
@@ -33,7 +33,7 @@ skip the QR.
 
 Use it from Photos → Share → **Send to the PC**. The photo lands in
 the configured destination folder, by default
-`~/Downloads/FotoShare/YYYY-MM-DD/`.
+`~/Downloads/HandDrop/YYYY-MM-DD/`.
 
 ## Honest limits
 

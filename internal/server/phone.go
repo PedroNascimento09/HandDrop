@@ -11,11 +11,11 @@ import (
 	"path"
 	"time"
 
-	"github.com/fotoshare/fotoshare"
-	"github.com/fotoshare/fotoshare/internal/config"
-	"github.com/fotoshare/fotoshare/internal/pair"
-	"github.com/fotoshare/fotoshare/internal/session"
-	"github.com/fotoshare/fotoshare/internal/storage"
+	"github.com/PedroNascimento09/handdrop"
+	"github.com/PedroNascimento09/handdrop/internal/config"
+	"github.com/PedroNascimento09/handdrop/internal/pair"
+	"github.com/PedroNascimento09/handdrop/internal/session"
+	"github.com/PedroNascimento09/handdrop/internal/storage"
 )
 
 // phoneDevice reads the persistent link cookie. It deliberately grants
@@ -166,7 +166,7 @@ func (s *Server) saveUploadsTo(w http.ResponseWriter, r *http.Request, device, d
 }
 
 func (s *Server) handlePhonePage(w http.ResponseWriter, r *http.Request) {
-	body, err := fs.ReadFile(fotoshare.PhoneFS, "frontend/phone/index.html")
+	body, err := fs.ReadFile(handdrop.PhoneFS, "frontend/phone/index.html")
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "page missing"})
 		return
@@ -179,7 +179,7 @@ func (s *Server) handlePhonePage(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handlePhoneAsset(name, contentType string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		body, err := fs.ReadFile(fotoshare.PhoneFS, "frontend/phone/"+name)
+		body, err := fs.ReadFile(handdrop.PhoneFS, "frontend/phone/"+name)
 		if err != nil {
 			writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "not found"})
 			return
@@ -194,7 +194,7 @@ func (s *Server) handlePhoneAsset(name, contentType string) http.HandlerFunc {
 func (s *Server) handlePhoneManifest(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
 	w.Header().Set("Cache-Control", "public, max-age=600")
-	body, err := fs.ReadFile(fotoshare.PhoneFS, "frontend/phone/phone.webmanifest")
+	body, err := fs.ReadFile(handdrop.PhoneFS, "frontend/phone/phone.webmanifest")
 	if err != nil {
 		http.Error(w, "manifest unavailable", http.StatusInternalServerError)
 		return

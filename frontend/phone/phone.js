@@ -243,7 +243,7 @@
     } catch {
       unlinked(
         'The PC is not responding',
-        'Check that FotoShare is open on the PC and that this phone is on the same Wi-Fi.'
+        'Check that HandDrop is open on the PC and that this phone is on the same Wi-Fi.'
       );
       return;
     }
@@ -251,7 +251,7 @@
     if (!response.ok) {
       unlinked(
         'The PC is not responding',
-        'Check that FotoShare is open on the PC and that this phone is on the same Wi-Fi.'
+        'Check that HandDrop is open on the PC and that this phone is on the same Wi-Fi.'
       );
       return;
     }

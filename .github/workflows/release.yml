@@ -47,12 +47,12 @@ jobs:
           for arch in amd64 arm64; do
             GOOS=windows GOARCH="$arch" CGO_ENABLED=0 \
               go build -tags native -trimpath -ldflags "-s -w" \
-              -o "dist/fotoshare-tray_windows_${arch}.exe" ./cmd/fotoshare
+              -o "dist/handdrop-tray_windows_${arch}.exe" ./cmd/handdrop
           done
 
       - name: Attach Windows tray binaries
         shell: bash
-        run: gh release upload "$GITHUB_REF_NAME" dist/fotoshare-tray_windows_*.exe --clobber
+        run: gh release upload "$GITHUB_REF_NAME" dist/handdrop-tray_windows_*.exe --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -66,8 +66,8 @@ jobs:
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
-          tar -czf "dist/fotoshare-packaging_${version}.tar.gz" -C packaging .
-          gh release upload "$GITHUB_REF_NAME" "dist/fotoshare-packaging_${version}.tar.gz" --clobber
+          tar -czf "dist/handdrop-packaging_${version}.tar.gz" -C packaging .
+          gh release upload "$GITHUB_REF_NAME" "dist/handdrop-packaging_${version}.tar.gz" --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

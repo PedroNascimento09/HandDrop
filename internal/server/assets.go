@@ -6,26 +6,26 @@ import (
 	"io/fs"
 	"net/http"
 
-	"github.com/fotoshare/fotoshare"
+	"github.com/PedroNascimento09/handdrop"
 )
 
 func (s *Server) handleIcon(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "image/svg+xml")
 	w.Header().Set("Cache-Control", "public, max-age=86400")
-	w.Write(fotoshare.IconSVG)
+	w.Write(handdrop.IconSVG)
 }
 
 func (s *Server) handleThemeCSS(w http.ResponseWriter, r *http.Request) {
-	writeStatic(w, r, fotoshare.ThemeCSS, "text/css; charset=utf-8")
+	writeStatic(w, r, handdrop.ThemeCSS, "text/css; charset=utf-8")
 }
 
 func (s *Server) handleThemeJS(w http.ResponseWriter, r *http.Request) {
-	writeStatic(w, r, fotoshare.ThemeJS, "text/javascript; charset=utf-8")
+	writeStatic(w, r, handdrop.ThemeJS, "text/javascript; charset=utf-8")
 }
 
 func (s *Server) handleFont(name string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		font, err := fs.ReadFile(fotoshare.FontsFS, "frontend/fonts/"+name)
+		font, err := fs.ReadFile(handdrop.FontsFS, "frontend/fonts/"+name)
 		if err != nil {
 			http.NotFound(w, r)
 			return

@@ -1,3 +1,6 @@
+# Local agent rules: kept out of the repository on purpose
+AGENTS.md
+
 FotosRecebidas/
 node_modules/
 .tools/

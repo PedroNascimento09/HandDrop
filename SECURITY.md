@@ -1,6 +1,6 @@
 # Security
 
-FotoShare moves files between devices on the same local network. There is no
+HandDrop moves files between devices on the same local network. There is no
 server to trust and no telemetry. This document says exactly what is protected
 and what is not.
 
@@ -24,7 +24,7 @@ can manage.
 | Someone who tries Access PINs | A few attempts | Five attempts per phone attempt-cookie (or source address when cookies are unavailable), then a two minute block for that identity only; the PIN itself does not change |
 | A linked phone | Upload photos into the destination folder | A revocable 32-byte cookie, upload-only, with a sliding expiry |
 | A malicious website open on the PC | Nothing useful | State, sharing, folder and QR routes require a loopback peer, a loopback/known `Host`, a same-origin `Origin` when the browser sends one, and no proxy-forwarded headers |
-| Someone sniffing the WiFi | Read the traffic | Nothing. Traffic is plain HTTP; do not use FotoShare on a network you do not trust |
+| Someone sniffing the WiFi | Read the traffic | Nothing. Traffic is plain HTTP; do not use HandDrop on a network you do not trust |
 
 ## Plain HTTP is a deliberate trade
 
@@ -33,7 +33,7 @@ so the default is HTTP. On a home network this is the same trust you already
 give the router. On shared or public networks it is not enough.
 
 If you need encryption on the wire, use a private overlay network so the traffic
-never touches the WiFi. FotoShare does not trust reverse-proxy forwarding
+never touches the WiFi. HandDrop does not trust reverse-proxy forwarding
 headers: any `Forwarded`, `X-Forwarded-For` or `X-Real-IP` header makes the
 request look remote, and the local-only routes reject it. Running it behind a
 proxy is therefore unsupported rather than quietly insecure.

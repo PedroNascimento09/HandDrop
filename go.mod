@@ -1,4 +1,4 @@
-module github.com/fotoshare/fotoshare
+module github.com/PedroNascimento09/handdrop
 
 go 1.26.0
 

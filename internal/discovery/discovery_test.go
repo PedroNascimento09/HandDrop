@@ -12,7 +12,7 @@ func TestAdvertiseAndFind(t *testing.T) {
 		t.Skip("mDNS test skipped in short mode")
 	}
 
-	name := fmt.Sprintf("FotoShare test %d", rand.Intn(1_000_000))
+	name := fmt.Sprintf("HandDrop test %d", rand.Intn(1_000_000))
 
 	advertiser, err := Advertise(Service{
 		Name:    name,
@@ -55,7 +55,7 @@ func TestAdvertiseAndFind(t *testing.T) {
 }
 
 func TestStopIsIdempotent(t *testing.T) {
-	advertiser, err := Advertise(Service{Name: "FotoShare stop test", Port: 8779, Version: "0.1.0"})
+	advertiser, err := Advertise(Service{Name: "HandDrop stop test", Port: 8779, Version: "0.1.0"})
 	if err != nil {
 		t.Skipf("mDNS unavailable; skipping the stop idempotency check: %v", err)
 	}

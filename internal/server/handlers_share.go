@@ -10,9 +10,9 @@ import (
 	"net/http"
 	"os"
 
-	"github.com/fotoshare/fotoshare/internal/config"
-	"github.com/fotoshare/fotoshare/internal/session"
-	"github.com/fotoshare/fotoshare/internal/storage"
+	"github.com/PedroNascimento09/handdrop/internal/config"
+	"github.com/PedroNascimento09/handdrop/internal/session"
+	"github.com/PedroNascimento09/handdrop/internal/storage"
 )
 
 func (s *Server) handleShareUpload(w http.ResponseWriter, r *http.Request) {

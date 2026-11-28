@@ -14,7 +14,7 @@ labels: device
 ## Result
 
 - [ ] PC to phone (QR -> image opens)
-- [ ] Phone to PC (Send tab -> file lands in the configured destination, default Downloads/FotoShare/YYYY-MM-DD/)
+- [ ] Phone to PC (Send tab -> file lands in the configured destination, default Downloads/HandDrop/YYYY-MM-DD/)
 - [ ] Save to gallery (long-press gesture works)
 
 ## Notes

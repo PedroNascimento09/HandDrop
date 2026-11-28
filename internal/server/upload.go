@@ -9,9 +9,9 @@ import (
 	"mime/multipart"
 	"net/http"
 
-	"github.com/fotoshare/fotoshare/internal/config"
-	"github.com/fotoshare/fotoshare/internal/drops"
-	"github.com/fotoshare/fotoshare/internal/storage"
+	"github.com/PedroNascimento09/handdrop/internal/config"
+	"github.com/PedroNascimento09/handdrop/internal/drops"
+	"github.com/PedroNascimento09/handdrop/internal/storage"
 )
 
 var (

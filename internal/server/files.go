@@ -20,10 +20,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fotoshare/fotoshare/internal/applog"
-	"github.com/fotoshare/fotoshare/internal/drops"
-	"github.com/fotoshare/fotoshare/internal/session"
-	"github.com/fotoshare/fotoshare/internal/storage"
+	"github.com/PedroNascimento09/handdrop/internal/applog"
+	"github.com/PedroNascimento09/handdrop/internal/drops"
+	"github.com/PedroNascimento09/handdrop/internal/session"
+	"github.com/PedroNascimento09/handdrop/internal/storage"
 )
 
 // placeReceived applies the PC-side save choice after the bytes have landed.
@@ -125,7 +125,7 @@ func indexDestination(folder string) *destinationIndex {
 	}
 	for _, entry := range entries {
 		name := entry.Name()
-		if entry.IsDir() || strings.HasPrefix(name, ".part-") || name == ".fotoshare.zip" {
+		if entry.IsDir() || strings.HasPrefix(name, ".part-") || name == ".handdrop.zip" {
 			continue
 		}
 		info, err := entry.Info()
@@ -180,7 +180,7 @@ func (index *destinationIndex) contains(path string) bool {
 }
 
 func zipReceived(files []session.File, folder string) ([]session.File, bool) {
-	name := uniquePath(folder, "fotoshare-received-"+time.Now().Format("20060102-150405")+".zip")
+	name := uniquePath(folder, "handdrop-received-"+time.Now().Format("20060102-150405")+".zip")
 	tmp := name + ".part"
 	_ = os.Remove(tmp)
 	handle, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)

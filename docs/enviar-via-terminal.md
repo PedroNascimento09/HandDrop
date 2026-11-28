@@ -1,6 +1,6 @@
-# Send from a terminal: curl instead of a `fotoshare send` command
+# Send from a terminal: curl instead of a `handdrop send` command
 
-There is deliberately no `fotoshare send` command or Explorer/Finder context
+There is deliberately no `handdrop send` command or Explorer/Finder context
 menu item: each would need a separate installer per OS.
 Everything they would do is an HTTP POST, which `curl` can already do with no
 extra install.
@@ -8,8 +8,8 @@ extra install.
 ## Find the PC
 
 ```bash
-./fotoshare discover -timeout 5s
-# FotoShare  http://192.168.1.99:8778  version 0.1.0
+./handdrop discover -timeout 5s
+# HandDrop  http://192.168.1.99:8778  version 0.1.0
 ```
 
 The address is also shown at `http://127.0.0.1:8778/desktop/` (local route). The

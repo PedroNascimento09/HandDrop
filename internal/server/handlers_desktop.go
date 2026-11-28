@@ -14,13 +14,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fotoshare/fotoshare/internal/applog"
-	"github.com/fotoshare/fotoshare/internal/config"
-	"github.com/fotoshare/fotoshare/internal/folderpicker"
-	"github.com/fotoshare/fotoshare/internal/hotkey"
-	"github.com/fotoshare/fotoshare/internal/qr"
-	"github.com/fotoshare/fotoshare/internal/session"
-	"github.com/fotoshare/fotoshare/internal/storage"
+	"github.com/PedroNascimento09/handdrop/internal/applog"
+	"github.com/PedroNascimento09/handdrop/internal/config"
+	"github.com/PedroNascimento09/handdrop/internal/folderpicker"
+	"github.com/PedroNascimento09/handdrop/internal/hotkey"
+	"github.com/PedroNascimento09/handdrop/internal/qr"
+	"github.com/PedroNascimento09/handdrop/internal/session"
+	"github.com/PedroNascimento09/handdrop/internal/storage"
 )
 
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
@@ -167,7 +167,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,
-		"app":     "FotoShare",
+		"app":     "HandDrop",
 		"version": Version,
 		"pc":      s.session.Name(),
 	})
@@ -508,6 +508,6 @@ func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
 		"address":  s.base(),
 		"bind_lan": bindLAN,
 		"port":     port,
-		"hint":     "If the phone cannot connect, allow FotoShare through Windows Firewall and keep both devices on the same Wi-Fi.",
+		"hint":     "If the phone cannot connect, allow HandDrop through Windows Firewall and keep both devices on the same Wi-Fi.",
 	})
 }

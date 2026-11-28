@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fotoshare/fotoshare/internal/session"
-	"github.com/fotoshare/fotoshare/internal/storage"
+	"github.com/PedroNascimento09/handdrop/internal/session"
+	"github.com/PedroNascimento09/handdrop/internal/storage"
 )
 
 func (s *Server) saveShared(source io.Reader, original string) (session.File, error) {

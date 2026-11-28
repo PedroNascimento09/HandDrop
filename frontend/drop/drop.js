@@ -565,7 +565,7 @@
 
     const noun = imagesOnly() ? 'photos' : 'files';
     let url = null;
-    let name = `fotoshare-${count}-${noun}.zip`;
+    let name = `handdrop-${count}-${noun}.zip`;
 
     if (totalBytes() <= CLIENT_ZIP_MAX) {
       try {
@@ -847,7 +847,7 @@
 
         el.save.textContent = 'Opening share sheet…';
         try {
-          await navigator.share({ files, title: 'FotoShare' });
+          await navigator.share({ files, title: 'HandDrop' });
           finishShared();
           return;
         } catch (error) {
@@ -905,7 +905,7 @@
     try {
       response = await fetch(`${base}/state`, { cache: 'no-store' });
     } catch {
-      gone('The PC is not responding', 'Check that FotoShare is open on the PC and that this phone is on the same Wi-Fi.');
+      gone('The PC is not responding', 'Check that HandDrop is open on the PC and that this phone is on the same Wi-Fi.');
       return;
     }
 
@@ -924,7 +924,7 @@
       return;
     }
     if (!response.ok) {
-      gone('The PC is not responding', 'Check that FotoShare is open on the PC and that this phone is on the same Wi-Fi.');
+      gone('The PC is not responding', 'Check that HandDrop is open on the PC and that this phone is on the same Wi-Fi.');
       return;
     }
 

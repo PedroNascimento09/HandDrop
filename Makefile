@@ -29,7 +29,7 @@ native:
 native-all:
 	@set -e; for target in windows/amd64 windows/arm64 darwin/amd64 darwin/arm64 linux/amd64 linux/arm64; do \
 		echo "building $$target"; \
-		CGO_ENABLED=0 GOOS="$${target%/*}" GOARCH="$${target#*/}" go build -tags native -trimpath ./cmd/fotoshare; \
+		CGO_ENABLED=0 GOOS="$${target%/*}" GOARCH="$${target#*/}" go build -tags native -trimpath ./cmd/handdrop; \
 	done
 
 frontend:

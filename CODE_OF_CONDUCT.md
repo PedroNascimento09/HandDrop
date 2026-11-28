@@ -2,7 +2,7 @@
 
 ## Our pledge
 
-We pledge to make participation in FotoShare Local a harassment-free
+We pledge to make participation in HandDrop Local a harassment-free
 experience for everyone, regardless of age, body size, disability,
 ethnicity, gender identity and expression, level of experience,
 nationality, personal appearance, race, religion, or sexual identity

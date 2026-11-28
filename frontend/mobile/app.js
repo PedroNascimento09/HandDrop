@@ -4,8 +4,8 @@
   const CONCURRENCY = 2;
   const MAX_ATTEMPTS = 3;
   const MAX_MB = 2048;
-  const STORAGE_NAME = 'fotoshare.name';
-  const STORAGE_HINT = 'fotoshare.hint';
+  const STORAGE_NAME = 'handdrop.name';
+  const STORAGE_HINT = 'handdrop.hint';
 
   const storage = {
     get(key) {
@@ -125,7 +125,7 @@
 
   const statusLabel = (label) => {
     const name = String(label || '').trim();
-    return /^fotoshare$/i.test(name) ? 'This PC' : name;
+    return /^handdrop$/i.test(name) ? 'This PC' : name;
   };
 
   const setStatus = (value, label) => {

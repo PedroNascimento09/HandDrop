@@ -26,9 +26,9 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/fotoshare/fotoshare/internal/hotkey"
-	"github.com/fotoshare/fotoshare/internal/qr"
-	"github.com/fotoshare/fotoshare/internal/storage"
+	"github.com/PedroNascimento09/handdrop/internal/hotkey"
+	"github.com/PedroNascimento09/handdrop/internal/qr"
+	"github.com/PedroNascimento09/handdrop/internal/storage"
 )
 
 const (
@@ -471,8 +471,8 @@ func pump() {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
-	className, _ := syscall.UTF16PtrFromString("FotoShareTray")
-	title, _ := syscall.UTF16PtrFromString("FotoShare")
+	className, _ := syscall.UTF16PtrFromString("HandDropTray")
+	title, _ := syscall.UTF16PtrFromString("HandDrop")
 	instance, _, _ := procGetModuleHandle.Call(0)
 
 	class := wndClassEx{
@@ -510,7 +510,7 @@ func pump() {
 	procSetTimer.Call(uintptr(window), phoneTimerID, phonePollEvery, 0)
 
 	if err := applyHotkeys(handle, current); err != nil {
-		notify("FotoShare", err.Error())
+		notify("HandDrop", err.Error())
 	}
 
 	ready <- nil
@@ -725,7 +725,7 @@ func notify(title, body string) {
 		infoFlags: 1,
 	}
 	data.size = uint32(unsafe.Sizeof(data))
-	copyTip(&data, "FotoShare")
+	copyTip(&data, "HandDrop")
 	copyTo(data.infoTitle[:], title)
 	copyTo(data.info[:], body)
 
@@ -752,7 +752,7 @@ func showMenu(handle syscall.Handle) {
 		receiveLabel += "\t" + current.ReceiveHotkey
 	}
 
-	open, _ := syscall.UTF16PtrFromString("Open FotoShare")
+	open, _ := syscall.UTF16PtrFromString("Open HandDrop")
 	send, _ := syscall.UTF16PtrFromString(sendLabel)
 	receive, _ := syscall.UTF16PtrFromString(receiveLabel)
 	folder, _ := syscall.UTF16PtrFromString("Open received folder")
@@ -814,12 +814,12 @@ func openReceivedFolder() {
 	client := &http.Client{Timeout: 5 * time.Second}
 	response, err := client.Do(request)
 	if err != nil {
-		notify("FotoShare", "Could not open the received folder.")
+		notify("HandDrop", "Could not open the received folder.")
 		return
 	}
 	response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		notify("FotoShare", "Could not open the received folder.")
+		notify("HandDrop", "Could not open the received folder.")
 	}
 }
 
@@ -956,7 +956,7 @@ func trayTip() string {
 	stateMu.Lock()
 	current := opts
 	stateMu.Unlock()
-	return fmt.Sprintf("FotoShare · click to receive · %s sends · %s receives", current.Hotkey, current.ReceiveHotkey)
+	return fmt.Sprintf("HandDrop · click to receive · %s sends · %s receives", current.Hotkey, current.ReceiveHotkey)
 }
 
 func updateTrayTip() {
@@ -984,14 +984,14 @@ func shareClipboard() {
 	}
 	if err != nil {
 		log.Printf("hotkey: nothing to send (%v)", err)
-		notify("FotoShare", err.Error())
+		notify("HandDrop", err.Error())
 		return
 	}
 
 	info, err := createDrop(photos)
 	if err != nil {
 		log.Printf("hotkey: upload failed (%v)", err)
-		notify("FotoShare", "Upload failed: "+err.Error())
+		notify("HandDrop", "Upload failed: "+err.Error())
 		return
 	}
 
@@ -1001,7 +1001,7 @@ func shareClipboard() {
 	if err := showQR(info); err != nil {
 		log.Printf("hotkey: qr card failed (%v)", err)
 		go discardDrop(info.ID)
-		notify("FotoShare", "Could not show the QR card. Try again.")
+		notify("HandDrop", "Could not show the QR card. Try again.")
 	}
 }
 
@@ -1404,13 +1404,13 @@ func startReceive() {
 		info, err := createReceive()
 		if err != nil {
 			log.Printf("tray: receive code failed (%v)", err)
-			notify("FotoShare", "Could not create a receive code.")
+			notify("HandDrop", "Could not create a receive code.")
 			return
 		}
 		if err := showReceive(info); err != nil {
 			log.Printf("tray: receive card failed (%v)", err)
 			go cancelReceive(info.ID)
-			notify("FotoShare", "Could not show the receive code.")
+			notify("HandDrop", "Could not show the receive code.")
 		}
 	}()
 }
@@ -1460,7 +1460,7 @@ func pollPhoneInbox() {
 	}
 
 	log.Printf("phone: %d photos arrived through /phone", len(paths))
-	notify("FotoShare", phoneArrivalTitle(len(paths)))
+	notify("HandDrop", phoneArrivalTitle(len(paths)))
 	go promptReceive(len(paths), paths)
 }
 
@@ -1585,7 +1585,7 @@ func receiveArrived(files []string, count int) {
 	if qrWindow != 0 {
 		procInvalidateRect.Call(uintptr(qrWindow), 0, 0)
 	}
-	notify("FotoShare", receiveTitle(count))
+	notify("HandDrop", receiveTitle(count))
 
 	// The card already says the photos are on the PC. Ask before replacing
 	// the clipboard; the files themselves stay in the destination folder.
@@ -1722,7 +1722,7 @@ func promptReceive(count int, paths []string) {
 		text = fmt.Sprintf("%d photos received from your phone.\n\nCopy them to the clipboard?", count)
 	}
 
-	title, _ := syscall.UTF16PtrFromString("FotoShare")
+	title, _ := syscall.UTF16PtrFromString("HandDrop")
 	body, _ := syscall.UTF16PtrFromString(text)
 	result, _, _ := procMessageBoxW.Call(
 		0,
@@ -1736,14 +1736,14 @@ func promptReceive(count int, paths []string) {
 
 	if err := copyFilesToClipboard(paths); err != nil {
 		log.Printf("receive: could not copy to the clipboard (%v)", err)
-		notify("FotoShare", "Could not copy the photos.")
+		notify("HandDrop", "Could not copy the photos.")
 		return
 	}
 	if count == 1 {
-		notify("FotoShare", "Photo copied to the clipboard.")
+		notify("HandDrop", "Photo copied to the clipboard.")
 		return
 	}
-	notify("FotoShare", "Photos copied to the clipboard.")
+	notify("HandDrop", "Photos copied to the clipboard.")
 }
 
 // dropFileBytes builds the CF_HDROP payload: a DROPFILES header followed by
@@ -1994,8 +1994,8 @@ func showCardPopup() {
 		return
 	}
 
-	className, _ := syscall.UTF16PtrFromString("FotoShareQR")
-	title, _ := syscall.UTF16PtrFromString("FotoShare QR")
+	className, _ := syscall.UTF16PtrFromString("HandDropQR")
+	title, _ := syscall.UTF16PtrFromString("HandDrop QR")
 	instance, _, _ := procGetModuleHandle.Call(0)
 	handle, _, _ := procCreateWindowExW.Call(
 		wsExTopmost|wsExToolWindow|wsExNoActivate|wsExLayered,
@@ -2066,7 +2066,7 @@ func registerQRClass() {
 	}
 	qrClassRegistered = true
 
-	className, _ := syscall.UTF16PtrFromString("FotoShareQR")
+	className, _ := syscall.UTF16PtrFromString("HandDropQR")
 	white, _, _ := procGetStockObject.Call(0)
 	instance, _, _ := procGetModuleHandle.Call(0)
 	class := wndClassEx{

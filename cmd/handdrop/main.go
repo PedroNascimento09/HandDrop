@@ -18,18 +18,18 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/fotoshare/fotoshare/internal/applog"
-	"github.com/fotoshare/fotoshare/internal/config"
-	"github.com/fotoshare/fotoshare/internal/discovery"
-	"github.com/fotoshare/fotoshare/internal/imageconv"
-	"github.com/fotoshare/fotoshare/internal/native"
-	"github.com/fotoshare/fotoshare/internal/netif"
-	"github.com/fotoshare/fotoshare/internal/pair"
-	"github.com/fotoshare/fotoshare/internal/qr"
-	"github.com/fotoshare/fotoshare/internal/server"
-	"github.com/fotoshare/fotoshare/internal/session"
-	"github.com/fotoshare/fotoshare/internal/storage"
-	"github.com/fotoshare/fotoshare/internal/trust"
+	"github.com/PedroNascimento09/handdrop/internal/applog"
+	"github.com/PedroNascimento09/handdrop/internal/config"
+	"github.com/PedroNascimento09/handdrop/internal/discovery"
+	"github.com/PedroNascimento09/handdrop/internal/imageconv"
+	"github.com/PedroNascimento09/handdrop/internal/native"
+	"github.com/PedroNascimento09/handdrop/internal/netif"
+	"github.com/PedroNascimento09/handdrop/internal/pair"
+	"github.com/PedroNascimento09/handdrop/internal/qr"
+	"github.com/PedroNascimento09/handdrop/internal/server"
+	"github.com/PedroNascimento09/handdrop/internal/session"
+	"github.com/PedroNascimento09/handdrop/internal/storage"
+	"github.com/PedroNascimento09/handdrop/internal/trust"
 )
 
 func main() {
@@ -60,7 +60,7 @@ func runServe(args []string) {
 		log.Printf("config: %v", err)
 	}
 
-	flags := flag.NewFlagSet("fotoshare", flag.ExitOnError)
+	flags := flag.NewFlagSet("handdrop", flag.ExitOnError)
 	port := flags.Int("port", cfg.Port, "port to listen on")
 	lan := flags.Bool("lan", cfg.BindLAN, "accept connections from the local network")
 	dir := flags.String("dir", cfg.Destination, "folder for received files")
@@ -106,7 +106,7 @@ func runServe(args []string) {
 	for offset := 0; offset < 10; offset++ {
 		port := cfg.Port + offset
 		if existingInstance(port) {
-			fmt.Printf("\n  FotoShare is already running.\n  App window: http://127.0.0.1:%d/desktop/\n\n", port)
+			fmt.Printf("\n  HandDrop is already running.\n  App window: http://127.0.0.1:%d/desktop/\n\n", port)
 			return
 		}
 	}
@@ -212,8 +212,8 @@ func runServe(args []string) {
 // a second instance from deleting a transfer that is still in progress.
 func cleanupStaleTempDirs(maxAge time.Duration) {
 	patterns := []string{
-		filepath.Join(os.TempDir(), "fotoshare-share-*"),
-		filepath.Join(os.TempDir(), "fotoshare-previews"),
+		filepath.Join(os.TempDir(), "handdrop-share-*"),
+		filepath.Join(os.TempDir(), "handdrop-previews"),
 	}
 	for _, pattern := range patterns {
 		matches, err := filepath.Glob(pattern)
@@ -246,7 +246,7 @@ func runDiscover(args []string) {
 	}
 
 	if len(services) == 0 {
-		fmt.Println("no FotoShare service found on this network")
+		fmt.Println("no HandDrop service found on this network")
 		return
 	}
 
@@ -275,7 +275,7 @@ func existingInstance(port int) bool {
 	if err := json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&body); err != nil {
 		return false
 	}
-	return body.App == "FotoShare"
+	return body.App == "HandDrop"
 }
 
 func listenWithFallback(host string, preferred int) (net.Listener, int, error) {
@@ -335,7 +335,7 @@ func banner(windowURL, phoneURL, destination, listener string, announced bool, c
 		detection = "mDNS unavailable"
 	}
 
-	scan := "  Scan this code with the phone camera to open FotoShare:\n\n"
+	scan := "  Scan this code with the phone camera to open HandDrop:\n\n"
 	if code, err := qr.Text(phoneURL); err == nil {
 		scan += indent(code, "  ") + "\n"
 	} else {
@@ -343,7 +343,7 @@ func banner(windowURL, phoneURL, destination, listener string, announced bool, c
 	}
 
 	return fmt.Sprintf(
-		"\n  FotoShare %s\n\n  App window:     %s/desktop/\n  Phone link:     %s\n%s  Saving to:      %s\n  Listening on:   %s\n  HEIC preview:   %s\n  Discovery:      %s\n  Access PIN:     set in Settings → Security\n\n  Press Ctrl+C to stop.\n\n",
+		"\n  HandDrop %s\n\n  App window:     %s/desktop/\n  Phone link:     %s\n%s  Saving to:      %s\n  Listening on:   %s\n  HEIC preview:   %s\n  Discovery:      %s\n  Access PIN:     set in Settings → Security\n\n  Press Ctrl+C to stop.\n\n",
 		server.Version, windowURL, phoneURL, scan, destination, listener, conversion, detection,
 	)
 }

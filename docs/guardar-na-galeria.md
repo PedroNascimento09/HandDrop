@@ -14,7 +14,7 @@ Uma pessoa aponta a câmara ao QR, abre uma página no browser e consegue pôr a
 fotos na galeria do telemóvel sem instalar uma app, sem conta e sem enviar nada
 para a cloud.
 
-O FotoShare é um binário local no PC. O QR aponta para o IP privado do PC na
+O HandDrop é um binário local no PC. O QR aponta para o IP privado do PC na
 mesma WiFi. Não há servidor para manter, certificado para renovar, telemetria
 nem limite de utilização.
 
@@ -128,7 +128,7 @@ três passos, adaptado ao sistema.
 **iPhone**
 
 1. Toca na seta de download na barra do Safari (ou abre a app **Ficheiros**).
-2. Toca no ficheiro `fotoshare-N-photos.zip` para abrir a pasta.
+2. Toca no ficheiro `handdrop-N-photos.zip` para abrir a pasta.
 3. Selecciona as fotos → **Partilhar** → **Guardar Imagens**.
 
 Aviso explícito: no iPhone, o ZIP vai para Ficheiros e **não** para o rolo da
@@ -137,7 +137,7 @@ câmara sem estes passos.
 **Android**
 
 1. Abre a notificação de transferência concluída (ou a app **Files**).
-2. Toca em **Extrair** no ficheiro `fotoshare-N-photos.zip`.
+2. Toca em **Extrair** no ficheiro `handdrop-N-photos.zip`.
 3. As fotos extraídas aparecem na galeria.
 
 O guia deve aparecer imediatamente depois de o download ser preparado, não
@@ -210,7 +210,7 @@ if (window.isSecureContext && navigator.canShare({ files })) {
 ```
 
 - Não é preciso configurar HTTPS para a app funcionar.
-- O FotoShare não suporta reverse proxies: qualquer cabeçalho
+- O HandDrop não suporta reverse proxies: qualquer cabeçalho
   `Forwarded`/`X-Forwarded-For`/`X-Real-IP` faz o pedido deixar de ser local e
   as rotas locais recusam-no. Para obter um contexto seguro, usa uma rede
   overlay privada (por exemplo Tailscale) que preserve o endereço de origem,
@@ -246,7 +246,7 @@ O caminho inverso deve ser igualmente simples:
   - PT: **Escolher fotos ou vídeos para enviar para o PC**
   - EN: **Choose photos or videos to send to the PC**
 - `<input type="file" multiple accept="image/*,video/*">`.
-- Streaming directo para uma pasta `FotoShare` em Downloads/Ambiente de
+- Streaming directo para uma pasta `HandDrop` em Downloads/Ambiente de
   Trabalho; não carregar o lote inteiro para memória.
 - O PC mostra **Save** / **Discard** e o destinatário escolhe a pasta.
 - A página `/phone` permite o segundo envio sem novo QR, depois de o telefone

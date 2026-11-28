@@ -175,7 +175,7 @@ func pickModern(initial string) (string, error, bool) {
 		}
 	}
 
-	title, err := syscall.UTF16PtrFromString("Choose where FotoShare saves received photos")
+	title, err := syscall.UTF16PtrFromString("Choose where HandDrop saves received photos")
 	if err != nil {
 		return "", err, false
 	}
@@ -219,7 +219,7 @@ func pickModern(initial string) (string, error, bool) {
 func pickClassic(initial string) (string, error) {
 	_ = initial
 
-	title, err := syscall.UTF16PtrFromString("Choose where FotoShare saves received photos")
+	title, err := syscall.UTF16PtrFromString("Choose where HandDrop saves received photos")
 	if err != nil {
 		return "", err
 	}

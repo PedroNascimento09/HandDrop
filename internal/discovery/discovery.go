@@ -12,7 +12,7 @@ import (
 	"github.com/grandcat/zeroconf"
 )
 
-const ServiceType = "_fotoshare._tcp"
+const ServiceType = "_handdrop._tcp"
 
 type Service struct {
 	Name    string
@@ -202,7 +202,7 @@ func toService(entry *zeroconf.ServiceEntry) Service {
 	}
 
 	if service.Name == "" {
-		service.Name = "FotoShare"
+		service.Name = "HandDrop"
 	}
 
 	return service

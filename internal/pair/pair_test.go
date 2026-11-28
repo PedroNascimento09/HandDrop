@@ -13,7 +13,7 @@ import (
 func tempDir(t *testing.T) string {
 	t.Helper()
 
-	dir, err := os.MkdirTemp("", "fotoshare-pair-*")
+	dir, err := os.MkdirTemp("", "handdrop-pair-*")
 	if err != nil {
 		t.Fatalf("temp dir: %v", err)
 	}

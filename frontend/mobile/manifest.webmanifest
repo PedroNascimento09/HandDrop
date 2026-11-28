@@ -1,6 +1,6 @@
 {
-  "name": "FotoShare",
-  "short_name": "FotoShare",
+  "name": "HandDrop",
+  "short_name": "HandDrop",
   "description": "Move photos between the PC and phones on the same Wi-Fi. No app, no account, no cloud.",
   "start_url": "/",
   "display": "standalone",

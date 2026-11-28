@@ -5,7 +5,7 @@ ran the steps below on that device; adding one is a useful contribution.
 
 ## How to test
 
-1. Run `./fotoshare -lan` on the computer.
+1. Run `./handdrop -lan` on the computer.
 2. Open the desktop window and drop a photo.
 3. Scan the code with the phone and save the photo to the gallery.
 4. Switch to the Send tab and send a photo back.
@@ -26,7 +26,7 @@ machine that builds this project. The HTTP side of the phone flow is exercised b
 ## Known behaviours
 
 - On iPhone, a downloaded file goes to Files unless the page shows the image
-  inline. FotoShare serves the original inline for 1–4 photos so a long press
+  inline. HandDrop serves the original inline for 1–4 photos so a long press
   offers Save to Photos.
 - Android 1 photo has a **Save to Gallery** button that downloads the original
   in one tap. For 2–4 there is a **Save to Gallery** link under each inline

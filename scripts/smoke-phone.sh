@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Emulates a phone over HTTP when no physical device is available.
 # Proves the protocol; the long-press-to-gallery gesture still needs real hardware.
-# Usage: FOTOSHARE_PIN=123456 ./scripts/smoke-phone.sh [base]  (default http://127.0.0.1:8778)
+# Usage: HANDDROP_PIN=123456 ./scripts/smoke-phone.sh [base]  (default http://127.0.0.1:8778)
 # The PIN is chosen in Settings and is never returned by /api/state, so pass it
 # explicitly. Needs: curl, base64, sed (all present in Git Bash). No python, no node.
 set -euo pipefail
@@ -17,9 +17,9 @@ json_field() { # $1 = json, $2 = field name -> prints value without quotes
 echo "== /health =="
 curl -s "$BASE/health"; echo
 
-PIN="${FOTOSHARE_PIN:-}"
+PIN="${HANDDROP_PIN:-}"
 if [ -z "$PIN" ]; then
-  echo "Set FOTOSHARE_PIN to the six-digit PIN chosen in Settings → Security mode." >&2
+  echo "Set HANDDROP_PIN to the six-digit PIN chosen in Settings → Security mode." >&2
   exit 1
 fi
 

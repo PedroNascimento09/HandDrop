@@ -10,14 +10,14 @@ import (
 
 func TestSetupWritesNextToTheConfig(t *testing.T) {
 	dir := t.TempDir()
-	configPath := filepath.Join(dir, "FotoShare", "config.json")
+	configPath := filepath.Join(dir, "HandDrop", "config.json")
 
 	target, err := Setup(configPath)
 	if err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	t.Cleanup(func() { _ = Close() })
-	if target != filepath.Join(dir, "FotoShare", "fotoshare.log") {
+	if target != filepath.Join(dir, "HandDrop", "handdrop.log") {
 		t.Fatalf("log path = %s", target)
 	}
 	if Path() != target {
@@ -38,7 +38,7 @@ func TestSetupWritesNextToTheConfig(t *testing.T) {
 func TestSetupRotatesAFullLog(t *testing.T) {
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.json")
-	target := filepath.Join(dir, "fotoshare.log")
+	target := filepath.Join(dir, "handdrop.log")
 
 	if err := os.WriteFile(target, []byte(strings.Repeat("x", maxBytes)), 0o600); err != nil {
 		t.Fatal(err)

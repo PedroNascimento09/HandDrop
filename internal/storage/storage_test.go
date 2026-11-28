@@ -40,7 +40,7 @@ func (f *fakeConverter) ConvertHEIC(src, dst string) error {
 
 func newStore(t *testing.T, converter Converter) *Store {
 	t.Helper()
-	root, err := os.MkdirTemp("", "fotoshare-storage-*")
+	root, err := os.MkdirTemp("", "handdrop-storage-*")
 	if err != nil {
 		t.Fatalf("temp dir: %v", err)
 	}

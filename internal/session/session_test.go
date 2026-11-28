@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fotoshare/fotoshare/internal/pinauth"
+	"github.com/PedroNascimento09/handdrop/internal/pinauth"
 )
 
 func TestTokensAreRandomAndLongEnough(t *testing.T) {

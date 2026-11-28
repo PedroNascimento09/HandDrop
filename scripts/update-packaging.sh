@@ -35,11 +35,11 @@ done
 base="https://github.com/PedroNascimento09/HandDrop/releases/download/v${version}"
 
 mkdir -p packaging/homebrew/Formula
-mkdir -p "packaging/winget/manifests/f/FotoShare/FotoShare/${version}"
+mkdir -p "packaging/winget/manifests/h/HandDrop/HandDrop/${version}"
 mkdir -p packaging/flatpak
 
-cat > packaging/homebrew/Formula/fotoshare.rb <<EOF
-class Fotoshare < Formula
+cat > packaging/homebrew/Formula/handdrop.rb <<EOF
+class Handdrop < Formula
   desc "Share photos between your PC and phone over Wi-Fi"
   homepage "https://github.com/PedroNascimento09/HandDrop"
   version "${version}"
@@ -47,44 +47,44 @@ class Fotoshare < Formula
 
   on_macos do
     if Hardware::CPU.arm?
-      url "${base}/fotoshare_${version}_darwin_arm64.tar.gz"
+      url "${base}/handdrop_${version}_darwin_arm64.tar.gz"
       sha256 "${darwin_arm64}"
     else
-      url "${base}/fotoshare_${version}_darwin_amd64.tar.gz"
+      url "${base}/handdrop_${version}_darwin_amd64.tar.gz"
       sha256 "${darwin_amd64}"
     end
   end
 
   on_linux do
     if Hardware::CPU.arm?
-      url "${base}/fotoshare_${version}_linux_arm64.tar.gz"
+      url "${base}/handdrop_${version}_linux_arm64.tar.gz"
       sha256 "${linux_arm64}"
     else
-      url "${base}/fotoshare_${version}_linux_amd64.tar.gz"
+      url "${base}/handdrop_${version}_linux_amd64.tar.gz"
       sha256 "${linux_amd64}"
     end
   end
 
   def install
-    bin.install "fotoshare"
+    bin.install "handdrop"
   end
 
   test do
-    system bin/"fotoshare", "discover", "-timeout", "300ms"
+    system bin/"handdrop", "discover", "-timeout", "300ms"
   end
 end
 EOF
 
-cat > "packaging/winget/manifests/f/FotoShare/FotoShare/${version}/FotoShare.FotoShare.yaml" <<EOF
-PackageIdentifier: FotoShare.FotoShare
+cat > "packaging/winget/manifests/h/HandDrop/HandDrop/${version}/HandDrop.HandDrop.yaml" <<EOF
+PackageIdentifier: HandDrop.HandDrop
 PackageVersion: ${version}
 DefaultLocale: en-US
 ManifestType: version
 ManifestVersion: 1.6.0
 EOF
 
-cat > "packaging/winget/manifests/f/FotoShare/FotoShare/${version}/FotoShare.FotoShare.installer.yaml" <<EOF
-PackageIdentifier: FotoShare.FotoShare
+cat > "packaging/winget/manifests/h/HandDrop/HandDrop/${version}/HandDrop.HandDrop.installer.yaml" <<EOF
+PackageIdentifier: HandDrop.HandDrop
 PackageVersion: ${version}
 Platform:
   - Windows.Desktop
@@ -92,34 +92,34 @@ MinimumOSVersion: 10.0.0.0
 InstallerType: zip
 NestedInstallerType: portable
 NestedInstallerFiles:
-  - RelativeFilePath: fotoshare.exe
-    PortableCommandAlias: fotoshare
+  - RelativeFilePath: handdrop.exe
+    PortableCommandAlias: handdrop
 ReleaseDate: 2026-11-28
 Installers:
   - Architecture: x64
-    InstallerUrl: ${base}/fotoshare_${version}_windows_amd64.zip
+    InstallerUrl: ${base}/handdrop_${version}_windows_amd64.zip
     InstallerSha256: ${windows_amd64}
   - Architecture: arm64
-    InstallerUrl: ${base}/fotoshare_${version}_windows_arm64.zip
+    InstallerUrl: ${base}/handdrop_${version}_windows_arm64.zip
     InstallerSha256: ${windows_arm64}
 ManifestType: installer
 ManifestVersion: 1.6.0
 EOF
 
-cat > "packaging/winget/manifests/f/FotoShare/FotoShare/${version}/FotoShare.FotoShare.locale.en-US.yaml" <<EOF
-PackageIdentifier: FotoShare.FotoShare
+cat > "packaging/winget/manifests/h/HandDrop/HandDrop/${version}/HandDrop.HandDrop.locale.en-US.yaml" <<EOF
+PackageIdentifier: HandDrop.HandDrop
 PackageVersion: ${version}
 PackageLocale: en-US
-Publisher: FotoShare
+Publisher: HandDrop
 PublisherUrl: https://github.com/PedroNascimento09/HandDrop
 PublisherSupportUrl: https://github.com/PedroNascimento09/HandDrop/issues
-PackageName: FotoShare
+PackageName: HandDrop
 PackageUrl: https://github.com/PedroNascimento09/HandDrop
 License: MIT
 LicenseUrl: https://github.com/PedroNascimento09/HandDrop/blob/main/LICENSE
 ShortDescription: Share photos between your PC and phone over Wi-Fi.
-Description: FotoShare runs a tiny local server, shows a QR code and sends photos straight to the phone gallery. No accounts, no cloud, no app to install on the phone.
-Moniker: fotoshare
+Description: HandDrop runs a tiny local server, shows a QR code and sends photos straight to the phone gallery. No accounts, no cloud, no app to install on the phone.
+Moniker: handdrop
 Tags:
   - photo
   - share
@@ -131,40 +131,40 @@ ManifestType: locale
 ManifestVersion: 1.6.0
 EOF
 
-cat > packaging/flatpak/org.fotoshare.FotoShare.yml <<EOF
-app-id: org.fotoshare.FotoShare
+cat > packaging/flatpak/org.handdrop.HandDrop.yml <<EOF
+app-id: org.handdrop.HandDrop
 runtime: org.freedesktop.Platform
 runtime-version: "24.08"
 sdk: org.freedesktop.Sdk
-command: fotoshare
+command: handdrop
 finish-args:
   - --share=network
   - --filesystem=xdg-download
 modules:
-  - name: fotoshare
+  - name: handdrop
     buildsystem: simple
     build-commands:
-      - install -Dm755 fotoshare /app/bin/fotoshare
-      - install -Dm644 org.fotoshare.FotoShare.metainfo.xml /app/share/metainfo/org.fotoshare.FotoShare.metainfo.xml
-      - install -Dm644 org.fotoshare.FotoShare.desktop /app/share/applications/org.fotoshare.FotoShare.desktop
-      - install -Dm644 org.fotoshare.FotoShare.svg /app/share/icons/hicolor/scalable/apps/org.fotoshare.FotoShare.svg
+      - install -Dm755 handdrop /app/bin/handdrop
+      - install -Dm644 org.handdrop.HandDrop.metainfo.xml /app/share/metainfo/org.handdrop.HandDrop.metainfo.xml
+      - install -Dm644 org.handdrop.HandDrop.desktop /app/share/applications/org.handdrop.HandDrop.desktop
+      - install -Dm644 org.handdrop.HandDrop.svg /app/share/icons/hicolor/scalable/apps/org.handdrop.HandDrop.svg
     sources:
       - type: archive
         only-arches:
           - x86_64
-        url: ${base}/fotoshare_${version}_linux_amd64.tar.gz
+        url: ${base}/handdrop_${version}_linux_amd64.tar.gz
         sha256: ${linux_amd64}
       - type: archive
         only-arches:
           - aarch64
-        url: ${base}/fotoshare_${version}_linux_arm64.tar.gz
+        url: ${base}/handdrop_${version}_linux_arm64.tar.gz
         sha256: ${linux_arm64}
       - type: file
-        path: org.fotoshare.FotoShare.metainfo.xml
+        path: org.handdrop.HandDrop.metainfo.xml
       - type: file
-        path: org.fotoshare.FotoShare.desktop
+        path: org.handdrop.HandDrop.desktop
       - type: file
-        path: org.fotoshare.FotoShare.svg
+        path: org.handdrop.HandDrop.svg
 EOF
 
 echo "packaging updated for ${version}"

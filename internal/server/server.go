@@ -13,15 +13,15 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/fotoshare/fotoshare"
-	"github.com/fotoshare/fotoshare/internal/config"
-	"github.com/fotoshare/fotoshare/internal/drops"
-	"github.com/fotoshare/fotoshare/internal/inbox"
-	"github.com/fotoshare/fotoshare/internal/pair"
-	"github.com/fotoshare/fotoshare/internal/session"
-	"github.com/fotoshare/fotoshare/internal/storage"
-	"github.com/fotoshare/fotoshare/internal/trust"
-	"github.com/fotoshare/fotoshare/internal/version"
+	"github.com/PedroNascimento09/handdrop"
+	"github.com/PedroNascimento09/handdrop/internal/config"
+	"github.com/PedroNascimento09/handdrop/internal/drops"
+	"github.com/PedroNascimento09/handdrop/internal/inbox"
+	"github.com/PedroNascimento09/handdrop/internal/pair"
+	"github.com/PedroNascimento09/handdrop/internal/session"
+	"github.com/PedroNascimento09/handdrop/internal/storage"
+	"github.com/PedroNascimento09/handdrop/internal/trust"
+	"github.com/PedroNascimento09/handdrop/internal/version"
 )
 
 // Version is kept as an alias for callers that already import server. The
@@ -37,21 +37,21 @@ func init() {
 	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
 }
 
-const deviceCookie = "fotoshare_device"
+const deviceCookie = "handdrop_device"
 
 // sessionCookie keeps the capability token out of browser storage after the
 // first QR/PIN exchange. The query-token form remains for links and legacy
 // clients, but same-origin fetch/XHR requests use this HttpOnly cookie.
-const sessionCookie = "fotoshare_session"
+const sessionCookie = "handdrop_session"
 
 // attemptCookie identifies one browser's PIN budget even when several phones
 // reach the PC through the same IP. It is deliberately separate from the
 // trusted device cookie: it must exist before the PIN is known.
-const attemptCookie = "fotoshare_attempt"
+const attemptCookie = "handdrop_attempt"
 
 // phoneCookie links one phone to this PC for remember_days. It is not a
 // session cookie: it only allows sending photos into the destination folder.
-const phoneCookie = "fotoshare_phone"
+const phoneCookie = "handdrop_phone"
 
 type Server struct {
 	cfg      config.Config
@@ -107,9 +107,9 @@ func New(cfg config.Config, sess *session.Session, store *storage.Store, trusted
 		pairs, _ = pair.New("", time.Duration(cfg.RememberDays)*24*time.Hour)
 	}
 
-	tempDir, err := os.MkdirTemp("", "fotoshare-share-*")
+	tempDir, err := os.MkdirTemp("", "handdrop-share-*")
 	if err != nil {
-		tempDir = filepath.Join(os.TempDir(), "fotoshare-share")
+		tempDir = filepath.Join(os.TempDir(), "handdrop-share")
 		os.MkdirAll(tempDir, 0o700)
 	}
 
@@ -236,14 +236,14 @@ func New(cfg config.Config, sess *session.Session, store *storage.Store, trusted
 	mux.HandleFunc("GET /api/pairs", s.localOnly(s.handlePairs))
 	mux.HandleFunc("DELETE /api/pairs/{id}", s.localOnly(s.handlePairDelete))
 
-	if desktop, err := fs.Sub(fotoshare.DesktopFS, "frontend/desktop"); err == nil {
+	if desktop, err := fs.Sub(handdrop.DesktopFS, "frontend/desktop"); err == nil {
 		mux.Handle("GET /desktop/", http.StripPrefix("/desktop/", http.FileServer(http.FS(desktop))))
 		mux.HandleFunc("GET /desktop", func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/desktop/", http.StatusFound)
 		})
 	}
 
-	if mobile, err := fs.Sub(fotoshare.MobileFS, "frontend/mobile"); err == nil {
+	if mobile, err := fs.Sub(handdrop.MobileFS, "frontend/mobile"); err == nil {
 		mux.Handle("GET /", http.FileServer(http.FS(mobile)))
 	}
 
@@ -317,7 +317,7 @@ func (s *Server) SetBaseURL(value string) {
 }
 
 // receiveFolder is the remembered destination for phone-to-PC batches. An
-// empty setting means the normal Downloads/FotoShare transfer folder.
+// empty setting means the normal Downloads/HandDrop transfer folder.
 func (s *Server) receiveFolder() string {
 	s.cfgMu.RLock()
 	folder := strings.TrimSpace(s.cfg.ReceiveFolder)

@@ -1439,7 +1439,7 @@
       const response = await fetch('/api/logs/open', { method: 'POST' });
       const data = await response.json().catch(() => null);
       if (!response.ok) throw new Error(data?.error || 'Could not open the log file');
-      toast('Opening fotoshare.log');
+      toast('Opening handdrop.log');
     } catch (error) {
       toast(error?.message || 'Could not open the log file', 'error');
     }

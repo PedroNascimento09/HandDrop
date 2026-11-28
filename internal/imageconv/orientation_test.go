@@ -267,7 +267,7 @@ func withEXIFOrientation(source []byte, orientation uint16) []byte {
 }
 
 func jpegEXIFOrientationBytes(raw []byte) int {
-	path := filepath.Join(os.TempDir(), "fotoshare-exif-check.jpg")
+	path := filepath.Join(os.TempDir(), "handdrop-exif-check.jpg")
 	if err := os.WriteFile(path, raw, 0o644); err != nil {
 		return 1
 	}

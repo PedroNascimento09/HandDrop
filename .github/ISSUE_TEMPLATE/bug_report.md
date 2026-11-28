@@ -11,7 +11,7 @@ labels: bug
 
 ## Setup
 
-- FotoShare version (`./fotoshare --version` or `/health`):
+- HandDrop version (`./handdrop --version` or `/health`):
 - PC OS and version:
 - Phone / laptop that reads the QR (model, OS, browser):
 - Network (home WiFi, hotspot, hotel/university):

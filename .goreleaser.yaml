@@ -1,15 +1,15 @@
 version: 2
 
-project_name: fotoshare
+project_name: handdrop
 
 before:
   hooks:
     - go test ./...
 
 builds:
-  - id: fotoshare
-    main: ./cmd/fotoshare
-    binary: fotoshare
+  - id: handdrop
+    main: ./cmd/handdrop
+    binary: handdrop
     env:
       - CGO_ENABLED=0
     goos:

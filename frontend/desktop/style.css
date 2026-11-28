@@ -1,4 +1,4 @@
-/* FotoShare desktop: a working hand-off desk. Paper, ink and one safety red.
+/* HandDrop desktop: a working hand-off desk. Paper, ink and one safety red.
    The shared palette, type stack and tap scale live in /theme.css. */
 
 body {
@@ -4029,7 +4029,7 @@ body.modal-open {
   }
 }
 /* Respect the operating system's reduce-motion preference. Every card, sheet
-   and toast in FotoShare animates, and none of that motion carries meaning. */
+   and toast in HandDrop animates, and none of that motion carries meaning. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

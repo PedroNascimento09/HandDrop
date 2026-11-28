@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>org.fotoshare.FotoShare</id>
-  <name>FotoShare</name>
+  <id>org.handdrop.HandDrop</id>
+  <name>HandDrop</name>
   <summary>Share photos between your PC and phone over Wi-Fi</summary>
   <metadata_license>MIT</metadata_license>
   <project_license>MIT</project_license>
   <description>
     <p>
-      FotoShare runs a small local server on your computer, shows a QR code and sends
+      HandDrop runs a small local server on your computer, shows a QR code and sends
       photos straight to your phone gallery. There are no accounts, no cloud storage and
       nothing to install on the phone: the phone camera opens the link and the browser
       does the rest.
@@ -18,11 +18,11 @@
       be used to let another device fetch a photo.
     </p>
   </description>
-  <launchable type="desktop-id">org.fotoshare.FotoShare.desktop</launchable>
+  <launchable type="desktop-id">org.handdrop.HandDrop.desktop</launchable>
   <url type="homepage">https://github.com/PedroNascimento09/HandDrop</url>
   <url type="bugtracker">https://github.com/PedroNascimento09/HandDrop/issues</url>
-  <developer id="org.fotoshare.FotoShare">
-    <name>FotoShare</name>
+  <developer id="org.handdrop.HandDrop">
+    <name>HandDrop</name>
   </developer>
   <content_rating type="oars-1.1"/>
   <releases>

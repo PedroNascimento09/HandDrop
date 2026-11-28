@@ -83,7 +83,7 @@ jobs:
 
       - name: Build the release binary with the tray
         if: runner.os == 'Windows'
-        run: go build -tags native -trimpath -ldflags "-s -w" -o fotoshare-tray.exe ./cmd/fotoshare
+        run: go build -tags native -trimpath -ldflags "-s -w" -o handdrop-tray.exe ./cmd/handdrop
 
       - name: Cross compile every target with the native tag
         if: runner.os == 'Linux'
@@ -94,7 +94,7 @@ jobs:
             os="${target%/*}"
             arch="${target#*/}"
             echo "building $target"
-            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -tags native -trimpath ./cmd/fotoshare
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -tags native -trimpath ./cmd/handdrop
           done
 
   release-config:

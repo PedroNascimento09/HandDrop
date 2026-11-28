@@ -10,7 +10,7 @@ Your PC is the server. The phone is only a browser. Nothing is uploaded anywhere
 - **PC → phone.** Select photos in Explorer and press `Ctrl+Shift+V`. One QR appears for the whole batch; scan it and save the photos to the phone gallery.
 - **Any phone, any system.** iPhone, Android, Windows, macOS, Linux. The only requirements are a camera and the same Wi-Fi.
 
-> Status: **0.1.0**, first public release. The app still calls itself **FotoShare** in the window, the binary and the config folder; the rename to HandDrop ships next. Everything else below describes what the code does today.
+> Status: **0.1.0**, first public release.
 
 ## How it works
 
@@ -52,7 +52,7 @@ Phone to PC is the same three steps in the other direction: the PC shows a recei
 - Light and dark paper themes, and every page honours `prefers-reduced-motion`.
 - A Windows tray build with two global hotkeys (`-tags native`), including a QR-only card for the current selection.
 - A rotating log file beside `config.json`, openable from **Settings → Open logs**.
-- `fotoshare discover` finds the server on the network over mDNS.
+- `handdrop discover` finds the server on the network over mDNS.
 
 ## Quick start
 
@@ -61,8 +61,8 @@ Requires **Go 1.26 or newer**. Nothing else — no Node, no Docker, no database.
 ```bash
 git clone https://github.com/PedroNascimento09/HandDrop
 cd HandDrop
-go build -o fotoshare ./cmd/fotoshare
-./fotoshare -lan
+go build -o handdrop ./cmd/handdrop
+./handdrop -lan
 ```
 
 Then open the app window:
@@ -101,7 +101,7 @@ Flags:
 |---|---|
 | `-lan=false` | Keep the server on this machine only (the network is open by default) |
 | `-port 8778` | Change the port |
-| `-dir ~/Downloads/FotoShare` | Change where received files are saved |
+| `-dir ~/Downloads/HandDrop` | Change where received files are saved |
 | `-announce` | Announce the service with mDNS (on by default) |
 
 The network is open by default because phones need it. `-lan=false` binds to loopback, and local-only routes then refuse every other address. mDNS discovery is best effort: when another responder already owns UDP 5353, the server reports `Discovery: mDNS unavailable`; the printed QR and URL still work. On that host the discovery integration test also reports a standard skip with the bind error, rather than pretending a round trip passed; when UDP 5353 is available, the same test performs a real advertise-then-discover check.
@@ -109,8 +109,8 @@ The network is open by default because phones need it. `-lan=false` binds to loo
 To build the Windows tray with the global hotkeys:
 
 ```bash
-go build -tags native -o fotoshare.exe ./cmd/fotoshare
-./fotoshare.exe -lan
+go build -tags native -o handdrop.exe ./cmd/handdrop
+./handdrop.exe -lan
 ```
 
 Select one or more photos in Explorer (or copy any print/screenshot) and press `Ctrl+Shift+V`: the whole selection is picked up and a small card appears beside the pointer with only that batch's QR, a photo count and a close button. No browser opens on the PC, no thumbnail or countdown competes with the code, and no two batches share a link. The card fades in without taking focus.
@@ -125,8 +125,8 @@ Press `Ctrl+Shift+R` to open the receive card without touching the tray. Right-c
 Another machine on the same network can find the server without typing an address:
 
 ```bash
-./fotoshare discover
-FotoShare  http://192.168.1.99:8778  version 0.1.0
+./handdrop discover
+HandDrop  http://192.168.1.99:8778  version 0.1.0
 ```
 
 The PIN is deliberately not advertised over mDNS: knowing a service name on the
@@ -136,7 +136,7 @@ joining by address asks the person at the PC for it.
 
 ## Configuration
 
-Settings live in `config.json` under the user config directory (`%AppData%\FotoShare\config.json` on Windows, `~/.config/FotoShare/config.json` on Linux, `~/Library/Application Support/FotoShare/config.json` on macOS). A missing or invalid value falls back to its default, and the flags above start from these values.
+Settings live in `config.json` under the user config directory (`%AppData%\HandDrop\config.json` on Windows, `~/.config/HandDrop/config.json` on Linux, `~/Library/Application Support/HandDrop/config.json` on macOS). A missing or invalid value falls back to its default, and the flags above start from these values.
 
 | Key | Default | Effect |
 |---|---|---|
@@ -144,7 +144,7 @@ Settings live in `config.json` under the user config directory (`%AppData%\FotoS
 | `bind_lan` | `true` | Accept phones from the network; `false` keeps it on loopback |
 | `hotkey` | `Ctrl+Shift+V` | Global Send shortcut; editable by pressing the new keys in Settings (Windows, `-tags native`) |
 | `receive_hotkey` | `Ctrl+Shift+R` | Global Receive shortcut; editable by pressing the new keys in Settings (Windows, `-tags native`) |
-| `destination` | `~/Downloads/FotoShare` | Where received files are saved |
+| `destination` | `~/Downloads/HandDrop` | Where received files are saved |
 | `receive_folder` | `""` | Folder chosen in Settings or the Save dialog; empty uses `destination` |
 | `security_mode` | `false` | Ask for the Access PIN on the phone after a QR is read, and on the PC before a received batch is saved |
 | `security_pin_hash` | `""` | Salted scrypt hash of the six-digit Access PIN; set through Settings, never edited by hand |
@@ -152,15 +152,15 @@ Settings live in `config.json` under the user config directory (`%AppData%\FotoS
 | `receive_zip` | `false` | Remember **One ZIP file** for the next receive code |
 | `session_minutes` | `10` | Idle minutes before the session expires |
 | `drop_minutes` | `5` | Minutes a QR code stays valid, in either direction |
-| `remember_days` | `30` | Days a linked phone stays linked before being asked to scan again. Trusted browser cookies last only while FotoShare is running |
-| `device_name` | `FotoShare` | Name shown to phones and announced over mDNS |
+| `remember_days` | `30` | Days a linked phone stays linked before being asked to scan again. Trusted browser cookies last only while HandDrop is running |
+| `device_name` | `HandDrop` | Name shown to phones and announced over mDNS |
 
 ### Logs
 
-FotoShare is usually started by double-clicking an executable, so there is no
-console to read. It writes `fotoshare.log` beside `config.json` (for example
-`%AppData%\FotoShare\fotoshare.log`), keeps one previous generation as
-`fotoshare.log.1` when the file passes 1 MB, and still mirrors everything to
+HandDrop is usually started by double-clicking an executable, so there is no
+console to read. It writes `handdrop.log` beside `config.json` (for example
+`%AppData%\HandDrop\handdrop.log`), keeps one previous generation as
+`handdrop.log.1` when the file passes 1 MB, and still mirrors everything to
 stderr for a terminal launch. **Settings → Open logs** opens the file; the same
 path appears in `/api/state` as `log_file`. Nothing is ever sent anywhere: the
 file never leaves the PC unless you attach it to a bug report.
@@ -168,7 +168,7 @@ file never leaves the PC unless you attach it to a bug report.
 ## Theme, save and security choices
 
 - The sun/moon button in the top bar switches the whole app instantly between the paper-light and paper-dark palettes. The choice is stored in the browser (`localStorage`) and a system dark-mode preference is used only until you choose explicitly.
-- **Receive → Save** is a real confirmation, not an automatic drop into a folder. The staged photos appear first with **Save** and **Discard**. **Save** shows **One ZIP file** and a folder button that opens the native Windows folder browser; on a system without a native picker, the window asks for a full path instead. The selected folder is stored in `receive_folder` and appears automatically next time. The same destination can be changed directly under **Settings → Saving to**. With no choice, the default is `destination` (`~/Downloads/FotoShare`).
+- **Receive → Save** is a real confirmation, not an automatic drop into a folder. The staged photos appear first with **Save** and **Discard**. **Save** shows **One ZIP file** and a folder button that opens the native Windows folder browser; on a system without a native picker, the window asks for a full path instead. The selected folder is stored in `receive_folder` and appears automatically next time. The same destination can be changed directly under **Settings → Saving to**. With no choice, the default is `destination` (`~/Downloads/HandDrop`).
 - **Settings → Security mode** is off by default. The Access PIN field is always masked and always starts empty; the PIN is never rendered on screen. Choose any six digits and press **Save PIN**; that value works immediately for phone saves and PC saves, and only its salted scrypt hash is written to `config.json`. With the mode on, a phone that reads either QR is asked for the PIN there before it can continue. Changing the PIN or turning Security mode on clears old remembered browser cookies.
 
 ## How it works
@@ -222,13 +222,13 @@ Everything stays on your network. There is no server to trust, because there is 
 ## Project layout
 
 ```
-cmd/fotoshare        command line entry point
+cmd/handdrop        command line entry point
 internal/server      HTTP routes, split by flow: server.go (wiring and the
                      route table), auth.go, handlers_desktop.go,
                      handlers_share.go, handlers_drop.go,
                      handlers_receive.go, files.go, io.go, local.go,
                      limits.go, compress.go, assets.go
-internal/applog      the rotating fotoshare.log written beside config.json
+internal/applog      the rotating handdrop.log written beside config.json
 internal/session     tokens, Access PIN, expiry, shared and received files
 internal/storage     streaming writes, type sniffing, duplicates
 internal/netif       picks the right local network interface
@@ -271,7 +271,7 @@ Without `make`, the same steps are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 `go test ./...` also guards the packaging. `packaging/packaging_test.go` renders the Homebrew, winget and Flatpak manifests with `scripts/update-packaging.sh` into a temporary directory and fails if the committed files differ by a byte. It checks the same files for internal coherence too: one main category in the desktop entry, the AppStream metadata matching `LICENSE` and the desktop file, the icon name matching both, and the version, the six release artifacts and their hashes agreeing across the three manifests and `dist/checksums.txt` when it exists.
 
-The binary the packaging launches is not taken from this README: the test reads `builds[].binary` in `.goreleaser.yaml` (with its `id` and `main`, whose directory must declare `package main`), requires the desktop `Exec`, the Flatpak `command:` and the name installed into `/app/bin/` to be that binary, and, when `dist/` holds release archives, opens every `.zip` and `.tar.gz` and requires that same name inside (`fotoshare.exe` on Windows).
+The binary the packaging launches is not taken from this README: the test reads `builds[].binary` in `.goreleaser.yaml` (with its `id` and `main`, whose directory must declare `package main`), requires the desktop `Exec`, the Flatpak `command:` and the name installed into `/app/bin/` to be that binary, and, when `dist/` holds release archives, opens every `.zip` and `.tar.gz` and requires that same name inside (`handdrop.exe` on Windows).
 
 It needs the repository, `bash` for the byte-for-byte render and `git` for the tag. Without `bash` on `PATH` the render test skips with that reason and the other eight still run; in a shallow clone without tags the tag check skips with its reason. Nothing here needs `flatpak`, `desktop-file-validate` or `appstreamcli`, and the CI matrix runs the whole suite on `ubuntu-latest`, `macos-latest` and `windows-latest`.
 
@@ -283,8 +283,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the details, [SECURITY.md](SECURITY.m
 
 Windows, macOS and Linux build from the same source. The tray, menu and two global hotkeys are Windows only and live behind the `native` build tag; on the other systems the same binary serves the app at `/desktop/` and the command line stays identical.
 
-The release workflow also builds and attaches `fotoshare-tray_windows_amd64.exe`
-and `fotoshare-tray_windows_arm64.exe` with the `native` tag, so Windows users
+The release workflow also builds and attaches `handdrop-tray_windows_amd64.exe`
+and `handdrop-tray_windows_arm64.exe` with the `native` tag, so Windows users
 can download the tray build directly instead of compiling it themselves.
 
 ## License

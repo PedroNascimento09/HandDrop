@@ -17,10 +17,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fotoshare/fotoshare"
-	"github.com/fotoshare/fotoshare/internal/drops"
-	"github.com/fotoshare/fotoshare/internal/qr"
-	"github.com/fotoshare/fotoshare/internal/storage"
+	"github.com/PedroNascimento09/handdrop"
+	"github.com/PedroNascimento09/handdrop/internal/drops"
+	"github.com/PedroNascimento09/handdrop/internal/qr"
+	"github.com/PedroNascimento09/handdrop/internal/storage"
 )
 
 // handleDropCreate is the tray's path: one screenshot, one link. It answers
@@ -78,7 +78,7 @@ func (s *Server) handleDropDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDropPage(w http.ResponseWriter, r *http.Request) {
-	body, err := fs.ReadFile(fotoshare.DropFS, "frontend/drop/index.html")
+	body, err := fs.ReadFile(handdrop.DropFS, "frontend/drop/index.html")
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "page missing"})
 		return
@@ -188,7 +188,7 @@ func (s *Server) handleDropStatus(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleDropAsset(name, contentType string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		body, err := fs.ReadFile(fotoshare.DropFS, "frontend/drop/"+name)
+		body, err := fs.ReadFile(handdrop.DropFS, "frontend/drop/"+name)
 		if err != nil {
 			writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "not found"})
 			return
@@ -261,7 +261,7 @@ func (s *Server) handleDropZip(w http.ResponseWriter, r *http.Request) {
 	}
 	defer s.drops.Release(dropID)
 
-	zipPath := filepath.Join(filepath.Dir(drop.Files[0].Path), ".fotoshare.zip")
+	zipPath := filepath.Join(filepath.Dir(drop.Files[0].Path), ".handdrop.zip")
 	lockValue, _ := s.zipLocks.LoadOrStore(dropID, &sync.Mutex{})
 	zipLock := lockValue.(*sync.Mutex)
 	zipLock.Lock()
@@ -285,7 +285,7 @@ func (s *Server) handleDropZip(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	name := fmt.Sprintf("fotoshare-%d-photos.zip", len(drop.Files))
+	name := fmt.Sprintf("handdrop-%d-photos.zip", len(drop.Files))
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", "attachment; filename=\""+name+"\"")
 	w.Header().Set("Cache-Control", "private, max-age=300")

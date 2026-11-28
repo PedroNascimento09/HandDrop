@@ -10,7 +10,7 @@ First public release. Everything below ships in it.
 ### Added
 
 - **Duplicate detection on the receiving side.** A phone batch is compared with the destination folder by size and SHA-256 before it is moved, so sending the same photo twice no longer leaves `photo (1).jpg`. The PC reports how many were already there and keeps the original file untouched.
-- **A log file you can actually read.** `fotoshare.log` is written beside `config.json`, rotated at 1 MB (one previous generation kept), mirrored to stderr, and openable from **Settings → Open logs**. A double-clicked binary used to lose every error message.
+- **A log file you can actually read.** `handdrop.log` is written beside `config.json`, rotated at 1 MB (one previous generation kept), mirrored to stderr, and openable from **Settings → Open logs**. A double-clicked binary used to lose every error message.
 - **Compression and revalidation for text assets.** CSS, JS, JSON and SVG responses are gzipped when the client offers it, and embedded assets now carry an ETag, so a returning phone gets a 304 instead of the same script. Photo, ZIP and SSE responses are untouched.
 - **Static analysis in CI:** `staticcheck` (default and `native` builds), `govulncheck`, CodeQL and Dependabot, plus a single `make check` for the same steps locally.
 - **Reduced-motion support** on every page: the paper/ink shell now honours `prefers-reduced-motion` instead of animating regardless.
@@ -29,7 +29,7 @@ First public release. Everything below ships in it.
 - **Optional Security mode** in Settings: when on, the PC asks for the six-digit PIN in a focused dialog before saving a received batch, while PC-to-phone saves ask on the phone. Enabling it or changing the PIN clears remembered browser cookies; the PC's loopback traffic stays exempt.
 - The desktop Settings drawer lets the owner choose a masked six-digit Access PIN; the PIN is never shown back, and Security mode cannot be enabled without one.
 
-- **Credential hardening:** the six-digit Access PIN is stored as a salted scrypt hash (`security_pin_hash` / `security_pin_salt`), never as plaintext. Legacy `security_pin` values are migrated and removed on load. A phone that authenticates now receives an HttpOnly `fotoshare_session` cookie instead of keeping the session token in `localStorage`; query tokens remain for QR links and older clients.
+- **Credential hardening:** the six-digit Access PIN is stored as a salted scrypt hash (`security_pin_hash` / `security_pin_salt`), never as plaintext. Legacy `security_pin` values are migrated and removed on load. A phone that authenticates now receives an HttpOnly `handdrop_session` cookie instead of keeping the session token in `localStorage`; query tokens remain for QR links and older clients.
 - **Safer previews:** JPEG, PNG and GIF uploads now get a 512 px JPEG thumbnail in the temporary preview cache, not beside the original. `?preview=1` works on every supported image, and non-image/video/audio files are forced to download with `X-Download-Options: noopen` instead of rendering as a document.
 - SSE receive events now send only changed payloads. Uploads lease their inbox request so a slow phone transfer is not swept by the QR deadline.
 
@@ -62,7 +62,7 @@ First public release. Everything below ships in it.
 
 - Replaced the phone → PC PIN handoff: **Send with a PIN** and **Receive with PIN** are gone. The PC asks with a QR and the phone answers with photos. `handoff_minutes` is removed; `drop_minutes` now covers both directions.
 - Send and receive share one Win32 card: the same paper geometry, a vermilion top rule and a stamp-like check for success. Send shows only the QR, the count and the X; receive adds the live countdown. The X cancels the receive code on the server.
-- The tray left click opens the receive card; **Open FotoShare**, **Send clipboard**, **Receive code**, **Open received folder** and **Quit** live in the context menu.
+- The tray left click opens the receive card; **Open HandDrop**, **Send clipboard**, **Receive code**, **Open received folder** and **Quit** live in the context menu.
 - Received-file previews moved from `/r/{id}` to `/received/{id}`, so `/r/{id}` can be the receive page.
 - The desktop window is opened at `127.0.0.1/desktop/` instead of the LAN address.
 - Removed the arbitrary `01 / 02 / 03 / SET` section numbers from the desktop window and raised the smallest mono labels from 8 px to a readable 9–10 px. Tabs, headings and thumbnails got a quieter hover/active state; the settings drawer closes on Escape and returns focus to its trigger.
@@ -71,7 +71,7 @@ First public release. Everything below ships in it.
 
 - A partial receive save can be retried without deleting files already moved to the destination; a discard or expiry only removes staged bytes. A slow download pins its drop so the TTL sweep cannot remove the directory mid-transfer. The mDNS TXT record no longer exposes the Access PIN or URL.
 - HEIC downloads no longer return a converted JPEG: the original `.heic` is canonical, while `?preview=1` and the desktop thumbnail use the JPEG. This closes the last place where a photo could lose quality on the PC-to-phone path.
-- Opened receive and phone success copy no longer claims the default FotoShare folder when the user chose another folder or a ZIP.
+- Opened receive and phone success copy no longer claims the default HandDrop folder when the user chose another folder or a ZIP.
 
 - Uploads with an advertised `Content-Length` over the 2 GiB limit now get a clean 413 before the multipart parser creates a temp directory or reads a byte. Chunked uploads that cross the limit still keep the files that already landed, but report `partial: true` with the saved count instead of a false 200. The receive and linked-phone pages say how many photos arrived and what to do next.
 - Mobile preview and asset requests no longer sit behind a ten-minute browser cache, so a rebuilt server cannot keep serving yesterday's drop script. Inline photos keep their five-minute cache.
@@ -91,7 +91,7 @@ Before the first public release the project went through three internal
 previews that built, in order: the HTTP server with streaming uploads and
 duplicate detection; the desktop window with PIN sharing and the three-OS CI;
 and then HEIC conversion with orientation repair, trusted devices, mDNS
-discovery with `fotoshare discover`, the native Windows tray with global
+discovery with `handdrop discover`, the native Windows tray with global
 hotkeys, six release binaries and the winget, Homebrew and Flatpak manifests.
 They were never published separately, so their changes are part of this
 release rather than of an older one.

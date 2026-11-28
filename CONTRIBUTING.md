@@ -10,8 +10,8 @@ You need Go 1.26 or newer. Nothing else.
 ```bash
 git clone https://github.com/PedroNascimento09/HandDrop
 cd HandDrop
-go build -o fotoshare ./cmd/fotoshare
-./fotoshare -lan
+go build -o handdrop ./cmd/handdrop
+./handdrop -lan
 ```
 
 Open `http://127.0.0.1:8778/desktop/` for the PC window and the printed address

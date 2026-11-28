@@ -59,7 +59,7 @@ func New(root string, converter Converter) (*Store, error) {
 		converter:  converter,
 		seen:       make(map[string]struct{}),
 		pending:    make(map[string]struct{}),
-		previewDir: filepath.Join(os.TempDir(), "fotoshare-previews"),
+		previewDir: filepath.Join(os.TempDir(), "handdrop-previews"),
 	}, nil
 }
 
