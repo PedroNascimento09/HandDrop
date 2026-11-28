@@ -10,8 +10,10 @@ const (
 	designHeight = 680
 
 	// Below this the columns stop fitting; the window refuses to shrink past it.
-	minDesignWidth  = 820
-	minDesignHeight = 660
+	// A column needs about 180 units of breathing room, and the footer plus the
+	// arrivals rule need the last 20.
+	minDesignWidth  = designWidth - 180
+	minDesignHeight = designHeight - 20
 )
 
 // fitZoom is the design-unit to device-pixel factor for a client of clientW ×
