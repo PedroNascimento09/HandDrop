@@ -27,6 +27,11 @@ type Service struct {
 type Advertiser struct {
 	server *zeroconf.Server
 	info   Service
+	// started anchors the grace period Stop gives the library's goroutines.
+	started time.Time
+	// mu serialises Stop so two callers (or a double Stop) can never race on
+	// the field or on the server's own shutdown path.
+	mu sync.Mutex
 }
 
 func Advertise(info Service) (*Advertiser, error) {
@@ -48,7 +53,7 @@ func Advertise(info Service) (*Advertiser, error) {
 		return nil, err
 	}
 
-	return &Advertiser{server: server, info: info}, nil
+	return &Advertiser{server: server, info: info, started: time.Now()}, nil
 }
 
 func checkMDNSPort() error {
@@ -74,8 +79,22 @@ func checkMDNSPort() error {
 }
 
 func (a *Advertiser) Stop() {
-	if a == nil || a.server == nil {
+	if a == nil {
 		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.server == nil {
+		return
+	}
+	// zeroconf v1.0.0 starts its receive loops and its probe in goroutines and
+	// exposes no readiness signal, while Shutdown closes the sockets those
+	// goroutines are still wiring up; two runs of the race detector caught the
+	// library overlapping close with start in TestStopIsIdempotent. Waiting out
+	// the first few milliseconds costs nothing at quit time and keeps the
+	// library's own start-up out of our shutdown.
+	if wait := time.Until(a.started.Add(50 * time.Millisecond)); wait > 0 {
+		time.Sleep(wait)
 	}
 	a.server.Shutdown()
 	a.server = nil
