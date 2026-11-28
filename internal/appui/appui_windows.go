@@ -67,6 +67,7 @@ const (
 	dtRight       = 0x00000002
 	dtWordBreak   = 0x00000010
 	dtEndEllipse  = 0x00008000
+	dtCalcRect    = 0x00000400
 	dtNoPrefix    = 0x00080000
 	srccopy       = 0x00CC0020
 	qrSize        = 512
@@ -136,7 +137,9 @@ type Window struct {
 
 	// dpi is the monitor scale this window draws at; fontScale is the zoom
 	// the current font handles were cut for. surface is the frame buffer.
+	// forced overrides dpi when someone asks for a specific scale by hand.
 	dpi       int32
+	forced    float64
 	fontScale float64
 	surface   *surface
 
@@ -243,10 +246,11 @@ func Open(opts Options) (*Window, error) {
 	}
 
 	w := &Window{
-		base: strings.TrimRight(opts.BaseURL, "/"),
-		done: make(chan struct{}),
-		stop: make(chan struct{}),
-		fast: &http.Client{Timeout: 1200 * time.Millisecond},
+		base:   strings.TrimRight(opts.BaseURL, "/"),
+		forced: scaleOverrideFromEnv(os.Getenv(scaleEnv)),
+		done:   make(chan struct{}),
+		stop:   make(chan struct{}),
+		fast:   &http.Client{Timeout: 1200 * time.Millisecond},
 	}
 
 	ready := make(chan error, 1)
@@ -263,7 +267,7 @@ func Open(opts Options) (*Window, error) {
 
 		class, _ := syscall.UTF16PtrFromString(className())
 		title, _ := syscall.UTF16PtrFromString(opts.Title)
-		x, y, wantW, wantH := initialPlacement(opts.Width, opts.Height)
+		x, y, wantW, wantH := initialPlacement(opts.Width, opts.Height, w.forced)
 		handle, _, lastErr := procCreateWindowExW.Call(
 			0,
 			uintptr(unsafe.Pointer(class)),

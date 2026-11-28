@@ -57,6 +57,7 @@ var (
 	procGetOpenFileNameW = comdlg32.NewProc("GetOpenFileNameW")
 
 	procCreateCompatibleDC     = gdi32.NewProc("CreateCompatibleDC")
+	procCreateDIBSection       = gdi32.NewProc("CreateDIBSection")
 	procCreateCompatibleBitmap = gdi32.NewProc("CreateCompatibleBitmap")
 	procSelectObject           = gdi32.NewProc("SelectObject")
 	procDeleteObject           = gdi32.NewProc("DeleteObject")
@@ -74,6 +75,7 @@ var (
 	procMoveToEx               = gdi32.NewProc("MoveToEx")
 	procLineTo                 = gdi32.NewProc("LineTo")
 	procGetTextExtentPoint32W  = gdi32.NewProc("GetTextExtentPoint32W")
+	procGetTextMetricsW        = gdi32.NewProc("GetTextMetricsW")
 	procGetDeviceCaps          = gdi32.NewProc("GetDeviceCaps")
 	procSetStretchBltMode      = gdi32.NewProc("SetStretchBltMode")
 	procSetBrushOrgEx          = gdi32.NewProc("SetBrushOrgEx")
@@ -104,6 +106,25 @@ type minMaxInfo struct {
 	maxPosition point
 	minTrack    point
 	maxTrack    point
+}
+
+// textMetric is TEXTMETRICW: the audit reads its height to prove a string
+// fits the rectangle it was given.
+type textMetric struct {
+	height           int32
+	ascent           int32
+	descent          int32
+	internalLeading  int32
+	externalLeading  int32
+	averageCharWidth int32
+	maxCharWidth     int32
+	weight           int32
+	italic           byte
+	underlined       byte
+	strikeOut        byte
+	pitchAndFamily   byte
+	charSet          byte
+	faceName         [32]uint16
 }
 
 type bitmapInfo struct {

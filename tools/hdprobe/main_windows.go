@@ -24,6 +24,7 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"os/exec"
@@ -107,6 +108,7 @@ func main() {
 	receive := flag.Bool("receive", true, "also exercise a phone-to-PC receive code")
 	timeout := flag.Duration("timeout", 30*time.Second, "how long to wait for the app")
 	shot := flag.String("shot", "", "write a 1:1 PNG of the window here")
+	scale := flag.Float64("scale", 0, "the display scale the app was started with (HANDDROP_SCALE), for windows that force one")
 	resizeWidth := flag.Int("width", 0, "resize the window to this many design units wide")
 	resizeHeight := flag.Int("height", 0, "resize the window to this many design units tall")
 	clickX := flag.Int("click-x", 0, "click this design-unit x before the shot")
@@ -117,6 +119,7 @@ func main() {
 	flag.Var(&folders, "folder", "folder to drop on the window (repeatable)")
 	flag.Parse()
 
+	probeScale = *scale
 	failures := 0
 	pass := func(format string, args ...any) {
 		fmt.Printf("PASS "+format+"\n", args...)
@@ -151,6 +154,19 @@ func main() {
 		pass("dpi: the app draws its own pixels at the display scale (awareness %d)", awareness)
 	}
 
+	if *scale > 0 {
+		if zoom, err := windowZoom(window); err != nil {
+			fail("scale: %v", err)
+		} else if zoom > *scale+0.01 || zoom < *scale*0.5 {
+			fail("scale: the window draws at %.2fx for a requested %.2fx", zoom, *scale)
+		} else if zoom < *scale-0.01 {
+			pass("scale: draws at %.2fx for a requested %.2fx, shrunk to fit the screen (%s)",
+				zoom, *scale, windowGeometry(window))
+		} else {
+			pass("scale: the window draws at the requested %.2fx (%s)", zoom, windowGeometry(window))
+		}
+	}
+
 	if *resizeWidth > 0 && *resizeHeight > 0 {
 		if err := resizeWindow(window, int32(*resizeWidth), int32(*resizeHeight)); err != nil {
 			fail("resize: %v", err)
@@ -174,6 +190,11 @@ func main() {
 			fail("shot: %v", err)
 		} else {
 			pass("shot: wrote %s at the window's own resolution (%s)", *shot, windowGeometry(window))
+			if err := checkShotPixels(*shot, window); err != nil {
+				fail("pixels: %v", err)
+			} else {
+				pass("pixels: the client is drawn 1:1 at its own scale, nothing stretched")
+			}
 		}
 	}
 
@@ -630,6 +651,56 @@ func clickWindow(window syscall.Handle, designX, designY int32) error {
 	return nil
 }
 
+// checkShotPixels reads the capture back and measures the masthead rule: it
+// is drawn from x=32 to x=designW-32 in design units, so its span in the real
+// window's pixels has to be exactly those margins times the zoom. A frame the
+// compositor stretched, or a buffer that did not match the client, misses it.
+func checkShotPixels(path string, window syscall.Handle) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	picture, err := png.Decode(file)
+	if err != nil {
+		return err
+	}
+	bounds := picture.Bounds()
+	zoom, err := windowZoom(window)
+	if err != nil {
+		return err
+	}
+	row := int(math.Round(62 * zoom))
+	if row+1 >= bounds.Dy() {
+		return fmt.Errorf("the capture is only %dpx tall", bounds.Dy())
+	}
+	dark := func(x, y int) bool {
+		r, g, b, _ := picture.At(bounds.Min.X+x, bounds.Min.Y+y).RGBA()
+		return r+g+b < 0x8000
+	}
+	first, last := -1, -1
+	for x := 0; x < bounds.Dx(); x++ {
+		if dark(x, row) || dark(x, row+1) {
+			if first < 0 {
+				first = x
+			}
+			last = x
+		}
+	}
+	var client rect
+	if ok, _, _ := procGetClientRect.Call(uintptr(window), uintptr(unsafe.Pointer(&client))); ok == 0 {
+		return errors.New("GetClientRect failed")
+	}
+	designW := math.Round(float64(client.right-client.left) / zoom)
+	wantFirst := int(math.Round(32 * zoom))
+	wantLast := int(math.Round((designW-32)*zoom)) - 1
+	if first != wantFirst || last != wantLast {
+		return fmt.Errorf("the masthead rule covers %d..%d of %dpx, %.2fx maps it to %d..%d",
+			first, last, bounds.Dx(), zoom, wantFirst, wantLast)
+	}
+	return nil
+}
+
 // windowGeometry describes what the window is drawing at, which is what makes
 // a capture explain itself.
 func windowGeometry(window syscall.Handle) string {
@@ -642,6 +713,12 @@ func windowGeometry(window syscall.Handle) string {
 }
 
 // windowZoom is the design-unit to pixel factor the window is drawing at.
+// probeScale is the scale the app under test was started at, when it was
+// started with HANDDROP_SCALE. The window then draws at exactly that factor,
+// whatever its size, so the click and capture maths use it instead of guessing
+// from the monitor.
+var probeScale float64
+
 func windowZoom(window syscall.Handle) (float64, error) {
 	var client rect
 	if ok, _, _ := procGetClientRect.Call(uintptr(window), uintptr(unsafe.Pointer(&client))); ok == 0 {
@@ -649,6 +726,9 @@ func windowZoom(window syscall.Handle) (float64, error) {
 	}
 	dpi, _, _ := procGetDpiForWindow.Call(uintptr(window))
 	base := float64(dpi) / 96
+	if probeScale > 0 {
+		base = probeScale
+	}
 	if base <= 0 {
 		base = 1
 	}
@@ -678,6 +758,9 @@ func resizeWindow(window syscall.Handle, designW, designH int32) error {
 	}
 	dpi, _, _ := procGetDpiForWindow.Call(uintptr(window))
 	scale := float64(dpi) / 96
+	if probeScale > 0 {
+		scale = probeScale
+	}
 	if scale <= 0 {
 		scale = 1
 	}

@@ -91,13 +91,29 @@ func workArea() rect {
 	return area
 }
 
+// scaleEnv forces the drawing scale: a display that says 150% can be proven
+// without one, and an operator can override a misreported monitor.
+const scaleEnv = "HANDDROP_SCALE"
+
+// placementScale is the factor a new window is sized for: the forced scale when
+// one was asked for, otherwise the monitor's.
+func placementScale(forced float64) float64 {
+	if forced > 0 {
+		return forced
+	}
+	scale := float64(screenDPI(0)) / 96
+	if scale < 0.5 {
+		scale = 1
+	}
+	return scale
+}
+
 // initialPlacement centres a window of the design size at the display's scale,
 // trimmed to what the screen actually offers, so a first run never opens half
 // off-screen on a small or scaled display.
-func initialPlacement(width, height int) (x, y, w, h int32) {
+func initialPlacement(width, height int, forced float64) (x, y, w, h int32) {
 	area := workArea()
-	dpi := screenDPI(0)
-	scale := float64(dpi) / 96
+	scale := placementScale(forced)
 
 	room := int32(48)
 	availableW := area.right - area.left - room
@@ -160,8 +176,12 @@ func (w *Window) minimumSize(info uintptr) {
 	}
 	w.mu.Lock()
 	dpi := w.dpi
+	forced := w.forced
 	w.mu.Unlock()
 	scale := float64(dpi) / 96
+	if forced > 0 {
+		scale = forced
+	}
 	if scale <= 0 {
 		scale = 1
 	}

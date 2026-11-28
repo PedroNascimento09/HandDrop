@@ -291,6 +291,16 @@ screen gets real 125% or 150% type instead of a stretched bitmap. Layouts
 reflow with the window, the frame buffer and GDI objects are reused, and frames
 are only drawn when something on them changed.
 
+That claim is measured rather than asserted. `HANDDROP_SCALE=1.5` starts the
+app at a given scale instead of the monitor's, and `go test ./internal/appui`
+renders the window off screen at 100, 125, 150 and 200 percent in four window
+sizes and checks the pixels: the frame buffer is exactly the client, text grows
+with the scale, no string is cut or overlapping, the reflow breakpoints land on
+their thresholds, a click lands on what was drawn, and a 150% frame has harder
+glyph edges than a 100% frame stretched. `-frames docs/screenshots/scale` also
+writes those frames as PNGs, which is where [the scale captures](docs/screenshots/scale)
+come from.
+
 Without `make`, the same steps are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 `go test ./...` also guards the packaging. `packaging/packaging_test.go` renders the Homebrew, winget and Flatpak manifests with `scripts/update-packaging.sh` into a temporary directory and fails if the committed files differ by a byte. It checks the same files for internal coherence too: one main category in the desktop entry, the AppStream metadata matching `LICENSE` and the desktop file, the icon name matching both, and the version, the six release artifacts and their hashes agreeing across the three manifests and `dist/checksums.txt` when it exists.

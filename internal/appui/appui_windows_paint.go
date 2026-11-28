@@ -47,6 +47,36 @@ const (
 // source of truth for every primitive below.
 var gdiZoom = 1.0
 
+// audit, when set, records what a frame drew. The window never sets it: the
+// off-screen scale proofs do, so they can measure clipping, overlap, reflow and
+// hit alignment on the exact frames they render.
+var audit *frameAudit
+
+type textDraw struct {
+	box      rect // design units, the rectangle the draw was given
+	pixels   rect // the same rectangle in device pixels
+	width    int32
+	height   int32
+	ellipsis bool
+	wraps    bool
+	text     string
+}
+
+type frameAudit struct {
+	zoom     float64
+	client   rect
+	texts    []textDraw
+	hotspots []hotspot
+	flags    map[string]int32
+}
+
+// mark records a layout decision the scale proofs assert on.
+func (w *Window) mark(name string, value int32) {
+	if audit != nil {
+		audit.flags[name] = value
+	}
+}
+
 type windowFonts struct {
 	brand    syscall.Handle
 	display  syscall.Handle
@@ -204,15 +234,30 @@ func current() *Window {
 func (w *Window) zoomFor(clientW, clientH int32) float64 {
 	w.mu.Lock()
 	dpi := w.dpi
+	forced := w.forced
 	w.mu.Unlock()
+	if forced > 0 {
+		// The forced scale replaces the monitor's, then the same fit applies:
+		// a window the screen cannot show at that scale shrinks uniformly.
+		return fitZoom(int(math.Round(forced*96)), int(clientW), int(clientH))
+	}
 	return fitZoom(int(dpi), int(clientW), int(clientH))
 }
 
 // clientZoom is the zoom the current frame recorded its hotspots with, so the
 // pointer can be mapped back into design units.
 func (w *Window) clientZoom() float64 {
+	w.mu.Lock()
+	forced := w.forced
+	w.mu.Unlock()
 	if w.hwnd == 0 {
+		if forced > 0 {
+			return forced
+		}
 		return 1
+	}
+	if forced > 0 {
+		return forced
 	}
 	var client rect
 	procGetClientRect.Call(uintptr(w.hwnd), uintptr(unsafe.Pointer(&client)))
@@ -240,14 +285,27 @@ func paintWindow(handle syscall.Handle) {
 	}
 
 	zoom := w.zoomFor(width, height)
-	gdiZoom = zoom
-	w.ensureFonts(zoom)
-
 	mem := w.ensureSurface(hdc, width, height)
 	if mem == 0 {
 		return
 	}
-	fillPixels(mem, rect{0, 0, width, height}, paper)
+	w.compose(mem, width, height, zoom)
+	procBitBlt.Call(hdc, 0, 0, uintptr(width), uintptr(height), mem, 0, 0, srccopy)
+}
+
+// compose draws one whole frame into dc, which has to be a buffer of exactly
+// width×height device pixels. The window paints through here and the off-screen
+// scale proofs render through the same call, so a measured frame and a real
+// frame cannot drift apart.
+func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
+	gdiZoom = zoom
+	w.ensureFonts(zoom)
+	if audit != nil {
+		audit.zoom = zoom
+		audit.client = rect{0, 0, width, height}
+		audit.flags["zoom"] = int32(math.Round(zoom * 100))
+	}
+	fillPixels(dc, rect{0, 0, width, height}, paper)
 
 	w.mu.Lock()
 	state := w.state
@@ -266,18 +324,18 @@ func paintWindow(handle syscall.Handle) {
 	designH := int32(math.Round(float64(height) / zoom))
 
 	margin := int32(32)
-	w.masthead(mem, designW, state)
-	w.tabs(mem, designW, margin, view)
+	w.masthead(dc, designW, state)
+	w.tabs(dc, designW, margin, view)
 
 	box := rect{margin, 142, designW - margin, designH - 58}
 	if box.right > box.left && box.bottom > box.top {
 		switch view {
 		case paneReceive:
-			w.receivePane(mem, box, state, request, receiveQR, busy)
+			w.receivePane(dc, box, state, request, receiveQR, busy)
 		case paneSettings:
-			w.settingsPane(mem, box, state, pin, notice)
+			w.settingsPane(dc, box, state, pin)
 		default:
-			w.sendPane(mem, box, state, send, sendQR, busy)
+			w.sendPane(dc, box, state, send, sendQR, busy)
 		}
 	}
 
@@ -285,16 +343,15 @@ func paintWindow(handle syscall.Handle) {
 	if busy != "" {
 		message = busy
 	}
-	w.footer(mem, designW, designH, margin, message)
-
-	procBitBlt.Call(hdc, 0, 0, uintptr(width), uintptr(height), mem, 0, 0, srccopy)
+	w.footer(dc, designW, designH, margin, message)
 }
 
 // footer is the small print. On a narrow window the right-hand promise is the
 // first thing to go, so the notice keeps its room instead of being clipped.
 func (w *Window) footer(hdc uintptr, width, height, margin int32, message string) {
 	line := rect{margin, height - 44, width - margin, height - 20}
-	if width >= 940 {
+	w.mark("footer-right", boolValue(footerRightFits(width)))
+	if footerRightFits(width) {
 		drawText(hdc, strings.ToUpper(message), rect{line.left, line.top, width - 320, line.bottom},
 			w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 		drawText(hdc, "NO APP NEEDED · NOTHING LEAVES YOUR WI-FI", rect{width - 460, line.top, line.right, line.bottom},
@@ -368,7 +425,8 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, drop *drop, cod
 		// Two columns while there is room for both; the sheet takes the full
 		// width on a narrow window instead of squeezing the aside.
 		cardRight := box.right
-		showAside := total >= 840
+		showAside := asideFits(total)
+		w.mark("aside", boolValue(showAside))
 		if showAside {
 			cardRight = box.right - 340 - asideGap
 		}
@@ -404,7 +462,10 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, drop *drop, cod
 
 	scan := rect{qr.left, qr.bottom + 12, qr.right, qr.bottom + 40}
 	count := fmt.Sprintf("%d %s ready", drop.count, plural(drop.count, "photo", "photos"))
-	drawText(hdc, count+" · scan with your phone", scan, w.fonts.mid, ink, dtSingleLine|dtVCenter|dtCenter|dtEndEllipse|dtNoPrefix)
+	// Bold at body size, not the lead serif: the sentence is longer than the
+	// code is wide, and the one line under the code must never be cut.
+	drawText(hdc, count+" · scan with your phone", scan, w.fonts.bodyBold, ink,
+		dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 
 	status := "Waiting for the phone to scan the code."
 	switch {
@@ -514,7 +575,8 @@ func (w *Window) statusColumn(hdc uintptr, box rect, state snapshot, drop *drop)
 func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, request *request, code *frame, busy string) {
 	if request == nil {
 		total := box.right - box.left
-		showArt := total >= 700
+		showArt := receiveArtFits(total)
+		w.mark("receive-art", boolValue(showArt))
 		textRight := box.right
 		if showArt {
 			textRight = box.left + 430
@@ -657,21 +719,32 @@ func (w *Window) arrivals(hdc uintptr, box rect, state snapshot) {
 
 // settingsPane is the page's Settings drawer, laid out in two columns. The
 // columns share whatever width the window has instead of assuming 1000px.
-func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pin, notice string) {
+func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pin string) {
 	drawText(hdc, "PREFERENCES", rect{box.left, box.top, box.left + 300, box.top + 18}, w.fonts.monoBold, accent,
 		dtSingleLine|dtVCenter|dtNoPrefix)
 	drawText(hdc, "Settings", rect{box.left, box.top + 22, box.left + 300, box.top + 58}, w.fonts.lead, ink,
 		dtSingleLine|dtVCenter|dtNoPrefix)
 
 	total := box.right - box.left
-	gap := int32(56)
-	columnWidth := (total - gap) / 2
-	if columnWidth > 520 {
-		columnWidth = 520
+	columnWidth := settingsColumnWidth(total)
+	// On a column this narrow the explanatory hints no longer fit beside their
+	// labels; showing them cut in half is worse than leaving the label alone.
+	wide := columnWidth >= 420
+	pair := columnWidth*2 + settingsGap
+	if pair > total {
+		pair = total
 	}
-	left := box.left
+	origin := box.left
+	if pair < total {
+		// A very wide window gets the two columns as one centred pair instead
+		// of two islands with a hole between them.
+		origin = box.left + (total-pair)/2
+	}
+	left := origin
 	right := left + columnWidth
-	column := box.right - columnWidth
+	column := origin + columnWidth + settingsGap
+	colRight := column + columnWidth
+	w.mark("settings-column", columnWidth)
 	y := box.top + 82
 
 	y = w.section(hdc, left, y, right, "TRANSFERS", "01")
@@ -682,18 +755,22 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pin, notice
 
 	y += 72
 	drawText(hdc, "One ZIP file", rect{left, y, left + 160, y + 22}, w.fonts.body, ink, dtSingleLine|dtVCenter|dtNoPrefix)
-	drawText(hdc, "Bundle a batch into one archive.",
-		rect{left + 160, y, right, y + 22}, w.fonts.body, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+	if wide {
+		drawText(hdc, "Bundle a batch into one archive.",
+			rect{left + 160, y, right, y + 22}, w.fonts.body, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+	}
 	w.switchButton(hdc, "settings:zip", rect{left, y + 28, left + 92, y + 60}, state.ReceiveZip)
 
-	y += 84
+	y += 76
 	y = w.section(hdc, left, y, right, "SECURITY", "02")
 	drawText(hdc, "Security mode", rect{left, y, left + 160, y + 22}, w.fonts.body, ink, dtSingleLine|dtVCenter|dtNoPrefix)
-	drawText(hdc, "Ask for the PIN before a phone can connect.",
-		rect{left + 160, y, right, y + 22}, w.fonts.body, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+	if wide {
+		drawText(hdc, "Ask for the PIN before a phone can connect.",
+			rect{left + 160, y, right, y + 22}, w.fonts.body, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+	}
 	w.switchButton(hdc, "settings:security", rect{left, y + 28, left + 92, y + 60}, state.SecurityMode)
 
-	y += 72
+	y += 68
 	drawText(hdc, "Access PIN", rect{left, y, left + 160, y + 22}, w.fonts.body, ink, dtSingleLine|dtVCenter|dtNoPrefix)
 	drawText(hdc, pinState(state.PinSet)+" · six digits", rect{left + 160, y, right, y + 22}, w.fonts.body, muted,
 		dtSingleLine|dtVCenter|dtNoPrefix)
@@ -714,15 +791,15 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pin, notice
 		dtSingleLine|dtVCenter|dtNoPrefix)
 	w.button(hdc, "settings:pin", rect{left + 214, y + 44, left + 330, y + 82}, "Save PIN", true)
 
-	y2 := w.section(hdc, column, box.top+82, box.right, "PHONES", "03")
+	y2 := w.section(hdc, column, box.top+82, colRight, "PHONES", "03")
 	if len(state.Pairs) == 0 {
-		drawText(hdc, "No phones remembered yet.", rect{column, y2, box.right, y2 + 22}, w.fonts.body, muted,
+		drawText(hdc, "No phones remembered yet.", rect{column, y2, colRight, y2 + 22}, w.fonts.body, muted,
 			dtSingleLine|dtVCenter|dtNoPrefix)
 		y2 += 24
 	} else {
 		for i, device := range state.Pairs {
 			if i == 4 {
-				drawText(hdc, fmt.Sprintf("and %d more", len(state.Pairs)-4), rect{column, y2, box.right, y2 + 22},
+				drawText(hdc, fmt.Sprintf("and %d more", len(state.Pairs)-4), rect{column, y2, colRight, y2 + 22},
 					w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtNoPrefix)
 				break
 			}
@@ -730,23 +807,20 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pin, notice
 			if when, err := time.Parse(time.RFC3339, device.LastSeen); err == nil {
 				label += " · " + ago(when)
 			}
-			drawText(hdc, shortenMiddle(label, 26), rect{column, y2, box.right - 80, y2 + 22}, w.fonts.body, ink,
+			drawText(hdc, shortenMiddle(label, 26), rect{column, y2, colRight - 80, y2 + 22}, w.fonts.body, ink,
 				dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-			w.textButton(hdc, "pair:"+device.ID, rect{box.right - 72, y2, box.right, y2 + 22}, "Forget")
+			w.textButton(hdc, "pair:"+device.ID, rect{colRight - 72, y2, colRight, y2 + 22}, "Forget")
 			y2 += 28
 		}
 	}
 
-	y2 = w.section(hdc, column, y2+26, box.right, "ABOUT", "04")
-	drawText(hdc, "HandDrop "+state.Version, rect{column, y2, box.right, y2 + 22}, w.fonts.body, ink, dtSingleLine|dtVCenter|dtNoPrefix)
-	drawText(hdc, "No app on the phone. Nothing leaves your Wi-Fi.", rect{column, y2 + 24, box.right, y2 + 46},
+	y2 = w.section(hdc, column, y2+26, colRight, "ABOUT", "04")
+	drawText(hdc, "HandDrop "+state.Version, rect{column, y2, colRight, y2 + 22}, w.fonts.body, ink, dtSingleLine|dtVCenter|dtNoPrefix)
+	drawText(hdc, "No app on the phone. Nothing leaves your Wi-Fi.", rect{column, y2 + 24, colRight, y2 + 46},
 		w.fonts.body, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 	w.textButton(hdc, "settings:log", rect{column, y2 + 54, column + 130, y2 + 86}, "Open log")
-
-	if notice != "" {
-		drawText(hdc, strings.ToUpper(notice), rect{left, box.bottom - 24, box.right, box.bottom}, w.fonts.monoBold, accent,
-			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-	}
+	// The notice itself is the footer's job; drawing it here would put it on
+	// top of the PIN field as soon as the window is short.
 }
 
 // section is a drawer section head: small mono title, number, hard rule.
@@ -815,6 +889,9 @@ func (w *Window) switchButton(hdc uintptr, id string, box rect, on bool) {
 
 func (w *Window) hit(id string, box rect) {
 	w.hits = append(w.hits, hotspot{id: id, box: box})
+	if audit != nil {
+		audit.hotspots = append(audit.hotspots, hotspot{id: id, box: box})
+	}
 }
 
 // --- drawing primitives -----------------------------------------------------
@@ -877,11 +954,64 @@ func drawText(hdc uintptr, text string, box rect, font syscall.Handle, color, fl
 		return
 	}
 	target := deviceRect(box)
+	auditText(hdc, text, box, font, flags)
 	previous, _, _ := procSelectObject.Call(hdc, uintptr(font))
 	procSetBkMode.Call(hdc, 1) // transparent
 	procSetTextColor.Call(hdc, color)
 	procDrawTextW.Call(hdc, uintptr(unsafe.Pointer(value)), ^uintptr(0), uintptr(unsafe.Pointer(&target)), flags)
 	procSelectObject.Call(hdc, previous)
+}
+
+// auditText measures a string in the pixels the frame will draw it in, so the
+// proofs can compare it with the rectangle it was given.
+func auditText(hdc uintptr, text string, box rect, font syscall.Handle, flags uintptr) {
+	if audit == nil || font == 0 {
+		return
+	}
+	previous, _, _ := procSelectObject.Call(hdc, uintptr(font))
+	defer procSelectObject.Call(hdc, previous)
+
+	tm := textMetric{}
+	procGetTextMetricsW.Call(hdc, uintptr(unsafe.Pointer(&tm)))
+
+	// DT_CALCRECT lays the string out exactly as the draw will: same rectangle,
+	// same wrapping flags.
+	wrapped := deviceRect(box)
+	if value, err := syscall.UTF16PtrFromString(text); err == nil {
+		procDrawTextW.Call(hdc, uintptr(unsafe.Pointer(value)), ^uintptr(0),
+			uintptr(unsafe.Pointer(&wrapped)), flags|dtCalcRect)
+	}
+
+	wide := int32(0)
+	lines := strings.Split(text, "\n")
+	for _, line := range lines {
+		if line == "" {
+			continue
+		}
+		value, err := syscall.UTF16PtrFromString(line)
+		if err != nil {
+			continue
+		}
+		var size struct{ width, height, a, b int32 }
+		procGetTextExtentPoint32W.Call(hdc, uintptr(unsafe.Pointer(value)), uintptr(len([]rune(line))),
+			uintptr(unsafe.Pointer(&size)))
+		if size.width > wide {
+			wide = size.width
+		}
+	}
+	height := tm.height
+	if wrapped.bottom > wrapped.top {
+		height = wrapped.bottom - wrapped.top
+	}
+	audit.texts = append(audit.texts, textDraw{
+		box:      box,
+		pixels:   deviceRect(box),
+		width:    wide,
+		height:   height,
+		ellipsis: flags&dtEndEllipse != 0,
+		wraps:    flags&dtWordBreak != 0,
+		text:     text,
+	})
 }
 
 // deviceRect maps a design rectangle onto the pixel grid.

@@ -14,6 +14,15 @@ import (
 // click runs whatever button is under the pointer. Painting records the
 // rectangles, so the two can never disagree about where a button is.
 func (w *Window) click(x, y int32) {
+	if id := w.hotspotAt(x, y); id != "" {
+		w.run(id)
+	}
+}
+
+// hotspotAt maps a point in client pixels back into design units and returns
+// the topmost hotspot under it. Painting recorded those rectangles, so a click
+// can only ever land where something is drawn.
+func (w *Window) hotspotAt(x, y int32) string {
 	zoom := w.clientZoom()
 	x, y = designPixels(x, zoom), designPixels(y, zoom)
 
@@ -23,10 +32,10 @@ func (w *Window) click(x, y int32) {
 
 	for i := len(hits) - 1; i >= 0; i-- {
 		if inside(hits[i].box, x, y) {
-			w.run(hits[i].id)
-			return
+			return hits[i].id
 		}
 	}
+	return ""
 }
 
 func inside(box rect, x, y int32) bool {
