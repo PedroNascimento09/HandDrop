@@ -77,6 +77,10 @@ var (
 	procReleaseDC              = user32.NewProc("ReleaseDC")
 	procPrintWindow            = user32.NewProc("PrintWindow")
 	procGetProcessDpiAware     = shcore.NewProc("GetProcessDpiAwareness")
+	procVirtualAllocEx         = kernel32.NewProc("VirtualAllocEx")
+	procVirtualFreeEx          = kernel32.NewProc("VirtualFreeEx")
+	procWriteProcessMemory     = kernel32.NewProc("WriteProcessMemory")
+	procSendMessageW           = user32.NewProc("SendMessageW")
 )
 
 const (
@@ -89,9 +93,19 @@ const (
 	dibRgbColors            = 0
 	perMonitorAwareV2       = ^uintptr(3)
 	swpNoZOrder             = 0x0004
+	swpNoSize               = 0x0001
 	swpNoActivate           = 0x0010
 	ghnd                    = 0x0042
 	trayOpen                = 1
+	wmAppDpiHook            = 0x8005
+	processVmOperation      = 0x0008
+	processVmWrite          = 0x0020
+	processVmRead           = 0x0010
+	memCommit               = 0x1000
+	memReserve              = 0x2000
+	memRelease              = 0x8000
+	designWidth             = 1000
+	designHeight            = 680
 )
 
 type pathsFlag []string
@@ -109,6 +123,8 @@ func main() {
 	timeout := flag.Duration("timeout", 30*time.Second, "how long to wait for the app")
 	shot := flag.String("shot", "", "write a 1:1 PNG of the window here")
 	scale := flag.Float64("scale", 0, "the display scale the app was started with (HANDDROP_SCALE), for windows that force one")
+	dpiSeries := flag.String("dpi-series", "", "send a hot WM_DPICHANGED series: \"up\" (100→125→150→200) or \"down\" (200→150→100)")
+	dpiShots := flag.String("dpi-shots", "", "write a PNG of the window after every hot DPI change here")
 	resizeWidth := flag.Int("width", 0, "resize the window to this many design units wide")
 	resizeHeight := flag.Int("height", 0, "resize the window to this many design units tall")
 	clickX := flag.Int("click-x", 0, "click this design-unit x before the shot")
@@ -152,6 +168,18 @@ func main() {
 		fail("dpi: the app is not per-monitor aware (awareness %d), so Windows stretches its pixels", awareness)
 	} else {
 		pass("dpi: the app draws its own pixels at the display scale (awareness %d)", awareness)
+	}
+
+	// The display-change path, on every run: the window has to take a new scale
+	// and a new rectangle from the message it gets when a monitor changes, not
+	// only at startup. A smaller frame is asked for so that any desktop, CI's
+	// included, can show it.
+	if *dpiSeries == "" {
+		if err := checkDpiHook(window); err != nil {
+			fail("dpi hook: %v", err)
+		} else {
+			pass("dpi hook: a hot display change resized the window through the message path")
+		}
 	}
 
 	if *scale > 0 {
@@ -269,6 +297,12 @@ func main() {
 			fail("single instance: %v", err)
 		} else {
 			pass("single instance: a second launch exited and reused the window")
+		}
+	}
+
+	if *dpiSeries != "" {
+		if err := checkDpiSeries(window, appPID, *dpiSeries, *dpiShots, pass); err != nil {
+			fail("dpi series (%s): %v", *dpiSeries, err)
 		}
 	}
 
@@ -699,6 +733,243 @@ func checkShotPixels(path string, window syscall.Handle) error {
 			first, last, bounds.Dx(), zoom, wantFirst, wantLast)
 	}
 	return nil
+}
+
+// --- hot DPI changes -------------------------------------------------------
+
+// sendDpiChange asks the app for a display change. Windows refuses to carry a
+// WM_DPICHANGED between processes (it will not deliver a message it did not send
+// itself), so the probe posts the private hook message with the scale and the
+// client size it wants; the app then hands itself the real WM_DPICHANGED, and
+// the resize, the re-layout and the repaint are its own code.
+func sendDpiChange(window syscall.Handle, pid uint32, dpi int32, suggested rect) error {
+	clientW := suggested.right - suggested.left
+	clientH := suggested.bottom - suggested.top
+	ok, _, err := procPostMessageW.Call(uintptr(window), wmAppDpiHook,
+		uintptr(uint32(dpi)|uint32(dpi)<<16),
+		uintptr(uint32(clientW)|uint32(clientH)<<16))
+	if ok == 0 {
+		return fmt.Errorf("PostMessage(WM_APP dpi hook): %v", err)
+	}
+
+	// The window resizes itself on its own thread; wait for it to be done.
+	for i := 0; i < 40; i++ {
+		time.Sleep(25 * time.Millisecond)
+		client := clientRect(window)
+		if client.right-client.left == clientW && client.bottom-client.top == clientH {
+			return nil
+		}
+	}
+	return nil
+}
+
+// clientRect is the client area in pixels, in screen-independent device pixels.
+func clientRect(window syscall.Handle) rect {
+	var client rect
+	procGetClientRect.Call(uintptr(window), uintptr(unsafe.Pointer(&client)))
+	return client
+}
+
+// checkDpiHook proves the display-change path is wired: it asks for another
+// scale and a smaller client, waits for the window to take both, then puts the
+// window back the way it was.
+func checkDpiHook(window syscall.Handle) error {
+	before := clientRect(window)
+	wasW, wasH := before.right-before.left, before.bottom-before.top
+	// Above the window's minimum, below anything a desktop would refuse.
+	askW, askH := int32(900), int32(700)
+	if wasW < askW || wasH < askH {
+		askW, askH = wasW, wasH
+	}
+	if err := sendDpiChange(window, 0, 96, rect{0, 0, askW, askH}); err != nil {
+		return err
+	}
+	after := clientRect(window)
+	if after.right-after.left != askW || after.bottom-after.top != askH {
+		return fmt.Errorf("the window stayed %dx%d when it was asked to become %dx%d",
+			after.right-after.left, after.bottom-after.top, askW, askH)
+	}
+	if err := sendDpiChange(window, 0, 96, rect{0, 0, wasW, wasH}); err != nil {
+		return err
+	}
+	back := clientRect(window)
+	if back.right-back.left != wasW || back.bottom-back.top != wasH {
+		return fmt.Errorf("the window did not come back to %dx%d, it is %dx%d",
+			wasW, wasH, back.right-back.left, back.bottom-back.top)
+	}
+	return nil
+}
+
+// checkDpiSeries walks a scale series through the real window and checks, at
+// every step, that the app adopted the suggested rectangle, that its pixels are
+// the client's own (nothing stretched), and that the frame was drawn at the new
+// scale rather than left over from the old one.
+func checkDpiSeries(window syscall.Handle, pid uint32, series, shots string, pass func(string, ...any)) error {
+	var steps []float64
+	switch series {
+	case "up":
+		steps = []float64{1, 1.25, 1.5, 2}
+	case "down":
+		steps = []float64{2, 1.5, 1}
+	default:
+		return fmt.Errorf("unknown series %q", series)
+	}
+
+	var original rect
+	procGetWindowRect.Call(uintptr(window), uintptr(unsafe.Pointer(&original)))
+	if shots != "" {
+		if err := os.MkdirAll(shots, 0o755); err != nil {
+			return err
+		}
+	}
+	originalClient := clientRect(window)
+	var originalFrame rect
+	procGetWindowRect.Call(uintptr(window), uintptr(unsafe.Pointer(&originalFrame)))
+	defer func() {
+		// Leave the window the way it was found: 100%, its size and its corner.
+		_ = sendDpiChange(window, pid, 96,
+			rect{0, 0, originalClient.right - originalClient.left, originalClient.bottom - originalClient.top})
+		procSetWindowPos.Call(uintptr(window), 0,
+			uintptr(originalFrame.left), uintptr(originalFrame.top), 0, 0,
+			swpNoZOrder|swpNoActivate|swpNoSize)
+	}()
+
+	for i, step := range steps {
+		wantW := int32(float64(designWidth)*step + 0.5)
+		wantH := int32(float64(designHeight)*step + 0.5)
+		suggested := rect{0, 0, wantW, wantH}
+
+		if err := sendDpiChange(window, pid, int32(step*96+0.5), suggested); err != nil {
+			return fmt.Errorf("step %.2fx: %v", step, err)
+		}
+		time.Sleep(250 * time.Millisecond)
+
+		size := clientRect(window)
+		gotW, gotH := size.right-size.left, size.bottom-size.top
+		switch {
+		case gotW == wantW && gotH == wantH:
+			pass("dpi %.2fx: the window adopted the suggested client %dx%d", step, gotW, gotH)
+		case gotW <= wantW && gotH <= wantH &&
+			gotW >= int32(820*step+0.5) && gotH >= int32(660*step+0.5):
+			// A desktop smaller than the window asked for cannot show it at
+			// that size; the app kept a valid layout instead of clipping it.
+			pass("dpi %.2fx: the screen clamped the client to %dx%d (asked %dx%d)", step, gotW, gotH, wantW, wantH)
+		default:
+			return fmt.Errorf("step %.2fx: client is %dx%d, the suggested rectangle was %dx%d",
+				step, gotW, gotH, wantW, wantH)
+		}
+
+		// Park the window in the top-left corner before the capture: a window
+		// that hangs off the desktop is only composited as far as the screen
+		// goes, and the picture has to show the frame, not the desktop.
+		procSetWindowPos.Call(uintptr(window), 0, 0, 0, 0, 0,
+			swpNoZOrder|swpNoActivate|swpNoSize)
+		time.Sleep(150 * time.Millisecond)
+
+		path := ""
+		if shots != "" {
+			path = filepath.Join(shots, fmt.Sprintf("%s-%d-%.2fx.png", series, i, step))
+			if err := captureWindow(window, path); err != nil {
+				return fmt.Errorf("step %.2fx: %v", step, err)
+			}
+		}
+		if path != "" {
+			whole, err := checkFrameAtScale(path, step)
+			if err != nil {
+				return fmt.Errorf("step %.2fx: %v", step, err)
+			}
+			if whole {
+				pass("dpi %.2fx: the first frame is drawn at %.2fx, %s", step, step, filepath.Base(path))
+			} else {
+				pass("dpi %.2fx: the first frame is drawn at %.2fx (the far side is off the screen), %s",
+					step, step, filepath.Base(path))
+			}
+		} else if err := checkWindowFrame(window, step); err != nil {
+			return fmt.Errorf("step %.2fx: %v", step, err)
+		}
+	}
+	pass("dpi series: %d hot changes landed, the window is back where it started", len(steps))
+	return nil
+}
+
+// checkFrameAtScale measures a capture of the window: the masthead rule is drawn
+// from x=32 to x=designW-32 and is 2 design units thick, so at a given scale it
+// has an exact span and thickness in the client's pixels. A frame left over from
+// the previous scale, or a compositor stretch, misses both.
+func checkFrameAtScale(path string, scale float64) (bool, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	defer file.Close()
+	picture, err := png.Decode(file)
+	if err != nil {
+		return false, err
+	}
+	bounds := picture.Bounds()
+	designW := int32(float64(bounds.Dx())/scale + 0.5)
+	dark := func(x, y int) bool {
+		r, g, b, _ := picture.At(bounds.Min.X+x, bounds.Min.Y+y).RGBA()
+		return r+g+b < 0x8000
+	}
+	first := int(float64(32)*scale + 0.5)
+	last := int(float64(designW-32)*scale+0.5) - 1
+	top := int(float64(62)*scale + 0.5)
+	thick := int(float64(64)*scale+0.5) - top
+	if top+thick >= bounds.Dy() || last <= first {
+		return false, fmt.Errorf("the capture is %dx%d, too small for %.2fx", bounds.Dx(), bounds.Dy(), scale)
+	}
+
+	// A window wider than the desktop is only composited up to the screen edge,
+	// so the far side can be black. That is a limit of the capture, not of the
+	// drawing: the near edge and the rule thickness still pin the scale down.
+	cut := 0
+	for y := 0; y < bounds.Dy(); y++ {
+		if dark(bounds.Dx()-1, y) {
+			cut++
+		}
+	}
+	clipped := cut > bounds.Dy()/2
+	if !clipped && dark(last+1, top) {
+		return false, fmt.Errorf("the masthead rule runs past %.2fx: %dpx wide at %.2fx", scale, last+1, scale)
+	}
+
+	// The rule starts exactly at the design margin scaled by the factor…
+	if dark(first-1, top) {
+		return false, fmt.Errorf("the masthead rule starts before %.2fx: the margin is under %dpx", scale, first)
+	}
+	if !dark(first+1, top) && !clipped {
+		return false, fmt.Errorf("the masthead rule does not start at %.2fx: nothing at %dpx", scale, first)
+	}
+	rows := 0
+	for y := top; y < top+thick; y++ {
+		if dark(first+1, y) {
+			rows++
+		}
+	}
+	if rows != thick {
+		return false, fmt.Errorf("the masthead rule is %dpx thick at %.2fx, the design makes it %dpx", rows, scale, thick)
+	}
+	if !clipped {
+		if dark(last+1, top) {
+			return false, fmt.Errorf("the masthead rule ends late at %.2fx", scale)
+		}
+		if !dark(last-1, top) {
+			return false, fmt.Errorf("the masthead rule ends early at %.2fx: nothing at %dpx", scale, last-1)
+		}
+	}
+	return !clipped, nil
+}
+
+// checkWindowFrame is the same measurement without writing a file.
+func checkWindowFrame(window syscall.Handle, scale float64) error {
+	path := filepath.Join(os.TempDir(), fmt.Sprintf("hdprobe-dpi-%g.png", scale))
+	defer os.Remove(path)
+	if err := captureWindow(window, path); err != nil {
+		return err
+	}
+	_, err := checkFrameAtScale(path, scale)
+	return err
 }
 
 // windowGeometry describes what the window is drawing at, which is what makes

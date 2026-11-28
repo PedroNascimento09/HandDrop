@@ -23,6 +23,8 @@ var (
 	procDispatchMessageW    = user32.NewProc("DispatchMessageW")
 	procPostQuitMessage     = user32.NewProc("PostQuitMessage")
 	procPostMessageW        = user32.NewProc("PostMessageW")
+	procSendMessageW        = user32.NewProc("SendMessageW")
+	procGetWindowRect       = user32.NewProc("GetWindowRect")
 	procDestroyWindow       = user32.NewProc("DestroyWindow")
 	procBeginPaint          = user32.NewProc("BeginPaint")
 	procEndPaint            = user32.NewProc("EndPaint")

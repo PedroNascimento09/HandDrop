@@ -46,6 +46,11 @@ const (
 
 	wmAppRefresh = wmApp + 1
 
+	// wmAppDpiHook is how a probe asks for a display change: Windows refuses
+	// to deliver a WM_DPICHANGED it did not send itself, so the request comes
+	// in as a private message and the window hands itself the real one.
+	wmAppDpiHook = wmApp + 5
+
 	wsOverlappedWindow = 0x00CF0000
 	wsVisible          = 0x10000000
 	cwUseDefault       = 0x80000000
@@ -142,6 +147,11 @@ type Window struct {
 	forced    float64
 	fontScale float64
 	surface   *surface
+
+	// lastClient is the client the last frame was composed for. Click maths
+	// uses it when there is no window yet (the off-screen frames) and when it
+	// must agree with the frame the user is looking at.
+	lastClient rect
 
 	fast *http.Client
 }
@@ -423,6 +433,11 @@ func windowProc(handle syscall.Handle, message uint32, wParam, lParam uintptr) u
 	case wmMouseMove:
 		if w := current(); w != nil {
 			w.point(int32(int16(lParam&0xFFFF)), int32(int16((lParam>>16)&0xFFFF)))
+		}
+		return 0
+	case wmAppDpiHook:
+		if w := current(); w != nil {
+			w.simulateDpiChange(int32(wParam&0xFFFF), int32(lParam&0xFFFF), int32((lParam>>16)&0xFFFF))
 		}
 		return 0
 	case wmDropFiles:

@@ -8,6 +8,10 @@ import (
 	"time"
 )
 
+// clock is the app's time source. Tests pin it so two frames of the same state
+// are comparable pixel for pixel; nothing else in the app writes it.
+var clock = time.Now
+
 // humanSize renders a byte count the way the rest of the app does.
 func humanSize(bytes int64) string {
 	switch {
@@ -44,7 +48,7 @@ func ago(when time.Time) string {
 	if when.IsZero() {
 		return "never"
 	}
-	delta := time.Since(when)
+	delta := clock().Sub(when)
 	switch {
 	case delta < time.Minute:
 		return "just now"

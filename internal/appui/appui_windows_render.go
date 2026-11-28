@@ -51,12 +51,20 @@ func (f *renderedFrame) save(path string) error {
 }
 
 // renderOffscreen composes one frame at width×height device pixels and hands
-// back its pixels. The zoom is forced on the window, which is the same value
-// WM_DPICHANGED writes into dpi, so the frame is drawn by the very code the
-// window runs on a scaled display.
-func (w *Window) renderOffscreen(width, height int32, zoom float64) (*renderedFrame, error) {
-	if width <= 0 || height <= 0 || zoom <= 0 {
+// back its pixels. A non-zero forced zoom overrides the window's scale (the cold
+// start at a given display scale); zero draws at whatever the window's own dpi
+// now says, which is how a hot scale change is measured.
+func (w *Window) renderOffscreen(width, height int32, forced float64) (*renderedFrame, error) {
+	if width <= 0 || height <= 0 || forced < 0 {
 		return nil, errors.New("appui: empty frame")
+	}
+	zoom := forced
+	if zoom > 0 {
+		w.mu.Lock()
+		w.forced = forced
+		w.mu.Unlock()
+	} else {
+		zoom = w.zoomFor(width, height)
 	}
 	screen, _, _ := procGetDC.Call(0)
 	if screen == 0 {
@@ -91,7 +99,6 @@ func (w *Window) renderOffscreen(width, height int32, zoom float64) (*renderedFr
 	defer func() { audit = previous }()
 
 	w.mu.Lock()
-	w.forced = zoom
 	w.hits = w.hits[:0]
 	w.mu.Unlock()
 

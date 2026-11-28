@@ -144,27 +144,57 @@ func initialPlacement(width, height int, forced float64) (x, y, w, h int32) {
 // keeps the same physical size; honouring it is what stops the window jumping
 // or keeping the old size when it is dragged to another display.
 func (w *Window) setDPI(dpi int32, suggested rect) {
-	if dpi < 96 {
-		dpi = 96
-	}
+	w.adoptDPI(dpi)
+
 	w.mu.Lock()
-	w.dpi = dpi
 	hwnd := w.hwnd
 	w.mu.Unlock()
 	if hwnd == 0 {
 		return
 	}
-
 	if suggested.right > suggested.left && suggested.bottom > suggested.top {
 		procSetWindowPos.Call(uintptr(hwnd), 0,
 			uintptr(suggested.left), uintptr(suggested.top),
 			uintptr(suggested.right-suggested.left), uintptr(suggested.bottom-suggested.top),
 			swpNoZOrder|swpNoActivate)
 	}
-	// The fonts were cut for the old scale; new pixels need new glyphs.
+	w.repaint()
+}
+
+// adoptDPI is everything a scale change has to change inside the window: the
+// new scale, glyphs cut for it, and no frame buffer left at the old size.
+// WM_DPICHANGED arrives at setDPI, which calls this; the hot-scale proofs call
+// it too, so the resize-and-repaint path and the measured path are the same
+// code. Leaving a stale font cache or surface here is what would make the first
+// frame after a monitor change the wrong scale.
+func (w *Window) adoptDPI(dpi int32) {
+	if dpi < 96 {
+		dpi = 96
+	}
+	w.mu.Lock()
+	w.dpi = dpi
+	w.mu.Unlock()
 	w.dropFonts()
 	w.dropSurface()
-	w.repaint()
+}
+
+// simulateDpiChange is the display-change hook the window probe uses. It is
+// not a second implementation of a monitor move: it works out the suggested
+// window rectangle from the client it was asked for and sends this very window
+// the WM_DPICHANGED message that a real move sends, so windowProc's own case,
+// setDPI and the resize-and-repaint path do all the work.
+func (w *Window) simulateDpiChange(dpi, clientW, clientH int32) {
+	if w.hwnd == 0 || clientW <= 0 || clientH <= 0 {
+		return
+	}
+	var frame, client rect
+	procGetWindowRect.Call(uintptr(w.hwnd), uintptr(unsafe.Pointer(&frame)))
+	procGetClientRect.Call(uintptr(w.hwnd), uintptr(unsafe.Pointer(&client)))
+	frameW := (frame.right - frame.left) - (client.right - client.left)
+	frameH := (frame.bottom - frame.top) - (client.bottom - client.top)
+	suggested := rect{frame.left, frame.top, frame.left + clientW + frameW, frame.top + clientH + frameH}
+	procSendMessageW.Call(uintptr(w.hwnd), wmDpiChanged,
+		uintptr(uint32(dpi)|uint32(dpi)<<16), uintptr(unsafe.Pointer(&suggested)))
 }
 
 // minimumSize keeps the window from being resized into a state where the two

@@ -249,19 +249,22 @@ func (w *Window) zoomFor(clientW, clientH int32) float64 {
 func (w *Window) clientZoom() float64 {
 	w.mu.Lock()
 	forced := w.forced
+	client := w.lastClient
 	w.mu.Unlock()
-	if w.hwnd == 0 {
-		if forced > 0 {
-			return forced
-		}
-		return 1
-	}
 	if forced > 0 {
 		return forced
 	}
-	var client rect
-	procGetClientRect.Call(uintptr(w.hwnd), uintptr(unsafe.Pointer(&client)))
-	return w.zoomFor(client.right, client.bottom)
+	if w.hwnd != 0 {
+		var live rect
+		procGetClientRect.Call(uintptr(w.hwnd), uintptr(unsafe.Pointer(&live)))
+		if live.right > 0 && live.bottom > 0 {
+			client = live
+		}
+	}
+	if client.right > 0 && client.bottom > 0 {
+		return w.zoomFor(client.right, client.bottom)
+	}
+	return 1
 }
 
 // paintWindow draws the masthead, the tabs, the active pane and the footer into
@@ -308,6 +311,7 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 	fillPixels(dc, rect{0, 0, width, height}, paper)
 
 	w.mu.Lock()
+	w.lastClient = rect{0, 0, width, height}
 	state := w.state
 	send := w.send
 	request := w.receive
@@ -460,7 +464,11 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, drop *drop, cod
 			w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 	}
 
-	scan := rect{qr.left, qr.bottom + 12, qr.right, qr.bottom + 40}
+	// The captions under the code are centred on it and may overhang it: a
+	// 125% display rounds the glyphs wider than the box the code occupies, and
+	// a sentence cut by three pixels is still a cut sentence.
+	captionLeft, captionRight := qr.left-24, qr.right+24
+	scan := rect{captionLeft, qr.bottom + 12, captionRight, qr.bottom + 40}
 	count := fmt.Sprintf("%d %s ready", drop.count, plural(drop.count, "photo", "photos"))
 	// Bold at body size, not the lead serif: the sentence is longer than the
 	// code is wide, and the one line under the code must never be cut.
@@ -476,9 +484,9 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, drop *drop, cod
 	case drop.scanned:
 		status = "QR code scanned. Enter the PIN on your phone."
 	}
-	drawText(hdc, status, rect{qr.left, scan.bottom + 2, qr.right, scan.bottom + 26}, w.fonts.body, muted,
-		dtSingleLine|dtVCenter|dtCenter|dtEndEllipse|dtNoPrefix)
-	drawText(hdc, strings.ToUpper(countdown(drop.expires)), rect{qr.left, scan.bottom + 26, qr.right, scan.bottom + 48},
+	drawText(hdc, status, rect{captionLeft, scan.bottom + 2, captionRight, scan.bottom + 26}, w.fonts.body, muted,
+		dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+	drawText(hdc, strings.ToUpper(countdown(drop.expires)), rect{captionLeft, scan.bottom + 26, captionRight, scan.bottom + 48},
 		w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 
 	w.textButton(hdc, "send:choose", rect{qr.left, scan.bottom + 54, qr.left + 200, scan.bottom + 92}, "Choose other photos")
@@ -1190,7 +1198,7 @@ func filename(path string) string {
 }
 
 func countdown(deadline time.Time) string {
-	left := int(time.Until(deadline).Seconds())
+	left := int(deadline.Sub(clock()).Seconds())
 	if left < 0 {
 		left = 0
 	}

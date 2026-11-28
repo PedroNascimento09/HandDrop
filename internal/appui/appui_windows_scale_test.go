@@ -68,7 +68,9 @@ func proofQR() *frame {
 
 func proofWindow(p pane, withData bool) *Window {
 	w := &Window{dpi: 96, pane: p, base: "http://127.0.0.1:8778"}
-	now := time.Now()
+	// clock, not time.Now: two windows of the same state have to draw the same
+	// pixels, countdown included.
+	now := clock()
 	w.state = snapshot{
 		PC: "STUDIO", Version: "0.1.0",
 		Address:       "192.168.1.24:8778",
