@@ -11,14 +11,17 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/PedroNascimento09/handdrop/internal/applog"
+	"github.com/PedroNascimento09/handdrop/internal/appwindow"
 	"github.com/PedroNascimento09/handdrop/internal/config"
 	"github.com/PedroNascimento09/handdrop/internal/discovery"
 	"github.com/PedroNascimento09/handdrop/internal/imageconv"
@@ -65,6 +68,8 @@ func runServe(args []string) {
 	lan := flags.Bool("lan", cfg.BindLAN, "accept connections from the local network")
 	dir := flags.String("dir", cfg.Destination, "folder for received files")
 	announce := flags.Bool("announce", true, "announce the service with mDNS")
+	useWindow := flags.Bool("window", true, "show the app in its own window instead of only printing the address")
+	browser := flags.Bool("browser", false, "open the app in your browser instead of its own window")
 	flags.Parse(args)
 
 	cfg.Port = *port
@@ -106,7 +111,17 @@ func runServe(args []string) {
 	for offset := 0; offset < 10; offset++ {
 		port := cfg.Port + offset
 		if existingInstance(port) {
-			fmt.Printf("\n  HandDrop is already running.\n  App window: http://127.0.0.1:%d/desktop/\n\n", port)
+			url := fmt.Sprintf("http://127.0.0.1:%d/desktop/", port)
+			fmt.Printf("\n  HandDrop is already running.\n  App window: %s\n\n", url)
+			// Launching the icon twice should still show the app: open a window
+			// onto the running instance instead of a second server.
+			if *useWindow && !*browser {
+				appwindow.HideConsoleIfOwned()
+				if win, err := appwindow.Open(appwindow.Options{Title: "HandDrop", URL: url}); err == nil {
+					<-win.Closed()
+					win.Close()
+				}
+			}
 			return
 		}
 	}
@@ -163,6 +178,26 @@ func runServe(args []string) {
 
 	fmt.Print(banner(windowURL, handler.PhoneURL(), cfg.Destination, listener.Addr().String(), advertiser != nil, converter.Name()))
 
+	// On Windows the app is its own window. Elsewhere, and on request, the
+	// address is opened in the browser instead. The tray build already has a
+	// home in the notification area, so it does not open a window too.
+	desktopURL := windowURL + "/desktop/"
+	var windowClosed <-chan struct{}
+	switch {
+	case *browser:
+		openInBrowser(desktopURL)
+	case *useWindow && !native.Available():
+		appwindow.HideConsoleIfOwned()
+		win, err := appwindow.Open(appwindow.Options{Title: "HandDrop", URL: desktopURL})
+		if err != nil {
+			log.Printf("window: %v; opening the browser instead", err)
+			openInBrowser(desktopURL)
+			break
+		}
+		windowClosed = win.Closed()
+		defer win.Close()
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go watchNetwork(ctx, handler, cfg.BindLAN, advertised, actualPort, func() {
@@ -194,7 +229,12 @@ func runServe(args []string) {
 		}
 	}()
 
-	<-ctx.Done()
+	select {
+	case <-ctx.Done():
+	case <-windowClosed:
+		// Closing the window is how a desktop app quits.
+		stop()
+	}
 
 	advertiserMu.Lock()
 	if advertiser != nil {
@@ -205,6 +245,23 @@ func runServe(args []string) {
 	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	srv.Shutdown(shutdown)
+}
+
+// openInBrowser hands the address to the desktop's default browser. It is the
+// fallback for systems without a window backend and for -browser.
+func openInBrowser(url string) {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
+	case "darwin":
+		cmd = exec.Command("open", url)
+	default:
+		cmd = exec.Command("xdg-open", url)
+	}
+	if err := cmd.Start(); err != nil {
+		log.Printf("could not open the browser: %v", err)
+	}
 }
 
 // cleanupStaleTempDirs removes staging folders left behind by a crash or a

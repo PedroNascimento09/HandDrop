@@ -54,6 +54,22 @@ Phone to PC is the same three steps in the other direction: the PC shows a recei
 - A rotating log file beside `config.json`, openable from **Settings → Open logs**.
 - `handdrop discover` finds the server on the network over mDNS.
 
+## Install
+
+Windows, one command in PowerShell:
+
+```powershell
+winget install HandDrop.HandDrop
+```
+
+That puts `handdrop` on your PATH and drops the app in your user folder. Start it from the Start menu or by typing `handdrop`: it opens **its own window** — a normal window with a title bar and a taskbar button, no browser tab, no address bar. Closing the window quits.
+
+Until the package is accepted into the winget repository, the manifest in this repository installs the same build:
+
+```powershell
+winget install --manifest packaging\winget\manifests\h\HandDrop\HandDrop\0.1.0
+```
+
 ## Quick start
 
 Requires **Go 1.26 or newer**. Nothing else — no Node, no Docker, no database. HEIC preview conversion uses whichever of `heif-convert`, `magick`, `ffmpeg`, `sips` (macOS) or `convert` (macOS and Linux) is already on the machine; without one, the original HEIC is still stored and downloaded unchanged, only the browser thumbnail is skipped.
@@ -65,11 +81,7 @@ go build -o handdrop ./cmd/handdrop
 ./handdrop -lan
 ```
 
-Then open the app window:
-
-```
-http://127.0.0.1:8778/desktop/
-```
+On Windows the app opens in its own window, using the WebView2 runtime that ships with Windows 10 and 11. Add `-browser` to open a tab instead, or `-window=false` to serve without a window (a server, a remote shell, a machine without WebView2).
 
 ### The two basic flows
 
@@ -103,6 +115,8 @@ Flags:
 | `-port 8778` | Change the port |
 | `-dir ~/Downloads/HandDrop` | Change where received files are saved |
 | `-announce` | Announce the service with mDNS (on by default) |
+| `-browser` | Open the app in your browser instead of its own window |
+| `-window=false` | No window at all: serve and print the address |
 
 The network is open by default because phones need it. `-lan=false` binds to loopback, and local-only routes then refuse every other address. mDNS discovery is best effort: when another responder already owns UDP 5353, the server reports `Discovery: mDNS unavailable`; the printed QR and URL still work. On that host the discovery integration test also reports a standard skip with the bind error, rather than pretending a round trip passed; when UDP 5353 is available, the same test performs a real advertise-then-discover check.
 
