@@ -1,9 +1,6 @@
 package appui
 
-import (
-	"math"
-	"strconv"
-)
+import "math"
 
 // The window is laid out in design units: the numbers the browser page used at
 // a 96 DPI display. A frame maps them to device pixels once, so a window on a
@@ -62,58 +59,4 @@ func designPixels(value int32, zoom float64) int32 {
 // pixel grid once.
 func devicePixels(value int32, zoom float64) int32 {
 	return int32(math.Round(float64(value) * zoom))
-}
-
-// Reflow thresholds. They are compared with the pane box: the client minus the
-// page margins, in design units. The scale proofs pin these numbers, so a
-// layout change that moves a breakpoint has to say so out loud.
-const (
-	asideMinTotal       = 840
-	receiveArtMinTotal  = 700
-	footerRightMinWidth = 940
-
-	// Settings shows two equal columns, capped so a very wide window does not
-	// stretch a column across the whole screen.
-	settingsGap    = 56
-	settingsColMax = 640
-)
-
-func asideFits(total int32) bool { return total >= asideMinTotal }
-
-// boolValue is how a layout decision is recorded in a frame audit.
-func boolValue(on bool) int32 {
-	if on {
-		return 1
-	}
-	return 0
-}
-
-func receiveArtFits(total int32) bool { return total >= receiveArtMinTotal }
-
-func footerRightFits(width int32) bool { return width >= footerRightMinWidth }
-
-// settingsColumnWidth is one column of the Settings drawer for a box of this
-// width. The pair it returns never adds up to more than the box.
-func settingsColumnWidth(total int32) int32 {
-	width := (total - settingsGap) / 2
-	if width > settingsColMax {
-		width = settingsColMax
-	}
-	if width < 0 {
-		width = 0
-	}
-	return width
-}
-
-// scaleOverrideFromEnv reads the display scale an operator (or the scale
-// proofs) wants this process to draw at. Zero means "ask the monitor".
-func scaleOverrideFromEnv(value string) float64 {
-	if value == "" {
-		return 0
-	}
-	parsed, err := strconv.ParseFloat(value, 64)
-	if err != nil || parsed < 0.5 || parsed > 3 {
-		return 0
-	}
-	return parsed
 }
