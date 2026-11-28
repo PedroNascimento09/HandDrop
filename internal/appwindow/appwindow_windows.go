@@ -137,14 +137,21 @@ var (
 	procShowWindow            = user32.NewProc("ShowWindow")
 )
 
-// HideConsoleIfOwned hides the console window when this process created it,
+// OwnsConsole reports whether this process created its own console window,
 // which is what happens when the app is started from Explorer or a shortcut.
 // Started from cmd, PowerShell or a terminal it shares that console with the
 // shell, and hiding it would take the user's window away with it.
-func HideConsoleIfOwned() {
+func OwnsConsole() bool {
 	var list [8]uint32
 	count, _, _ := procGetConsoleProcessList.Call(uintptr(unsafe.Pointer(&list[0])), uintptr(len(list)))
-	if count > 1 {
+	return count <= 1
+}
+
+// HideConsoleIfOwned hides the console window this process created. Call it
+// before writing anything: otherwise the terminal is already on screen with
+// the startup text in it by the time it disappears.
+func HideConsoleIfOwned() {
+	if !OwnsConsole() {
 		return
 	}
 	hwnd, _, _ := procGetConsoleWindow.Call()

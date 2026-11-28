@@ -37,7 +37,7 @@ Phone to PC is the same three steps in the other direction: the PC shows a recei
 - Phone-to-PC batches are staged first, so the PC decides when and where to save.
 - Duplicate detection by content hash: sending the same photo twice does not leave `photo (1).jpg`.
 - A phone that completes a receive code is linked for 30 days and then sends with one tap.
-- Automatic retry in the phone client, live state in the PC window, a scannable QR in the terminal.
+- Automatic retry in the phone client, live state in the PC window, one QR per batch.
 
 **Privacy and trust**
 
@@ -114,7 +114,7 @@ Flags:
 | `-browser` | Open the app in your browser instead of its own window |
 | `-window=false` | No window at all: serve and print the address |
 
-The network is open by default because phones need it. `-lan=false` binds to loopback, and local-only routes then refuse every other address. mDNS discovery is best effort: when another responder already owns UDP 5353, the server reports `Discovery: mDNS unavailable`; the printed QR and URL still work. On that host the discovery integration test also reports a standard skip with the bind error, rather than pretending a round trip passed; when UDP 5353 is available, the same test performs a real advertise-then-discover check.
+The network is open by default because phones need it. `-lan=false` binds to loopback, and local-only routes then refuse every other address. mDNS discovery is best effort: when another responder already owns UDP 5353, the server reports `Discovery: mDNS unavailable`; the QR in the window and the printed URL still work. On that host the discovery integration test also reports a standard skip with the bind error, rather than pretending a round trip passed; when UDP 5353 is available, the same test performs a real advertise-then-discover check.
 
 To build the Windows tray with the global hotkeys:
 

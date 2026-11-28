@@ -15,7 +15,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -28,7 +27,6 @@ import (
 	"github.com/PedroNascimento09/handdrop/internal/native"
 	"github.com/PedroNascimento09/handdrop/internal/netif"
 	"github.com/PedroNascimento09/handdrop/internal/pair"
-	"github.com/PedroNascimento09/handdrop/internal/qr"
 	"github.com/PedroNascimento09/handdrop/internal/server"
 	"github.com/PedroNascimento09/handdrop/internal/session"
 	"github.com/PedroNascimento09/handdrop/internal/storage"
@@ -72,6 +70,18 @@ func runServe(args []string) {
 	browser := flags.Bool("browser", false, "open the app in your browser instead of its own window")
 	flags.Parse(args)
 
+	// The window is the app's face. When this process created its own console
+	// (a double-click or a Start menu shortcut) hide it before a single line is
+	// written, so no terminal ever flashes up with startup text in it. Started
+	// from a terminal the console belongs to the shell and stays, and the text
+	// below is for whoever is looking at it.
+	windowsApp := *useWindow && !*browser
+	ownConsole := appwindow.OwnsConsole()
+	if windowsApp && ownConsole {
+		appwindow.HideConsoleIfOwned()
+	}
+	tellTheTerminal := !windowsApp || !ownConsole
+
 	cfg.Port = *port
 	cfg.BindLAN = *lan
 	cfg.Destination = *dir
@@ -112,11 +122,12 @@ func runServe(args []string) {
 		port := cfg.Port + offset
 		if existingInstance(port) {
 			url := fmt.Sprintf("http://127.0.0.1:%d/desktop/", port)
-			fmt.Printf("\n  HandDrop is already running.\n  App window: %s\n\n", url)
+			if tellTheTerminal {
+				fmt.Printf("\n  HandDrop is already running.\n  App window: %s\n\n", url)
+			}
 			// Launching the icon twice should still show the app: open a window
 			// onto the running instance instead of a second server.
-			if *useWindow && !*browser {
-				appwindow.HideConsoleIfOwned()
+			if windowsApp {
 				if win, err := appwindow.Open(appwindow.Options{Title: "HandDrop", URL: url}); err == nil {
 					<-win.Closed()
 					win.Close()
@@ -176,7 +187,9 @@ func runServe(args []string) {
 		}
 	}
 
-	fmt.Print(banner(windowURL, handler.PhoneURL(), cfg.Destination, listener.Addr().String(), advertiser != nil, converter.Name()))
+	if tellTheTerminal {
+		fmt.Print(banner(windowURL, handler.PhoneURL(), cfg.Destination, listener.Addr().String(), advertiser != nil, converter.Name()))
+	}
 
 	// On Windows the app is its own window. Elsewhere, and on request, the
 	// address is opened in the browser instead. The tray build already has a
@@ -186,8 +199,7 @@ func runServe(args []string) {
 	switch {
 	case *browser:
 		openInBrowser(desktopURL)
-	case *useWindow:
-		appwindow.HideConsoleIfOwned()
+	case windowsApp:
 		win, err := appwindow.Open(appwindow.Options{Title: "HandDrop", URL: desktopURL})
 		if err != nil {
 			log.Printf("window: %v; opening the browser instead", err)
@@ -392,23 +404,8 @@ func banner(windowURL, phoneURL, destination, listener string, announced bool, c
 		detection = "mDNS unavailable"
 	}
 
-	scan := "  Scan this code with the phone camera to open HandDrop:\n\n"
-	if code, err := qr.Text(phoneURL); err == nil {
-		scan += indent(code, "  ") + "\n"
-	} else {
-		scan = ""
-	}
-
 	return fmt.Sprintf(
-		"\n  HandDrop %s\n\n  App window:     %s/desktop/\n  Phone link:     %s\n%s  Saving to:      %s\n  Listening on:   %s\n  HEIC preview:   %s\n  Discovery:      %s\n  Access PIN:     set in Settings → Security\n\n  Press Ctrl+C to stop.\n\n",
-		server.Version, windowURL, phoneURL, scan, destination, listener, conversion, detection,
+		"\n  HandDrop %s\n\n  App window:     %s/desktop/\n  Phone link:     %s\n  Saving to:      %s\n  Listening on:   %s\n  HEIC preview:   %s\n  Discovery:      %s\n  Access PIN:     set in Settings → Security\n\n  The QR code is in the window, not here. Press Ctrl+C to stop.\n\n",
+		server.Version, windowURL, phoneURL, destination, listener, conversion, detection,
 	)
-}
-
-func indent(text, prefix string) string {
-	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
-	for i := range lines {
-		lines[i] = prefix + lines[i]
-	}
-	return strings.Join(lines, "\n")
 }

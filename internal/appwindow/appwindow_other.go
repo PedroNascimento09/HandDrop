@@ -34,5 +34,8 @@ func (w *Window) Closed() <-chan struct{} {
 // Close does nothing.
 func (w *Window) Close() {}
 
+// OwnsConsole is always false: there is no Windows console here.
+func OwnsConsole() bool { return false }
+
 // HideConsoleIfOwned does nothing: there is no Windows console to hide.
 func HideConsoleIfOwned() {}
