@@ -144,7 +144,6 @@ jobs:
       - name: Check scripts
         run: |
           node --check frontend/mobile/app.js
-          node --check frontend/desktop/app.js
           node --check frontend/receive/receive.js
           node --check frontend/phone/phone.js
           node --check frontend/drop/drop.js

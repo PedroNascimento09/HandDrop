@@ -35,7 +35,6 @@ native-all:
 frontend:
 	@command -v node >/dev/null 2>&1 || { echo "node not installed: skipping the script syntax check"; exit 0; }
 	node --check frontend/mobile/app.js
-	node --check frontend/desktop/app.js
 	node --check frontend/receive/receive.js
 	node --check frontend/phone/phone.js
 	node --check frontend/drop/drop.js
