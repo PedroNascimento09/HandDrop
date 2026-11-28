@@ -18,7 +18,7 @@ func TestAdvertiseAndFind(t *testing.T) {
 		Name:    name,
 		Port:    8778,
 		PIN:     "493021",
-		Version: "0.3.0",
+		Version: "0.1.0",
 		URL:     "http://127.0.0.1:8778",
 	})
 	if err != nil {
@@ -43,7 +43,7 @@ func TestAdvertiseAndFind(t *testing.T) {
 	if found.PIN != "" {
 		t.Fatalf("the Access PIN must never be advertised over mDNS, got %q", found.PIN)
 	}
-	if found.Version != "0.3.0" {
+	if found.Version != "0.1.0" {
 		t.Fatalf("unexpected version: %q", found.Version)
 	}
 	if found.IP == "" {
@@ -55,7 +55,7 @@ func TestAdvertiseAndFind(t *testing.T) {
 }
 
 func TestStopIsIdempotent(t *testing.T) {
-	advertiser, err := Advertise(Service{Name: "FotoShare stop test", Port: 8779, Version: "0.3.0"})
+	advertiser, err := Advertise(Service{Name: "FotoShare stop test", Port: 8779, Version: "0.1.0"})
 	if err != nil {
 		t.Skipf("mDNS unavailable; skipping the stop idempotency check: %v", err)
 	}

@@ -9,7 +9,7 @@ extra install.
 
 ```bash
 ./fotoshare discover -timeout 5s
-# FotoShare  http://192.168.1.99:8778  version 0.3.0
+# FotoShare  http://192.168.1.99:8778  version 0.1.0
 ```
 
 The address is also shown at `http://127.0.0.1:8778/desktop/` (local route). The

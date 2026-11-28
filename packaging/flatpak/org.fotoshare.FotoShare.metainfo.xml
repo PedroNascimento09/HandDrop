@@ -19,14 +19,14 @@
     </p>
   </description>
   <launchable type="desktop-id">org.fotoshare.FotoShare.desktop</launchable>
-  <url type="homepage">https://github.com/fotoshare/fotoshare</url>
-  <url type="bugtracker">https://github.com/fotoshare/fotoshare/issues</url>
+  <url type="homepage">https://github.com/PedroNascimento09/HandDrop</url>
+  <url type="bugtracker">https://github.com/PedroNascimento09/HandDrop/issues</url>
   <developer id="org.fotoshare.FotoShare">
     <name>FotoShare</name>
   </developer>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="0.3.0" date="2026-11-26">
+    <release version="0.1.0" date="2026-11-28">
       <description>
         <p>HEIC conversion, trusted devices, mDNS discovery and a tray icon with a global hotkey.</p>
       </description>

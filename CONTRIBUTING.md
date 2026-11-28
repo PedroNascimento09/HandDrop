@@ -8,8 +8,8 @@ quantity.
 You need Go 1.26 or newer. Nothing else.
 
 ```bash
-git clone https://github.com/fotoshare/fotoshare
-cd fotoshare
+git clone https://github.com/PedroNascimento09/HandDrop
+cd HandDrop
 go build -o fotoshare ./cmd/fotoshare
 ./fotoshare -lan
 ```

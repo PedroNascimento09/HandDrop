@@ -1,50 +1,66 @@
-# FotoShare
+# HandDrop
 
-**Pick a photo on your computer, press one key, point a phone camera at the screen — the photo is in the gallery. No app on the phone, no account, no cloud.**
+**Send photos from your phone to your PC over your own Wi-Fi. One QR code, no app, no account, no cloud.**
 
-The hotkey or the Send tab gives each photo batch its own private QR, good for five minutes. In the other direction the PC shows a disposable receive code: scan it, pick photos on the phone, tap Send, and they land on the PC. No app, no account, no cloud.
+![The PC window with a batch of three photos ready: one QR code to scan](docs/screenshots/desktop-send.png)
 
-> Status: early preview (`0.3.0`). The local transfer engine, one QR per photo batch, one-use receive codes, linked phones, lossless originals, trusted devices and mDNS discovery work when the host allows mDNS. On Windows a build with `-tags native` adds the tray, a QR-only hand-off card and two global hotkeys; on every system the full app runs in the browser at `/desktop/`, with separate **Send** and **Receive** tabs and the same paper-and-ink identity.
+Your PC is the server. The phone is only a browser. Nothing is uploaded anywhere.
 
-| PC → phone: one QR per batch | Phone → PC: the picker behind a code | The PC window: settings |
+- **Phone → PC.** Click **Receive → Generate a code** on the PC, scan it with the phone camera, pick photos from the gallery and tap **Send**. They wait on the PC; one click saves them into the folder you chose.
+- **PC → phone.** Select photos in Explorer and press `Ctrl+Shift+V`. One QR appears for the whole batch; scan it and save the photos to the phone gallery.
+- **Any phone, any system.** iPhone, Android, Windows, macOS, Linux. The only requirements are a camera and the same Wi-Fi.
+
+> Status: **0.1.0**, first public release. The app still calls itself **FotoShare** in the window, the binary and the config folder; the rename to HandDrop ships next. Everything else below describes what the code does today.
+
+## How it works
+
+| | On the PC | On the phone |
 |---|---|---|
-| ![The Send tab with one QR for the whole batch](docs/screenshots/desktop-send.png) | ![The phone picker opened by a receive code](docs/screenshots/phone-receive.png) | ![The Settings drawer](docs/screenshots/desktop-settings.png) |
+| **1** | Select the photos and press `Ctrl+Shift+V`, or drop them in **Send** | — |
+| **2** | One QR for the whole batch, valid for five minutes | Scan it with the camera |
+| **3** | — | Tap save; the photos land in the gallery |
 
-![The compact save sheet a phone opens after scanning a batch QR](docs/screenshots/phone-save-sheet.png)
+Phone to PC is the same three steps in the other direction: the PC shows a receive code, the phone opens the gallery picker and sends the photos back.
+
+| Phone to PC: the picker behind a code | Phone to PC: the save sheet | Settings, shortcuts and linked phones |
+|---|---|---|
+| ![The phone picker opened by a receive code](docs/screenshots/phone-receive.png) | ![The compact save sheet with three photos](docs/screenshots/phone-save-sheet.png) | ![The Settings drawer](docs/screenshots/desktop-settings.png) |
 
 ---
 
-## What works right now
+## What it does
 
-| Feature | State |
-|---|---|
-| Send from PC to one or many phones by QR | working |
-| Send from phones to PC, one queue per phone, several phones at once | working |
-| Access PIN so another person can pull files onto their laptop | working |
-| Duplicate detection by content hash, in both directions, while the app runs | working |
-| Dangerous filenames rejected, types sniffed from bytes | working |
-| Automatic retry with backoff in the phone client | working |
-| Live session state in the desktop window | working |
-| HEIC and HEIF kept byte for byte; JPEG preview only | working |
-| Trusted browser: one Access PIN for the lifetime of the running app; linked phones use `remember_days` | working |
-| Discovery on the local network with `fotoshare discover` | working when mDNS is available |
-| Tray icon, one-click receive and two global hotkeys | working on Windows (`-tags native`) |
-| One QR per photo batch, five minutes, deleted with its card | working |
-| One-use receive QR that opens the phone gallery and sends to the PC | working |
-| The first receive links that phone; `/phone` then sends without a new QR (optional Security PIN still applies) | working |
-| PC asks before copying a receive to the Windows clipboard | working on Windows (`-tags native`) |
-| Separate Receive tab with Generate a code, pending photos, Save/Discard and a native folder dialog | working |
-| Light/dark paper theme with an instant sun/moon switch | working |
-| Optional Security mode: PC PIN before saving a received batch, phone PIN for PC-to-phone saves | working |
-| Scannable ASCII QR in the terminal banner | working |
+**Sending and receiving**
+
+- One private QR per batch, valid for five minutes: two batches never share a code.
+- Both directions, several phones at once, up to 1,000 photos or 2 GB per transfer.
+- Phone-to-PC batches are staged first, so the PC decides when and where to save.
+- Duplicate detection by content hash: sending the same photo twice does not leave `photo (1).jpg`.
+- A phone that completes a receive code is linked for 30 days and then sends with one tap.
+- Automatic retry in the phone client, live state in the PC window, a scannable QR in the terminal.
+
+**Privacy and trust**
+
+- Nothing leaves your Wi-Fi: the PC is the server, there is no account and no cloud.
+- File names are generated by the server and types are read from the bytes, not the extension.
+- Optional six-digit Access PIN (stored as a salted scrypt hash) and Security mode for saves.
+- Local-only routes check `Host`, `Origin` and `Sec-Fetch-Site`, so a page open on the PC cannot borrow loopback.
+
+**The details that matter**
+
+- Originals byte for byte: HEIC stays HEIC, nothing is recompressed. Previews are 512 px thumbnails in the temp cache.
+- Light and dark paper themes, and every page honours `prefers-reduced-motion`.
+- A Windows tray build with two global hotkeys (`-tags native`), including a QR-only card for the current selection.
+- A rotating log file beside `config.json`, openable from **Settings → Open logs**.
+- `fotoshare discover` finds the server on the network over mDNS.
 
 ## Quick start
 
 Requires **Go 1.26 or newer**. Nothing else — no Node, no Docker, no database. HEIC preview conversion uses whichever of `heif-convert`, `magick`, `ffmpeg`, `sips` (macOS) or `convert` (macOS and Linux) is already on the machine; without one, the original HEIC is still stored and downloaded unchanged, only the browser thumbnail is skipped.
 
 ```bash
-git clone https://github.com/fotoshare/fotoshare
-cd fotoshare
+git clone https://github.com/PedroNascimento09/HandDrop
+cd HandDrop
 go build -o fotoshare ./cmd/fotoshare
 ./fotoshare -lan
 ```

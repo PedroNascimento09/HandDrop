@@ -32,7 +32,7 @@ for value in "$windows_amd64" "$windows_arm64" "$darwin_amd64" "$darwin_arm64" "
   fi
 done
 
-base="https://github.com/fotoshare/fotoshare/releases/download/v${version}"
+base="https://github.com/PedroNascimento09/HandDrop/releases/download/v${version}"
 
 mkdir -p packaging/homebrew/Formula
 mkdir -p "packaging/winget/manifests/f/FotoShare/FotoShare/${version}"
@@ -41,7 +41,7 @@ mkdir -p packaging/flatpak
 cat > packaging/homebrew/Formula/fotoshare.rb <<EOF
 class Fotoshare < Formula
   desc "Share photos between your PC and phone over Wi-Fi"
-  homepage "https://github.com/fotoshare/fotoshare"
+  homepage "https://github.com/PedroNascimento09/HandDrop"
   version "${version}"
   license "MIT"
 
@@ -94,7 +94,7 @@ NestedInstallerType: portable
 NestedInstallerFiles:
   - RelativeFilePath: fotoshare.exe
     PortableCommandAlias: fotoshare
-ReleaseDate: 2026-11-26
+ReleaseDate: 2026-11-28
 Installers:
   - Architecture: x64
     InstallerUrl: ${base}/fotoshare_${version}_windows_amd64.zip
@@ -111,12 +111,12 @@ PackageIdentifier: FotoShare.FotoShare
 PackageVersion: ${version}
 PackageLocale: en-US
 Publisher: FotoShare
-PublisherUrl: https://github.com/fotoshare/fotoshare
-PublisherSupportUrl: https://github.com/fotoshare/fotoshare/issues
+PublisherUrl: https://github.com/PedroNascimento09/HandDrop
+PublisherSupportUrl: https://github.com/PedroNascimento09/HandDrop/issues
 PackageName: FotoShare
-PackageUrl: https://github.com/fotoshare/fotoshare
+PackageUrl: https://github.com/PedroNascimento09/HandDrop
 License: MIT
-LicenseUrl: https://github.com/fotoshare/fotoshare/blob/main/LICENSE
+LicenseUrl: https://github.com/PedroNascimento09/HandDrop/blob/main/LICENSE
 ShortDescription: Share photos between your PC and phone over Wi-Fi.
 Description: FotoShare runs a tiny local server, shows a QR code and sends photos straight to the phone gallery. No accounts, no cloud, no app to install on the phone.
 Moniker: fotoshare

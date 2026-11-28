@@ -18,12 +18,12 @@ modules:
       - type: archive
         only-arches:
           - x86_64
-        url: https://github.com/fotoshare/fotoshare/releases/download/v0.3.0/fotoshare_0.3.0_linux_amd64.tar.gz
+        url: https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.0/fotoshare_0.1.0_linux_amd64.tar.gz
         sha256: ea9a757e899fe81bab84aa76017f2a61f15bf2c69d5cf61b06cf57498a93575f
       - type: archive
         only-arches:
           - aarch64
-        url: https://github.com/fotoshare/fotoshare/releases/download/v0.3.0/fotoshare_0.3.0_linux_arm64.tar.gz
+        url: https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.0/fotoshare_0.1.0_linux_arm64.tar.gz
         sha256: cf7f041f7f5088419e471b3e81b591cfae5d54e2df1b31adeb1fca2859d4be9f
       - type: file
         path: org.fotoshare.FotoShare.metainfo.xml

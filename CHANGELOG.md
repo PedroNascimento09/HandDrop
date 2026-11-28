@@ -3,7 +3,9 @@
 All notable changes to this project are documented here. This project follows
 semantic versioning.
 
-## [Unreleased]
+## [0.1.0] - 2026-11-28
+
+First public release. Everything below ships in it.
 
 ### Added
 
@@ -83,48 +85,13 @@ semantic versioning.
 - The hotkey no longer opens a browser tab on the PC: it shows a small always-on-top card with that screenshot's QR code (no focus steal, closes on ✕, auto-closes after its five minutes). The upload itself now goes over loopback, fixing a 403 that broke the hotkey whenever `-lan` was on.
 - Hotkey activity is logged to stderr (shared filename, popup shown/dismissed, failures), so a headless check can see what the tray balloon said.
 
-## [0.3.0]
+### Earlier preview work
 
-### Added
-
-- HEIC and HEIF photos are converted to JPEG on arrival, validated before being served, with the original file kept untouched.
-- Orientation from the HEIF container (`irot`, `imir`) and from a JPEG `Orientation` tag is applied to the served image, so a rotated phone photo arrives upright; a converter that ignores it is corrected in Go.
-- Trusted devices: a correct PIN sets a 30 day HttpOnly cookie bound to the session token, so a known browser never asks for a PIN again.
-- `POST /api/forget` drops a single trusted device; a share reset drops all of them.
-- mDNS announcement (`_fotoshare._tcp`) carrying name, port, PIN, version and URL, plus a `fotoshare discover` command that finds the server on the network.
-- Native Windows tray with a global hotkey that uploads whatever image is in the clipboard, behind the `native` build tag and without CGO.
-- Release builds for windows, darwin and linux on amd64 and arm64, with checksums.
-- winget, Homebrew and Flatpak manifests rendered from the release checksums by `scripts/update-packaging.sh`.
-- CI job that builds and vets the native tray, and a job that validates the release config and builds every target.
-- Tests for HEIC conversion, trusted device expiry and reset, mDNS discovery and byte based type detection.
-
-### Changed
-
-- Received files now record the converted path while the original stays on disk.
-- `remember_days` in the config now sets how long a linked phone stays paired (and the in-memory lifetime of a trusted browser while FotoShare runs); the unused `strip_metadata` key was removed so the config only promises behaviour that exists.
-- The banner reports which HEIC converter was found and whether discovery is active.
-
-## [0.2.0]
-
-### Added
-
-- Desktop window served at `/desktop/` with a drop zone, clipboard paste, QR panel, live countdown and received gallery.
-- Server generated QR codes at `/qr.png`, now restricted to loopback because the image carries the session token.
-- Sharing from the PC inside a session, with safe names and content types.
-- PIN sharing so another computer on the network can pull files.
-- Received file thumbnails and a button that opens the destination folder.
-- Session reset that rotates the token, the PIN and clears shared files.
-- Local-only routes for window state, sharing and folder access.
-- Automatic accent folding in generated filenames.
-- Test suite covering tokens, sessions, storage, uploads, duplicates, rate limits, QR codes, sharing and local-only access.
-- CI on Windows, macOS and Linux, plus a GoReleaser release pipeline.
-
-## [0.1.0]
-
-### Added
-
-- HTTP server with session tokens and a six digit PIN.
-- Streaming uploads with SHA-256 duplicate detection and magic byte type sniffing.
-- Mobile page in English with camera capture, multi file queue, per file progress and automatic retry.
-- Interface detection that ignores virtual adapters.
-- JSON configuration in the user config directory.
+Before the first public release the project went through three internal
+previews that built, in order: the HTTP server with streaming uploads and
+duplicate detection; the desktop window with PIN sharing and the three-OS CI;
+and then HEIC conversion with orientation repair, trusted devices, mDNS
+discovery with `fotoshare discover`, the native Windows tray with global
+hotkeys, six release binaries and the winget, Homebrew and Flatpak manifests.
+They were never published separately, so their changes are part of this
+release rather than of an older one.

@@ -748,7 +748,7 @@ func flatpakArtifacts(t *testing.T, root string) []artifact {
 func TestManifestsAgreeOnVersionBinariesAndHashes(t *testing.T) {
 	root := repositoryRoot(t)
 	version := server.Version
-	base := "https://github.com/fotoshare/fotoshare/releases/download/v" + version + "/"
+	base := "https://github.com/PedroNascimento09/HandDrop/releases/download/v" + version + "/"
 
 	name := regexp.MustCompile(`^fotoshare_` + regexp.QuoteMeta(version) + `_(windows|darwin|linux)_(amd64|arm64)\.(zip|tar\.gz)$`)
 
