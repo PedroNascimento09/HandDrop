@@ -18,6 +18,10 @@ var (
 // point tracks which button the pointer is over, so the window can show a
 // hand cursor and a lighter button, like every other desktop app.
 func (w *Window) point(x, y int32) {
+	// The pointer arrives in physical pixels; the hotspots are in design units.
+	zoom := w.clientZoom()
+	x, y = designPixels(x, zoom), designPixels(y, zoom)
+
 	w.mu.Lock()
 	hits := append([]hotspot(nil), w.hits...)
 	w.mu.Unlock()

@@ -21,6 +21,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"net/http"
 	"os"
@@ -37,33 +39,58 @@ import (
 
 var (
 	user32   = syscall.NewLazyDLL("user32.dll")
+	gdi32    = syscall.NewLazyDLL("gdi32.dll")
+	shcore   = syscall.NewLazyDLL("shcore.dll")
 	kernel32 = syscall.NewLazyDLL("kernel32.dll")
 
-	procFindWindowW         = user32.NewProc("FindWindowW")
-	procPostMessageW        = user32.NewProc("PostMessageW")
-	procShowWindow          = user32.NewProc("ShowWindow")
-	procIsIconic            = user32.NewProc("IsIconic")
-	procIsWindowVisible     = user32.NewProc("IsWindowVisible")
-	procGetForegroundWindow = user32.NewProc("GetForegroundWindow")
-	procGetClassNameW       = user32.NewProc("GetClassNameW")
-	procGetWindowThreadPID  = user32.NewProc("GetWindowThreadProcessId")
-	procGetWindowTextW      = user32.NewProc("GetWindowTextW")
-	procCreateToolhelp32    = kernel32.NewProc("CreateToolhelp32Snapshot")
-	procProcess32First      = kernel32.NewProc("Process32FirstW")
-	procProcess32Next       = kernel32.NewProc("Process32NextW")
-	procGlobalAlloc         = kernel32.NewProc("GlobalAlloc")
-	procGlobalLock          = kernel32.NewProc("GlobalLock")
-	procGlobalUnlock        = kernel32.NewProc("GlobalUnlock")
-	procCloseHandle         = kernel32.NewProc("CloseHandle")
+	procFindWindowW            = user32.NewProc("FindWindowW")
+	procPostMessageW           = user32.NewProc("PostMessageW")
+	procShowWindow             = user32.NewProc("ShowWindow")
+	procIsIconic               = user32.NewProc("IsIconic")
+	procIsWindowVisible        = user32.NewProc("IsWindowVisible")
+	procGetForegroundWindow    = user32.NewProc("GetForegroundWindow")
+	procGetClassNameW          = user32.NewProc("GetClassNameW")
+	procGetWindowThreadPID     = user32.NewProc("GetWindowThreadProcessId")
+	procGetWindowTextW         = user32.NewProc("GetWindowTextW")
+	procCreateToolhelp32       = kernel32.NewProc("CreateToolhelp32Snapshot")
+	procProcess32First         = kernel32.NewProc("Process32FirstW")
+	procProcess32Next          = kernel32.NewProc("Process32NextW")
+	procGlobalAlloc            = kernel32.NewProc("GlobalAlloc")
+	procGlobalLock             = kernel32.NewProc("GlobalLock")
+	procGlobalUnlock           = kernel32.NewProc("GlobalUnlock")
+	procCloseHandle            = kernel32.NewProc("CloseHandle")
+	procCreateCompatibleDC     = gdi32.NewProc("CreateCompatibleDC")
+	procCreateCompatibleBitmap = gdi32.NewProc("CreateCompatibleBitmap")
+	procSelectObject           = gdi32.NewProc("SelectObject")
+	procDeleteObject           = gdi32.NewProc("DeleteObject")
+	procDeleteDC               = gdi32.NewProc("DeleteDC")
+	procGetDIBits              = gdi32.NewProc("GetDIBits")
+	procOpenProcess            = kernel32.NewProc("OpenProcess")
+	procGetDpiForWindow        = user32.NewProc("GetDpiForWindow")
+	procGetClientRect          = user32.NewProc("GetClientRect")
+	procGetWindowRect          = user32.NewProc("GetWindowRect")
+	procClientToScreen         = user32.NewProc("ClientToScreen")
+	procSetDpiAwarenessCtx     = user32.NewProc("SetProcessDpiAwarenessContext")
+	procSetWindowPos           = user32.NewProc("SetWindowPos")
+	procGetDC                  = user32.NewProc("GetDC")
+	procReleaseDC              = user32.NewProc("ReleaseDC")
+	procPrintWindow            = user32.NewProc("PrintWindow")
+	procGetProcessDpiAware     = shcore.NewProc("GetProcessDpiAwareness")
 )
 
 const (
-	swMinimize = 6
-	wmCommand  = 0x0111
-	wmDropFile = 0x0233
-	th32csSnap = 0x00000002
-	ghnd       = 0x0042
-	trayOpen   = 1
+	swMinimize              = 6
+	wmCommand               = 0x0111
+	wmDropFile              = 0x0233
+	wmLButtonUp             = 0x0202
+	th32csSnap              = 0x00000002
+	queryLimitedInformation = 0x1000
+	dibRgbColors            = 0
+	perMonitorAwareV2       = ^uintptr(3)
+	swpNoZOrder             = 0x0004
+	swpNoActivate           = 0x0010
+	ghnd                    = 0x0042
+	trayOpen                = 1
 )
 
 type pathsFlag []string
@@ -79,6 +106,11 @@ func main() {
 	exe := flag.String("exe", "", "installed handdrop.exe, for the second-instance check")
 	receive := flag.Bool("receive", true, "also exercise a phone-to-PC receive code")
 	timeout := flag.Duration("timeout", 30*time.Second, "how long to wait for the app")
+	shot := flag.String("shot", "", "write a 1:1 PNG of the window here")
+	resizeWidth := flag.Int("width", 0, "resize the window to this many design units wide")
+	resizeHeight := flag.Int("height", 0, "resize the window to this many design units tall")
+	clickX := flag.Int("click-x", 0, "click this design-unit x before the shot")
+	clickY := flag.Int("click-y", 0, "click this design-unit y before the shot")
 	var drops pathsFlag
 	flag.Var(&drops, "drop", "file or folder to drop on the window (repeatable)")
 	var folders pathsFlag
@@ -107,6 +139,43 @@ func main() {
 	}
 	appPID := windowPID(window)
 	pass("window: hwnd=%d pid=%d", window, appPID)
+
+	// A window that is not per-monitor DPI aware is drawn at 96 DPI and then
+	// stretched by the compositor, which is what makes small text soft on a
+	// scaled display.
+	if awareness, err := processDpiAwareness(appPID); err != nil {
+		fail("dpi: %v", err)
+	} else if awareness < 2 {
+		fail("dpi: the app is not per-monitor aware (awareness %d), so Windows stretches its pixels", awareness)
+	} else {
+		pass("dpi: the app draws its own pixels at the display scale (awareness %d)", awareness)
+	}
+
+	if *resizeWidth > 0 && *resizeHeight > 0 {
+		if err := resizeWindow(window, int32(*resizeWidth), int32(*resizeHeight)); err != nil {
+			fail("resize: %v", err)
+		} else {
+			time.Sleep(400 * time.Millisecond)
+			pass("resize: asked for %dx%d design units (%s)", *resizeWidth, *resizeHeight, windowGeometry(window))
+		}
+	}
+
+	if *clickX > 0 && *clickY > 0 {
+		if err := clickWindow(window, int32(*clickX), int32(*clickY)); err != nil {
+			fail("click: %v", err)
+		} else {
+			time.Sleep(400 * time.Millisecond)
+			pass("click: pressed at design %d,%d (%s)", *clickX, *clickY, windowGeometry(window))
+		}
+	}
+
+	if *shot != "" {
+		if err := captureWindow(window, *shot); err != nil {
+			fail("shot: %v", err)
+		} else {
+			pass("shot: wrote %s at the window's own resolution (%s)", *shot, windowGeometry(window))
+		}
+	}
 
 	client := &http.Client{Timeout: 60 * time.Second}
 	before, err := state(client, *base)
@@ -434,6 +503,213 @@ func checkTray(window syscall.Handle, appPID uint32, client *http.Client, base s
 	return fmt.Errorf("the window was not raised (iconic=%d foreground=%q)", iconic, className(syscall.Handle(foreground)))
 }
 
+type point struct {
+	x, y int32
+}
+
+type rect struct {
+	left, top, right, bottom int32
+}
+
+type dibHeader struct {
+	size          uint32
+	width         int32
+	height        int32
+	planes        uint16
+	bitCount      uint16
+	compression   uint32
+	sizeImage     uint32
+	xPelsPerMeter int32
+	yPelsPerMeter int32
+	clrUsed       uint32
+	clrImportant  uint32
+}
+
+// captureWindow writes the window's pixels to a PNG. It makes itself
+// per-monitor aware first, or the capture would be a stretched copy of a
+// stretched window and would prove nothing about sharpness.
+func captureWindow(window syscall.Handle, path string) error {
+	if procSetDpiAwarenessCtx.Find() == nil {
+		procSetDpiAwarenessCtx.Call(perMonitorAwareV2)
+	}
+
+	var client, frame rect
+	if ok, _, _ := procGetClientRect.Call(uintptr(window), uintptr(unsafe.Pointer(&client))); ok == 0 {
+		return errors.New("GetClientRect failed")
+	}
+	if ok, _, _ := procGetWindowRect.Call(uintptr(window), uintptr(unsafe.Pointer(&frame))); ok == 0 {
+		return errors.New("GetWindowRect failed")
+	}
+	width := client.right - client.left
+	height := client.bottom - client.top
+	if width <= 0 || height <= 0 {
+		return fmt.Errorf("the window has no client area (%dx%d)", width, height)
+	}
+
+	// PrintWindow paints the frame too, so render the whole window and then
+	// keep only the client rectangle: the frame is not what is being judged.
+	origin := point{}
+	if ok, _, _ := procClientToScreen.Call(uintptr(window), uintptr(unsafe.Pointer(&origin))); ok == 0 {
+		return errors.New("ClientToScreen failed")
+	}
+	offsetX := origin.x - frame.left
+	offsetY := origin.y - frame.top
+	fullW := frame.right - frame.left
+	fullH := frame.bottom - frame.top
+
+	screen, _, _ := procGetDC.Call(0)
+	if screen == 0 {
+		return errors.New("GetDC failed")
+	}
+	defer procReleaseDC.Call(0, screen)
+
+	memory, _, _ := procCreateCompatibleDC.Call(screen)
+	if memory == 0 {
+		return errors.New("CreateCompatibleDC failed")
+	}
+	defer procDeleteDC.Call(memory)
+	bitmap, _, _ := procCreateCompatibleBitmap.Call(screen, uintptr(fullW), uintptr(fullH))
+	if bitmap == 0 {
+		return errors.New("CreateCompatibleBitmap failed")
+	}
+	defer procDeleteObject.Call(bitmap)
+	previous, _, _ := procSelectObject.Call(memory, bitmap)
+	defer procSelectObject.Call(memory, previous)
+
+	if ok, _, _ := procPrintWindow.Call(uintptr(window), memory, 2); ok == 0 {
+		return errors.New("PrintWindow failed")
+	}
+
+	info := dibHeader{size: 40, width: fullW, height: -fullH, planes: 1, bitCount: 32}
+	pixels := make([]byte, int(fullW)*int(fullH)*4)
+	if rows, _, _ := procGetDIBits.Call(memory, bitmap, 0, uintptr(fullH),
+		uintptr(unsafe.Pointer(&pixels[0])), uintptr(unsafe.Pointer(&info)), dibRgbColors); rows == 0 {
+		return errors.New("GetDIBits failed")
+	}
+
+	picture := image.NewRGBA(image.Rect(0, 0, int(width), int(height)))
+	for y := 0; y < int(height); y++ {
+		sourceY := y + int(offsetY)
+		if sourceY < 0 || sourceY >= int(fullH) {
+			continue
+		}
+		row := pixels[sourceY*int(fullW)*4:]
+		target := picture.Pix[y*picture.Stride:]
+		for x := 0; x < int(width); x++ {
+			sourceX := x + int(offsetX)
+			if sourceX < 0 || sourceX >= int(fullW) {
+				continue
+			}
+			target[x*4] = row[sourceX*4+2]
+			target[x*4+1] = row[sourceX*4+1]
+			target[x*4+2] = row[sourceX*4]
+			target[x*4+3] = 0xff
+		}
+	}
+
+	file, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	return png.Encode(file, picture)
+}
+
+// clickWindow presses the left button at a point given in design units, which
+// is enough to reach a tab on any display scale.
+func clickWindow(window syscall.Handle, designX, designY int32) error {
+	zoom, err := windowZoom(window)
+	if err != nil {
+		return err
+	}
+	x := int32(float64(designX)*zoom + 0.5)
+	y := int32(float64(designY)*zoom + 0.5)
+	if ok, _, _ := procPostMessageW.Call(uintptr(window), wmLButtonUp, 0, uintptr(uint32(y)<<16|uint32(x)&0xFFFF)); ok == 0 {
+		return errors.New("PostMessage(WM_LBUTTONUP) failed")
+	}
+	return nil
+}
+
+// windowGeometry describes what the window is drawing at, which is what makes
+// a capture explain itself.
+func windowGeometry(window syscall.Handle) string {
+	var client rect
+	procGetClientRect.Call(uintptr(window), uintptr(unsafe.Pointer(&client)))
+	dpi, _, _ := procGetDpiForWindow.Call(uintptr(window))
+	zoom, _ := windowZoom(window)
+	return fmt.Sprintf("client %dx%d, dpi %d, zoom %.2f",
+		client.right-client.left, client.bottom-client.top, dpi, zoom)
+}
+
+// windowZoom is the design-unit to pixel factor the window is drawing at.
+func windowZoom(window syscall.Handle) (float64, error) {
+	var client rect
+	if ok, _, _ := procGetClientRect.Call(uintptr(window), uintptr(unsafe.Pointer(&client))); ok == 0 {
+		return 0, errors.New("GetClientRect failed")
+	}
+	dpi, _, _ := procGetDpiForWindow.Call(uintptr(window))
+	base := float64(dpi) / 96
+	if base <= 0 {
+		base = 1
+	}
+	fit := 1.0
+	if width := float64(client.right-client.left) / (820 * base); width < fit {
+		fit = width
+	}
+	if height := float64(client.bottom-client.top) / (660 * base); height < fit {
+		fit = height
+	}
+	if fit < 0.5 {
+		fit = 0.5
+	}
+	return base * fit, nil
+}
+
+// resizeWindow sets the client area to a size given in design units, the same
+// units the layout is written in, so a small screen can be reproduced on any
+// monitor.
+func resizeWindow(window syscall.Handle, designW, designH int32) error {
+	var client, frame rect
+	if ok, _, _ := procGetClientRect.Call(uintptr(window), uintptr(unsafe.Pointer(&client))); ok == 0 {
+		return errors.New("GetClientRect failed")
+	}
+	if ok, _, _ := procGetWindowRect.Call(uintptr(window), uintptr(unsafe.Pointer(&frame))); ok == 0 {
+		return errors.New("GetWindowRect failed")
+	}
+	dpi, _, _ := procGetDpiForWindow.Call(uintptr(window))
+	scale := float64(dpi) / 96
+	if scale <= 0 {
+		scale = 1
+	}
+	clientW := int32(float64(designW)*scale + 0.5)
+	clientH := int32(float64(designH)*scale + 0.5)
+	frameW := (frame.right - frame.left) - (client.right - client.left)
+	frameH := (frame.bottom - frame.top) - (client.bottom - client.top)
+	if ok, _, _ := procSetWindowPos.Call(uintptr(window), 0, 0, 0,
+		uintptr(clientW+frameW), uintptr(clientH+frameH), swpNoZOrder|swpNoActivate); ok == 0 {
+		return errors.New("SetWindowPos failed")
+	}
+	return nil
+}
+
+// processDpiAwareness reads what the process declared: 0 unaware, 1 system,
+// 2 per-monitor — the last one is what a crisp window on a scaled display needs.
+func processDpiAwareness(pid uint32) (int, error) {
+	handle, _, err := procOpenProcess.Call(queryLimitedInformation, 0, uintptr(pid))
+	if handle == 0 {
+		return 0, fmt.Errorf("OpenProcess: %v", err)
+	}
+	defer procCloseHandle.Call(handle)
+	if procGetProcessDpiAware.Find() != nil {
+		return 0, errors.New("this Windows cannot report DPI awareness")
+	}
+	var awareness int32
+	if hr, _, _ := procGetProcessDpiAware.Call(handle, uintptr(unsafe.Pointer(&awareness))); hr != 0 {
+		return 0, fmt.Errorf("GetProcessDpiAwareness failed (0x%x)", hr)
+	}
+	return int(awareness), nil
+}
+
 // checkNoBrowser makes sure the tray command raised the window instead of
 // opening the phone page in a browser.
 func checkNoBrowser(client *http.Client, base string, appPID uint32) error {
@@ -582,8 +858,11 @@ func controlTrayCommand(window syscall.Handle) error {
 // checkReceive exercises the phone-to-PC door: a code, an upload and a save.
 func checkReceive(client *http.Client, base string) error {
 	payload := make([]byte, 96*1024)
+	// Fresh bytes every run: the app treats identical content already in the
+	// destination as a duplicate, and a second probe run must not look like one.
+	seed := uint64(time.Now().UnixNano())
 	for i := range payload {
-		payload[i] = byte(i * 7)
+		payload[i] = byte(i*7) ^ byte(seed>>(uint(i%8)*8))
 	}
 
 	var created struct {

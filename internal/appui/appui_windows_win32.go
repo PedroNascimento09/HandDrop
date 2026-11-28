@@ -37,6 +37,19 @@ var (
 	procSetForegroundWindow = user32.NewProc("SetForegroundWindow")
 	procSwitchToThisWindow  = user32.NewProc("SwitchToThisWindow")
 
+	procSetWindowPos          = user32.NewProc("SetWindowPos")
+	procSystemParametersInfoW = user32.NewProc("SystemParametersInfoW")
+	procAdjustWindowRectEx    = user32.NewProc("AdjustWindowRectEx")
+	procGetDC                 = user32.NewProc("GetDC")
+	procReleaseDC             = user32.NewProc("ReleaseDC")
+	procSetProcessDPIAware    = user32.NewProc("SetProcessDPIAware")
+	procGetDpiForWindow       = user32.NewProc("GetDpiForWindow")
+	procGetDpiForSystem       = user32.NewProc("GetDpiForSystem")
+
+	// Per-monitor v2 only exists on Windows 10 1703 and later; it is looked up
+	// by name so an older system still starts, just without the v2 behaviours.
+	procSetProcessDpiAwarenessContext = user32.NewProc("SetProcessDpiAwarenessContext")
+
 	procGetConsoleWindow   = kernel32.NewProc("GetConsoleWindow")
 	procGetConsoleProcList = kernel32.NewProc("GetConsoleProcessList")
 	procGetModuleHandleW   = kernel32.NewProc("GetModuleHandleW")
@@ -61,6 +74,9 @@ var (
 	procMoveToEx               = gdi32.NewProc("MoveToEx")
 	procLineTo                 = gdi32.NewProc("LineTo")
 	procGetTextExtentPoint32W  = gdi32.NewProc("GetTextExtentPoint32W")
+	procGetDeviceCaps          = gdi32.NewProc("GetDeviceCaps")
+	procSetStretchBltMode      = gdi32.NewProc("SetStretchBltMode")
+	procSetBrushOrgEx          = gdi32.NewProc("SetBrushOrgEx")
 )
 
 type rect struct {
@@ -74,6 +90,20 @@ type paintStruct struct {
 	restore   int32
 	incUpdate int32
 	reserved  [32]byte
+}
+
+type point struct {
+	x, y int32
+}
+
+// minMaxInfo is what WM_GETMINMAXINFO points at; only minTrack is used, but the
+// whole struct has to be laid out or Windows writes past the end.
+type minMaxInfo struct {
+	reserved    [2]int32
+	maxSize     point
+	maxPosition point
+	minTrack    point
+	maxTrack    point
 }
 
 type bitmapInfo struct {

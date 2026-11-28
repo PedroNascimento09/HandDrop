@@ -276,13 +276,20 @@ make check   # gofmt, vet (both build tags), tests, build, native build, script 
 make race    # go test ./... -race, the run CI repeats on three systems
 ```
 
-The window's two mouse-only paths have a probe of their own. With the app
-running, `go run ./tools/hdprobe -base http://127.0.0.1:8778 -drop picture.jpg
--folder .	rip -exe handdrop.exe` posts a real `WM_DROPFILES` and the tray's
+The window's mouse-only paths have a probe of their own. With the app running,
+`go run ./tools/hdprobe -base http://127.0.0.1:8778 -drop picture.jpg -folder
+.	rip -exe handdrop.exe` posts a real `WM_DROPFILES` and the tray's
 `WM_COMMAND`, then checks the batch, the QR, the ZIP bytes, that the window came
-back to the front without a browser, and that a second launch reuses it. The
-`window probe (windows)` CI job runs the same thing against a freshly built
-app.
+back to the front without a browser, and that a second launch reuses it. Add
+`-shot window.png` for a 1:1 capture, or `-width 860 -height 660` to check the
+layout on a smaller screen. The `window probe (windows)` CI job runs the same
+thing against a freshly built app, including the DPI-awareness check.
+
+The window draws its own pixels: it declares per-monitor DPI awareness, lays out
+in design units and maps them to the display once per frame, so a 125% or 150%
+screen gets real 125% or 150% type instead of a stretched bitmap. Layouts
+reflow with the window, the frame buffer and GDI objects are reused, and frames
+are only drawn when something on them changed.
 
 Without `make`, the same steps are in [CONTRIBUTING.md](CONTRIBUTING.md).
 

@@ -4,6 +4,7 @@ package appui
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"syscall"
 	"time"
@@ -12,7 +13,8 @@ import (
 
 // The palette, type scale and shapes are the ones the browser page used: warm
 // paper, green-black ink, one deep evergreen accent, printed rather than
-// webby. GDI has no CSS, so the tokens are written out here.
+// webby. GDI has no CSS, so the tokens are written out here, in design units;
+// gdiZoom turns them into the display's pixels once per frame.
 var (
 	ink         = rgb(0x18, 0x21, 0x1b)
 	inkSoft     = rgb(0x3e, 0x4a, 0x41)
@@ -33,7 +35,17 @@ const (
 	cardRadius   = 9
 	buttonRadius = 4
 	tapHeight    = 44
+
+	// qrSide is the printed code's edge in design units.
+	qrSide = 260
+
+	halftone = 4
 )
+
+// gdiZoom is the design-unit to device-pixel factor of the frame being drawn.
+// Painting happens on the window's own thread, so a package variable is one
+// source of truth for every primitive below.
+var gdiZoom = 1.0
 
 type windowFonts struct {
 	brand    syscall.Handle
@@ -48,22 +60,120 @@ type windowFonts struct {
 	tab      syscall.Handle
 }
 
-func (w *Window) ensureFonts() {
-	if w.fonts.brand != 0 {
+// surface is the off-screen bitmap every frame is composed into. Reusing it is
+// what keeps a repaint from allocating a couple of megabytes each second.
+type surface struct {
+	dc     uintptr
+	bitmap syscall.Handle
+	old    syscall.Handle
+	width  int32
+	height int32
+}
+
+// solid paints, pens and measured strings are reused for the life of the
+// process: GDI object creation shows up immediately in a window that redraws.
+type penKey struct {
+	color uintptr
+	width int32
+}
+
+type widthKey struct {
+	font syscall.Handle
+	text string
+}
+
+var (
+	brushCache = map[uintptr]uintptr{}
+	penCache   = map[penKey]uintptr{}
+	widthCache = map[widthKey]int32{}
+)
+
+func (w *Window) ensureFonts(zoom float64) {
+	if w.fonts.brand != 0 && math.Abs(w.fontScale-zoom) < 0.01 {
 		return
+	}
+	w.dropFonts()
+	size := func(design int32) int32 {
+		value := devicePixels(design, zoom)
+		if value < 8 {
+			value = 8
+		}
+		return value
 	}
 	// Newsreader is a web font; Georgia is the closest thing Windows already
 	// has, and the mono face is the one the page asked for.
-	w.fonts.brand = makeFont(21, fwSemibold, false, "Georgia")
-	w.fonts.display = makeFont(30, fwNormal, false, "Georgia")
-	w.fonts.italic = makeFont(30, fwNormal, true, "Georgia")
-	w.fonts.lead = makeFont(26, fwNormal, false, "Georgia")
-	w.fonts.mid = makeFont(19, fwNormal, false, "Georgia")
-	w.fonts.body = makeFont(14, fwNormal, false, "Segoe UI")
-	w.fonts.bodyBold = makeFont(14, fwSemibold, false, "Segoe UI")
-	w.fonts.mono = makeFont(11, fwNormal, false, "Consolas")
-	w.fonts.monoBold = makeFont(10, fwSemibold, false, "Consolas")
-	w.fonts.tab = makeFont(11, fwSemibold, false, "Consolas")
+	w.fonts.brand = makeFont(size(21), fwSemibold, false, "Georgia")
+	w.fonts.display = makeFont(size(30), fwNormal, false, "Georgia")
+	w.fonts.italic = makeFont(size(30), fwNormal, true, "Georgia")
+	w.fonts.lead = makeFont(size(26), fwNormal, false, "Georgia")
+	w.fonts.mid = makeFont(size(19), fwNormal, false, "Georgia")
+	w.fonts.body = makeFont(size(14), fwNormal, false, "Segoe UI")
+	w.fonts.bodyBold = makeFont(size(14), fwSemibold, false, "Segoe UI")
+	w.fonts.mono = makeFont(size(11), fwNormal, false, "Consolas")
+	w.fonts.monoBold = makeFont(size(10), fwSemibold, false, "Consolas")
+	w.fonts.tab = makeFont(size(11), fwSemibold, false, "Consolas")
+	w.fontScale = zoom
+}
+
+func (w *Window) dropFonts() {
+	for _, font := range []syscall.Handle{
+		w.fonts.brand, w.fonts.display, w.fonts.italic, w.fonts.lead, w.fonts.mid,
+		w.fonts.body, w.fonts.bodyBold, w.fonts.mono, w.fonts.monoBold, w.fonts.tab,
+	} {
+		if font != 0 {
+			procDeleteObject.Call(uintptr(font))
+		}
+	}
+	w.fonts = windowFonts{}
+	w.fontScale = 0
+	widthCache = map[widthKey]int32{}
+}
+
+// ensureSurface returns the memory DC for this size, building it only when the
+// size actually changed.
+func (w *Window) ensureSurface(reference uintptr, width, height int32) uintptr {
+	w.mu.Lock()
+	current := w.surface
+	w.mu.Unlock()
+	if current != nil && current.width == width && current.height == height {
+		return current.dc
+	}
+
+	dc, _, _ := procCreateCompatibleDC.Call(reference)
+	if dc == 0 {
+		return 0
+	}
+	bitmap, _, _ := procCreateCompatibleBitmap.Call(reference, uintptr(width), uintptr(height))
+	if bitmap == 0 {
+		procDeleteDC.Call(dc)
+		return 0
+	}
+	old, _, _ := procSelectObject.Call(dc, bitmap)
+
+	next := &surface{dc: dc, bitmap: syscall.Handle(bitmap), old: syscall.Handle(old), width: width, height: height}
+	w.mu.Lock()
+	previous := w.surface
+	w.surface = next
+	w.mu.Unlock()
+	releaseSurface(previous)
+	return dc
+}
+
+func (w *Window) dropSurface() {
+	w.mu.Lock()
+	previous := w.surface
+	w.surface = nil
+	w.mu.Unlock()
+	releaseSurface(previous)
+}
+
+func releaseSurface(s *surface) {
+	if s == nil {
+		return
+	}
+	procSelectObject.Call(s.dc, uintptr(s.old))
+	procDeleteObject.Call(uintptr(s.bitmap))
+	procDeleteDC.Call(s.dc)
 }
 
 func makeFont(pixels, weight int32, italic bool, face string) syscall.Handle {
@@ -90,18 +200,31 @@ func current() *Window {
 	return active
 }
 
-// paintWindow draws the masthead, the tabs, the active pane and the footer,
-// then blits the lot in one go.
+// zoomFor is the factor this window draws its design at right now.
+func (w *Window) zoomFor(clientW, clientH int32) float64 {
+	w.mu.Lock()
+	dpi := w.dpi
+	w.mu.Unlock()
+	return fitZoom(int(dpi), int(clientW), int(clientH))
+}
+
+// clientZoom is the zoom the current frame recorded its hotspots with, so the
+// pointer can be mapped back into design units.
+func (w *Window) clientZoom() float64 {
+	if w.hwnd == 0 {
+		return 1
+	}
+	var client rect
+	procGetClientRect.Call(uintptr(w.hwnd), uintptr(unsafe.Pointer(&client)))
+	return w.zoomFor(client.right, client.bottom)
+}
+
+// paintWindow draws the masthead, the tabs, the active pane and the footer into
+// an off-screen bitmap, then copies it in one go.
 func paintWindow(handle syscall.Handle) {
 	var paint paintStruct
 	hdc, _, _ := procBeginPaint.Call(uintptr(handle), uintptr(unsafe.Pointer(&paint)))
 	defer procEndPaint.Call(uintptr(handle), uintptr(unsafe.Pointer(&paint)))
-
-	w := current()
-	if w == nil {
-		return
-	}
-	w.ensureFonts()
 
 	var client rect
 	procGetClientRect.Call(uintptr(handle), uintptr(unsafe.Pointer(&client)))
@@ -110,22 +233,25 @@ func paintWindow(handle syscall.Handle) {
 		return
 	}
 
-	// GDI has no compositor: every frame is drawn off-screen and copied, so
-	// nothing flickers while the state refreshes each second.
-	mem, _, _ := procCreateCompatibleDC.Call(hdc)
-	bitmap, _, _ := procCreateCompatibleBitmap.Call(hdc, uintptr(width), uintptr(height))
-	previous, _, _ := procSelectObject.Call(mem, bitmap)
-	defer func() {
-		procSelectObject.Call(mem, previous)
-		procDeleteObject.Call(bitmap)
-		procDeleteDC.Call(mem)
-	}()
+	w := current()
+	if w == nil {
+		fillPixels(hdc, rect{0, 0, width, height}, paper)
+		return
+	}
 
-	fill(mem, rect{0, 0, width, height}, paper)
+	zoom := w.zoomFor(width, height)
+	gdiZoom = zoom
+	w.ensureFonts(zoom)
+
+	mem := w.ensureSurface(hdc, width, height)
+	if mem == 0 {
+		return
+	}
+	fillPixels(mem, rect{0, 0, width, height}, paper)
 
 	w.mu.Lock()
 	state := w.state
-	drop := w.send
+	send := w.send
 	request := w.receive
 	sendQR := w.qr
 	receiveQR := w.recvQR
@@ -136,30 +262,47 @@ func paintWindow(handle syscall.Handle) {
 	w.hits = w.hits[:0]
 	w.mu.Unlock()
 
-	margin := int32(32)
-	w.masthead(mem, width, state)
-	w.tabs(mem, width, margin, view)
+	designW := int32(math.Round(float64(width) / zoom))
+	designH := int32(math.Round(float64(height) / zoom))
 
-	box := rect{margin, 142, width - margin, height - 58}
-	switch view {
-	case paneReceive:
-		w.receivePane(mem, box, state, request, receiveQR, busy)
-	case paneSettings:
-		w.settingsPane(mem, box, state, pin, notice)
-	default:
-		w.sendPane(mem, box, state, drop, sendQR, busy)
+	margin := int32(32)
+	w.masthead(mem, designW, state)
+	w.tabs(mem, designW, margin, view)
+
+	box := rect{margin, 142, designW - margin, designH - 58}
+	if box.right > box.left && box.bottom > box.top {
+		switch view {
+		case paneReceive:
+			w.receivePane(mem, box, state, request, receiveQR, busy)
+		case paneSettings:
+			w.settingsPane(mem, box, state, pin, notice)
+		default:
+			w.sendPane(mem, box, state, send, sendQR, busy)
+		}
 	}
 
 	message := notice
 	if busy != "" {
 		message = busy
 	}
-	drawText(mem, strings.ToUpper(message), rect{margin, height - 44, width - 320, height - 20},
-		w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-	drawText(mem, "NO APP NEEDED · NOTHING LEAVES YOUR WI-FI", rect{width - 460, height - 44, width - margin, height - 20},
-		w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix|dtRight)
+	w.footer(mem, designW, designH, margin, message)
 
 	procBitBlt.Call(hdc, 0, 0, uintptr(width), uintptr(height), mem, 0, 0, srccopy)
+}
+
+// footer is the small print. On a narrow window the right-hand promise is the
+// first thing to go, so the notice keeps its room instead of being clipped.
+func (w *Window) footer(hdc uintptr, width, height, margin int32, message string) {
+	line := rect{margin, height - 44, width - margin, height - 20}
+	if width >= 940 {
+		drawText(hdc, strings.ToUpper(message), rect{line.left, line.top, width - 320, line.bottom},
+			w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+		drawText(hdc, "NO APP NEEDED · NOTHING LEAVES YOUR WI-FI", rect{width - 460, line.top, line.right, line.bottom},
+			w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix|dtRight)
+		return
+	}
+	drawText(hdc, strings.ToUpper(message), line, w.fonts.monoBold, accent,
+		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 }
 
 // masthead is the brand line: the mark, the name, the edition and the status.
@@ -181,13 +324,17 @@ func (w *Window) masthead(hdc uintptr, width int32, state snapshot) {
 		label, dot = "OFFLINE", bad
 	}
 	pillWidth := textWidth(hdc, label, w.fonts.monoBold) + 42
-	pill := rect{width - 32 - pillWidth, 24, width - 32, 48}
+	right := width - 32
+	pill := rect{right - pillWidth, 24, right, 48}
 	panel(hdc, pill, paper2, rule, 2)
 	circle(hdc, pill.left+14, 36, 4, dot)
-	drawText(hdc, label, rect{pill.left + 22, pill.top, pill.right - 8, pill.bottom}, w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtNoPrefix)
+	drawText(hdc, label, rect{pill.left + 22, pill.top, pill.right - 8, pill.bottom}, w.fonts.monoBold, muted,
+		dtSingleLine|dtVCenter|dtNoPrefix)
 
-	drawText(hdc, "v"+state.Version, rect{pill.left - 90, 24, pill.left - 12, 48}, w.fonts.monoBold, muted,
-		dtSingleLine|dtVCenter|dtRight|dtNoPrefix)
+	if pill.left-110 > left+280 {
+		drawText(hdc, "v"+state.Version, rect{pill.left - 90, 24, pill.left - 12, 48}, w.fonts.monoBold, muted,
+			dtSingleLine|dtVCenter|dtRight|dtNoPrefix)
+	}
 
 	fill(hdc, rect{left, 62, width - 32, 64}, ink)
 }
@@ -214,10 +361,21 @@ func (w *Window) tabs(hdc uintptr, width, margin int32, view pane) {
 }
 
 func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, drop *drop, code *frame, busy string) {
-	if drop == nil {
-		w.dropCard(hdc, rect{box.left, box.top + 6, box.left + 556, box.top + 300})
+	total := box.right - box.left
+	asideGap := int32(40)
 
-		line := rect{box.left, box.top + 318, box.left + 556, box.top + 342}
+	if drop == nil {
+		// Two columns while there is room for both; the sheet takes the full
+		// width on a narrow window instead of squeezing the aside.
+		cardRight := box.right
+		showAside := total >= 840
+		if showAside {
+			cardRight = box.right - 340 - asideGap
+		}
+		card := rect{box.left, box.top + 6, cardRight, box.top + 300}
+		w.dropCard(hdc, card)
+
+		line := rect{box.left, box.top + 318, cardRight, box.top + 342}
 		prefix := "IN EXPLORER: SELECT PHOTOS, THEN PRESS"
 		drawText(hdc, prefix, rect{line.left, line.top, line.left + 300, line.bottom}, w.fonts.monoBold, muted,
 			dtSingleLine|dtVCenter|dtNoPrefix)
@@ -227,18 +385,20 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, drop *drop, cod
 		drawText(hdc, state.Hotkey, rect{keyX, line.top, keyX + keyWidth, line.bottom}, w.fonts.monoBold, ink,
 			dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 
-		w.howItWorks(hdc, rect{box.left + 596, box.top + 6, box.right, box.top + 336}, state)
+		if showAside {
+			w.howItWorks(hdc, rect{cardRight + asideGap, box.top + 6, box.right, box.top + 336}, state)
+		}
 		w.arrivals(hdc, rect{box.left, box.top + 372, box.right, box.bottom}, state)
 		return
 	}
 
 	// A drop is open: QR on paper, status beside it.
-	qr := rect{box.left, box.top + 6, box.left + 300, box.top + 306}
+	qr := rect{box.left, box.top + 6, box.left + qrSide + 40, box.top + 6 + qrSide + 40}
 	panel(hdc, qr, white, ink, 1)
 	if code != nil {
-		drawFrame(hdc, code, qr.left+20, qr.top+20)
+		drawFrame(hdc, code, qr.left+20, qr.top+20, qrSide)
 	} else {
-		drawText(hdc, "DRAWING THE CODE…", rect{qr.left + 20, qr.top + 130, qr.right - 20, qr.top + 160},
+		drawText(hdc, "DRAWING THE CODE…", rect{qr.left + 20, qr.centerY() - 15, qr.right - 20, qr.centerY() + 15},
 			w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 	}
 
@@ -344,7 +504,7 @@ func (w *Window) statusColumn(hdc uintptr, box rect, state snapshot, drop *drop)
 		dtWordBreak|dtNoPrefix)
 
 	y := box.top + 176
-	w.row(hdc, box.left, y, box.right-40, "Destination", shortenMiddle(state.ReceiveFolder, 34))
+	w.row(hdc, box.left, y, box.right-40, "Destination", shortenMiddle(state.ReceiveFolder, 40))
 	y += 34
 	w.row(hdc, box.left, y, box.right-40, "This PC", state.Address)
 	y += 34
@@ -353,34 +513,52 @@ func (w *Window) statusColumn(hdc uintptr, box rect, state snapshot, drop *drop)
 
 func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, request *request, code *frame, busy string) {
 	if request == nil {
+		total := box.right - box.left
+		showArt := total >= 700
+		textRight := box.right
+		if showArt {
+			textRight = box.left + 430
+		}
+
 		drawText(hdc, "Receive", rect{box.left, box.top, box.left + 300, box.top + 40}, w.fonts.display, ink,
 			dtSingleLine|dtVCenter|dtNoPrefix)
 		drawText(hdc, "YOUR PHONE, ONE SCAN AWAY", rect{box.left, box.top + 42, box.left + 420, box.top + 60},
 			w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
 
 		drawText(hdc, "Send photos straight to a folder on this PC.\nNo app, no account, nothing in the cloud.",
-			rect{box.left, box.top + 72, box.left + 430, box.top + 116}, w.fonts.body, inkSoft, dtWordBreak|dtNoPrefix)
+			rect{box.left, box.top + 72, textRight, box.top + 116}, w.fonts.body, inkSoft, dtWordBreak|dtNoPrefix)
 
 		w.button(hdc, "receive:start", rect{box.left, box.top + 132, box.left + 210, box.top + 176}, "Generate a code", true)
-		drawText(hdc, "OR PRESS "+strings.ToUpper(state.ReceiveHotkey)+" ANYWHERE", rect{box.left, box.top + 186, box.left + 360, box.top + 206},
+		drawText(hdc, "OR PRESS "+strings.ToUpper(state.ReceiveHotkey)+" ANYWHERE",
+			rect{box.left, box.top + 186, box.left + 360, box.top + 206},
 			w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtNoPrefix)
 
-		art := rect{box.left + 470, box.top, box.right, box.top + 250}
-		panel(hdc, art, paper2, rule, 1)
-		drawGlyph(hdc, rect{(art.left+art.right)/2 - 26, art.top + 62, (art.left+art.right)/2 + 26, art.top + 114}, ink)
-		drawText(hdc, "Your QR code appears here", rect{art.left + 12, art.top + 148, art.right - 12, art.top + 172},
-			w.fonts.mid, muted, dtSingleLine|dtVCenter|dtCenter|dtEndEllipse|dtNoPrefix)
+		if showArt {
+			artWidth := int32(300)
+			if total > 470 {
+				artWidth = total - 470
+			}
+			if artWidth > 420 {
+				artWidth = 420
+			}
+			art := rect{box.right - artWidth, box.top, box.right, box.top + 250}
+			panel(hdc, art, paper2, rule, 1)
+			center := (art.left + art.right) / 2
+			drawGlyph(hdc, rect{center - 26, art.top + 62, center + 26, art.top + 114}, ink)
+			drawText(hdc, "Your QR code appears here", rect{art.left + 12, art.top + 148, art.right - 12, art.top + 172},
+				w.fonts.mid, muted, dtSingleLine|dtVCenter|dtCenter|dtEndEllipse|dtNoPrefix)
+		}
 
 		w.arrivals(hdc, rect{box.left, box.top + 288, box.right, box.bottom}, state)
 		return
 	}
 
-	qr := rect{box.left, box.top + 6, box.left + 300, box.top + 306}
+	qr := rect{box.left, box.top + 6, box.left + qrSide + 40, box.top + 6 + qrSide + 40}
 	panel(hdc, qr, white, ink, 1)
 	if code != nil {
-		drawFrame(hdc, code, qr.left+20, qr.top+20)
+		drawFrame(hdc, code, qr.left+20, qr.top+20, qrSide)
 	} else {
-		drawText(hdc, "DRAWING THE CODE…", rect{qr.left + 20, qr.top + 130, qr.right - 20, qr.top + 160},
+		drawText(hdc, "DRAWING THE CODE…", rect{qr.left + 20, qr.centerY() - 15, qr.right - 20, qr.centerY() + 15},
 			w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 	}
 	drawText(hdc, "Scan with your phone camera", rect{qr.left, qr.bottom + 14, qr.right, qr.bottom + 38},
@@ -429,6 +607,9 @@ func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, request *req
 // arrivals is the "Received photos" section: a hard rule, a heading, the
 // folder actions and the list, exactly like the page's footer section.
 func (w *Window) arrivals(hdc uintptr, box rect, state snapshot) {
+	if box.bottom-box.top < 60 {
+		return
+	}
 	fill(hdc, rect{box.left, box.top, box.right, box.top + 2}, ink)
 	drawText(hdc, "Received photos", rect{box.left, box.top + 12, box.left + 220, box.top + 40}, w.fonts.mid, ink,
 		dtSingleLine|dtVCenter|dtNoPrefix)
@@ -436,10 +617,9 @@ func (w *Window) arrivals(hdc uintptr, box rect, state snapshot) {
 	right := box.right
 	for _, action := range []struct {
 		id, label string
-		wide      int32
 	}{
-		{"received:clear", "Clear history", 130},
-		{"received:open", "Open received folder", 200},
+		{"received:clear", "Clear history"},
+		{"received:open", "Open received folder"},
 	} {
 		wide := textWidth(hdc, strings.ToUpper(action.label), w.fonts.monoBold)
 		rectBox := rect{right - wide - 12, box.top + 10, right, box.top + 40}
@@ -475,15 +655,23 @@ func (w *Window) arrivals(hdc uintptr, box rect, state snapshot) {
 	}
 }
 
-// settingsPane is the page's Settings drawer, laid out in two columns.
+// settingsPane is the page's Settings drawer, laid out in two columns. The
+// columns share whatever width the window has instead of assuming 1000px.
 func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pin, notice string) {
 	drawText(hdc, "PREFERENCES", rect{box.left, box.top, box.left + 300, box.top + 18}, w.fonts.monoBold, accent,
 		dtSingleLine|dtVCenter|dtNoPrefix)
 	drawText(hdc, "Settings", rect{box.left, box.top + 22, box.left + 300, box.top + 58}, w.fonts.lead, ink,
 		dtSingleLine|dtVCenter|dtNoPrefix)
 
+	total := box.right - box.left
+	gap := int32(56)
+	columnWidth := (total - gap) / 2
+	if columnWidth > 520 {
+		columnWidth = 520
+	}
 	left := box.left
-	right := box.left + 440
+	right := left + columnWidth
+	column := box.right - columnWidth
 	y := box.top + 82
 
 	y = w.section(hdc, left, y, right, "TRANSFERS", "01")
@@ -526,10 +714,6 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pin, notice
 		dtSingleLine|dtVCenter|dtNoPrefix)
 	w.button(hdc, "settings:pin", rect{left + 214, y + 44, left + 330, y + 82}, "Save PIN", true)
 
-	column := right + 70
-	if column+260 > box.right {
-		column = box.right - 260
-	}
 	y2 := w.section(hdc, column, box.top+82, box.right, "PHONES", "03")
 	if len(state.Pairs) == 0 {
 		drawText(hdc, "No phones remembered yet.", rect{column, y2, box.right, y2 + 22}, w.fonts.body, muted,
@@ -659,9 +843,15 @@ func drawMixed(hdc uintptr, box rect, _ syscall.Handle, parts []piece) {
 	}
 }
 
+// textWidth measures in design units, so layout can stay zoom-agnostic while
+// the glyphs are already cut at the display's real size.
 func textWidth(hdc uintptr, text string, font syscall.Handle) int32 {
 	if text == "" || font == 0 {
 		return 0
+	}
+	key := widthKey{font: font, text: text}
+	if width, ok := widthCache[key]; ok {
+		return width
 	}
 	value, err := syscall.UTF16PtrFromString(text)
 	if err != nil {
@@ -671,8 +861,11 @@ func textWidth(hdc uintptr, text string, font syscall.Handle) int32 {
 	defer procSelectObject.Call(hdc, previous)
 
 	var size struct{ width, height, a, b int32 }
-	procGetTextExtentPoint32W.Call(hdc, uintptr(unsafe.Pointer(value)), uintptr(len([]rune(text))), uintptr(unsafe.Pointer(&size)))
-	return size.width
+	procGetTextExtentPoint32W.Call(hdc, uintptr(unsafe.Pointer(value)), uintptr(len([]rune(text))),
+		uintptr(unsafe.Pointer(&size)))
+	width := int32(math.Round(float64(size.width) / gdiZoom))
+	widthCache[key] = width
+	return width
 }
 
 func drawText(hdc uintptr, text string, box rect, font syscall.Handle, color, flags uintptr) {
@@ -683,24 +876,36 @@ func drawText(hdc uintptr, text string, box rect, font syscall.Handle, color, fl
 	if err != nil {
 		return
 	}
+	target := deviceRect(box)
 	previous, _, _ := procSelectObject.Call(hdc, uintptr(font))
 	procSetBkMode.Call(hdc, 1) // transparent
 	procSetTextColor.Call(hdc, color)
-	procDrawTextW.Call(hdc, uintptr(unsafe.Pointer(value)), ^uintptr(0), uintptr(unsafe.Pointer(&box)), flags)
+	procDrawTextW.Call(hdc, uintptr(unsafe.Pointer(value)), ^uintptr(0), uintptr(unsafe.Pointer(&target)), flags)
 	procSelectObject.Call(hdc, previous)
+}
+
+// deviceRect maps a design rectangle onto the pixel grid.
+func deviceRect(box rect) rect {
+	return rect{
+		left:   devicePixels(box.left, gdiZoom),
+		top:    devicePixels(box.top, gdiZoom),
+		right:  devicePixels(box.right, gdiZoom),
+		bottom: devicePixels(box.bottom, gdiZoom),
+	}
 }
 
 // drawGlyph is the brand mark: four corner brackets around a dot, the same
 // shape the page draws in SVG.
 func drawGlyph(hdc uintptr, box rect, color uintptr) {
-	pen, _, _ := procCreatePen.Call(0, 2, color)
+	pen := penFor(color, hairline())
 	previous, _, _ := procSelectObject.Call(hdc, pen)
 	procSetBkMode.Call(hdc, 1)
 	brush, _, _ := procGetStockObject.Call(nullBrush)
 	oldBrush, _, _ := procSelectObject.Call(hdc, brush)
 
-	wide := box.right - box.left
-	tall := box.bottom - box.top
+	pixels := deviceRect(box)
+	wide := pixels.right - pixels.left
+	tall := pixels.bottom - pixels.top
 	unit := wide / 4
 	if tall/4 < unit {
 		unit = tall / 4
@@ -708,12 +913,12 @@ func drawGlyph(hdc uintptr, box rect, color uintptr) {
 
 	// Four L-shaped corners.
 	for _, corner := range []struct{ x, y, dx, dy int32 }{
-		{box.left, box.top, 1, 1},
-		{box.right, box.top, -1, 1},
-		{box.left, box.bottom, 1, -1},
-		{box.right, box.bottom, -1, -1},
+		{pixels.left, pixels.top, 1, 1},
+		{pixels.right, pixels.top, -1, 1},
+		{pixels.left, pixels.bottom, 1, -1},
+		{pixels.right, pixels.bottom, -1, -1},
 	} {
-		procMoveToEx.Call(hdc, uintptr(corner.x), uintptr(corner.y+corner.dy*unit*0), 0)
+		procMoveToEx.Call(hdc, uintptr(corner.x), uintptr(corner.y), 0)
 		procLineTo.Call(hdc, uintptr(corner.x+corner.dx*unit), uintptr(corner.y))
 		procMoveToEx.Call(hdc, uintptr(corner.x), uintptr(corner.y), 0)
 		procLineTo.Call(hdc, uintptr(corner.x), uintptr(corner.y+corner.dy*unit))
@@ -721,54 +926,92 @@ func drawGlyph(hdc uintptr, box rect, color uintptr) {
 
 	procSelectObject.Call(hdc, oldBrush)
 	procSelectObject.Call(hdc, previous)
-	procDeleteObject.Call(pen)
 
-	center := rect{(box.left + box.right) / 2, (box.top + box.bottom) / 2, 0, 0}
-	circle(hdc, center.left, center.top, wide/10+1, color)
+	radius := int32(math.Round(float64(wide) * 0.12))
+	if radius < 2 {
+		radius = 2
+	}
+	circle(hdc, box.left+(box.right-box.left)/2, box.top+(box.bottom-box.top)/2, radius, color)
 }
 
 // circle fills a small disc, used for the status dot and the mark's centre.
 func circle(hdc uintptr, x, y, radius int32, color uintptr) {
-	pen, _, _ := procCreatePen.Call(1, 1, color)
-	brush, _, _ := procCreateSolidBrush.Call(color)
+	pen := penFor(color, hairline())
+	brush := solid(color)
 	oldPen, _, _ := procSelectObject.Call(hdc, pen)
 	oldBrush, _, _ := procSelectObject.Call(hdc, brush)
-	procEllipse.Call(hdc, uintptr(x-radius), uintptr(y-radius), uintptr(x+radius), uintptr(y+radius))
+	left := devicePixels(x-radius, gdiZoom)
+	top := devicePixels(y-radius, gdiZoom)
+	right := devicePixels(x+radius, gdiZoom)
+	bottom := devicePixels(y+radius, gdiZoom)
+	procEllipse.Call(hdc, uintptr(left), uintptr(top), uintptr(right), uintptr(bottom))
 	procSelectObject.Call(hdc, oldBrush)
 	procSelectObject.Call(hdc, oldPen)
-	procDeleteObject.Call(brush)
-	procDeleteObject.Call(pen)
 }
 
-// panel fills a rounded rectangle and, when a border colour is given, strokes
-// it. This is the page's card and button shape.
+// hairline is one design pixel in device pixels, never zero.
+func hairline() int32 {
+	width := devicePixels(1, gdiZoom)
+	if width < 1 {
+		width = 1
+	}
+	return width
+}
+
+func solid(color uintptr) uintptr {
+	if handle, ok := brushCache[color]; ok {
+		return handle
+	}
+	handle, _, _ := procCreateSolidBrush.Call(color)
+	brushCache[color] = handle
+	return handle
+}
+
+func penFor(color uintptr, width int32) uintptr {
+	key := penKey{color: color, width: width}
+	if handle, ok := penCache[key]; ok {
+		return handle
+	}
+	handle, _, _ := procCreatePen.Call(0, uintptr(width), color)
+	penCache[key] = handle
+	return handle
+}
+
+// panel fills a rounded rectangle and strokes it. This is the page's card and
+// button shape.
 func panel(hdc uintptr, box rect, background, border uintptr, radius int32) {
-	brush, _, _ := procCreateSolidBrush.Call(background)
-	pen, _, _ := procCreatePen.Call(0, 1, border)
+	brush := solid(background)
+	pen := penFor(border, hairline())
 	oldBrush, _, _ := procSelectObject.Call(hdc, brush)
 	oldPen, _, _ := procSelectObject.Call(hdc, pen)
-	procRoundRect.Call(hdc, uintptr(box.left), uintptr(box.top), uintptr(box.right), uintptr(box.bottom),
-		uintptr(radius*2), uintptr(radius*2))
+	pixels := deviceRect(box)
+	sweep := uintptr(devicePixels(radius, gdiZoom) * 2)
+	procRoundRect.Call(hdc, uintptr(pixels.left), uintptr(pixels.top), uintptr(pixels.right), uintptr(pixels.bottom),
+		sweep, sweep)
 	procSelectObject.Call(hdc, oldBrush)
 	procSelectObject.Call(hdc, oldPen)
-	procDeleteObject.Call(brush)
-	procDeleteObject.Call(pen)
 }
 
 // stroke outlines a rectangle inside an existing panel.
 func stroke(hdc uintptr, box rect, color uintptr, width, inset int32) {
-	pen, _, _ := procCreatePen.Call(0, uintptr(width), color)
+	pen := penFor(color, hairline())
 	previous, _, _ := procSelectObject.Call(hdc, pen)
 	brush, _, _ := procGetStockObject.Call(nullBrush)
 	oldBrush, _, _ := procSelectObject.Call(hdc, brush)
-	procRoundRect.Call(hdc, uintptr(box.left+inset), uintptr(box.top+inset), uintptr(box.right-inset), uintptr(box.bottom-inset), 16, 16)
+	pixels := deviceRect(box)
+	edge := devicePixels(inset, gdiZoom)
+	sweep := uintptr(devicePixels(buttonRadius, gdiZoom) * 4)
+	procRoundRect.Call(hdc, uintptr(pixels.left+edge), uintptr(pixels.top+edge),
+		uintptr(pixels.right-edge), uintptr(pixels.bottom-edge), sweep, sweep)
 	procSelectObject.Call(hdc, oldBrush)
 	procSelectObject.Call(hdc, previous)
-	procDeleteObject.Call(pen)
 }
 
-func drawFrame(hdc uintptr, picture *frame, x, y int32) {
-	if picture == nil || len(picture.pix) != picture.size*picture.size*4 {
+// drawFrame puts the QR bitmap down at design coordinates. The source is
+// decoded larger than it is shown and halftoned down, which keeps the modules
+// square instead of letting them shimmer.
+func drawFrame(hdc uintptr, picture *frame, x, y int32, side int32) {
+	if picture == nil || picture.size <= 0 || len(picture.pix) != picture.size*picture.size*4 {
 		return
 	}
 	info := bitmapInfo{
@@ -778,18 +1021,28 @@ func drawFrame(hdc uintptr, picture *frame, x, y int32) {
 		planes:   1,
 		bitCount: 32,
 	}
+	procSetStretchBltMode.Call(hdc, halftone)
+	procSetBrushOrgEx.Call(hdc, 0, 0, 0)
+	left := devicePixels(x, gdiZoom)
+	top := devicePixels(y, gdiZoom)
+	width := devicePixels(side, gdiZoom)
 	procStretchDIBits.Call(hdc,
-		uintptr(x), uintptr(y), uintptr(picture.size), uintptr(picture.size),
+		uintptr(left), uintptr(top), uintptr(width), uintptr(width),
 		0, 0, uintptr(picture.size), uintptr(picture.size),
 		uintptr(unsafe.Pointer(&picture.pix[0])),
 		uintptr(unsafe.Pointer(&info)),
 		0, srccopy)
 }
 
+// fill paints a design rectangle.
 func fill(hdc uintptr, box rect, color uintptr) {
-	brush, _, _ := procCreateSolidBrush.Call(color)
-	procFillRect.Call(hdc, uintptr(unsafe.Pointer(&box)), brush)
-	procDeleteObject.Call(brush)
+	pixels := deviceRect(box)
+	fillPixels(hdc, pixels, color)
+}
+
+// fillPixels paints a rectangle that is already in device pixels.
+func fillPixels(hdc uintptr, box rect, color uintptr) {
+	procFillRect.Call(hdc, uintptr(unsafe.Pointer(&box)), solid(color))
 }
 
 func pinState(set bool) string {

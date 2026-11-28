@@ -14,6 +14,9 @@ import (
 // click runs whatever button is under the pointer. Painting records the
 // rectangles, so the two can never disagree about where a button is.
 func (w *Window) click(x, y int32) {
+	zoom := w.clientZoom()
+	x, y = designPixels(x, zoom), designPixels(y, zoom)
+
 	w.mu.Lock()
 	hits := append([]hotspot(nil), w.hits...)
 	w.mu.Unlock()

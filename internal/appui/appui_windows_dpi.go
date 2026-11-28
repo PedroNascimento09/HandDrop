@@ -1,0 +1,177 @@
+//go:build windows
+
+package appui
+
+import (
+	"sync"
+	"syscall"
+	"unsafe"
+)
+
+// A process that does not declare DPI awareness is rendered at 96 DPI and then
+// stretched by the compositor, which is why small type looks soft on a 125% or
+// 150% display. Everything here exists to draw at the display's real resolution
+// and to keep doing so when the window moves between monitors.
+const (
+	wmDpiChanged            = 0x02E0
+	wmDpiChangedAfterParent = 0x02E3
+	wmGetMinMaxInfo         = 0x0024
+
+	spiGetWorkArea = 0x0030
+	swpNoZOrder    = 0x0004
+	swpNoActivate  = 0x0010
+	logPixelsX     = 88
+
+	// DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, which is -4.
+	dpiAwarenessPerMonitorV2 = ^uintptr(3)
+)
+
+// pointerAt turns a window-message address into a pointer. vet warns about
+// integers becoming pointers, which is right in general; here the address is one
+// Windows just wrote into lParam and the struct is read immediately.
+func pointerAt(address uintptr) unsafe.Pointer {
+	return *(*unsafe.Pointer)(unsafe.Pointer(&address))
+}
+
+var awareOnce sync.Once
+
+// enableDPIAwareness must run before the first window is created.
+func enableDPIAwareness() {
+	awareOnce.Do(func() {
+		if procSetProcessDpiAwarenessContext.Find() == nil {
+			if ok, _, _ := procSetProcessDpiAwarenessContext.Call(dpiAwarenessPerMonitorV2); ok != 0 {
+				return
+			}
+		}
+		if procSetProcessDPIAware.Find() == nil {
+			procSetProcessDPIAware.Call()
+		}
+	})
+}
+
+// dpiForWindow reports the scale of the monitor the window is on, in dots per
+// inch: 96 for 100%, 120 for 125%, 144 for 150%, and so on.
+func dpiForWindow(hwnd syscall.Handle) int32 {
+	if procGetDpiForWindow.Find() == nil {
+		if dpi, _, _ := procGetDpiForWindow.Call(uintptr(hwnd)); dpi >= 96 {
+			return int32(dpi)
+		}
+	}
+	return screenDPI(hwnd)
+}
+
+// screenDPI is the pre-1607 fallback and the answer before a window exists.
+func screenDPI(hwnd syscall.Handle) int32 {
+	if hwnd == 0 && procGetDpiForSystem.Find() == nil {
+		if dpi, _, _ := procGetDpiForSystem.Call(); dpi >= 96 {
+			return int32(dpi)
+		}
+	}
+	dc, _, _ := procGetDC.Call(uintptr(hwnd))
+	if dc == 0 {
+		return 96
+	}
+	defer procReleaseDC.Call(uintptr(hwnd), dc)
+	dpi, _, _ := procGetDeviceCaps.Call(dc, logPixelsX)
+	if dpi < 96 {
+		return 96
+	}
+	return int32(dpi)
+}
+
+// workArea is the part of the screen the taskbar leaves free.
+func workArea() rect {
+	var area rect
+	if ok, _, _ := procSystemParametersInfoW.Call(spiGetWorkArea, 0, uintptr(unsafe.Pointer(&area)), 0); ok == 0 {
+		return rect{0, 0, 1920, 1080}
+	}
+	if area.right <= area.left || area.bottom <= area.top {
+		return rect{0, 0, 1920, 1080}
+	}
+	return area
+}
+
+// initialPlacement centres a window of the design size at the display's scale,
+// trimmed to what the screen actually offers, so a first run never opens half
+// off-screen on a small or scaled display.
+func initialPlacement(width, height int) (x, y, w, h int32) {
+	area := workArea()
+	dpi := screenDPI(0)
+	scale := float64(dpi) / 96
+
+	room := int32(48)
+	availableW := area.right - area.left - room
+	availableH := area.bottom - area.top - room
+
+	// width and height are the client the layout expects; the frame is added
+	// around it, or the window would open a few pixels short of the design and
+	// every frame would be slightly scaled to compensate.
+	clientW := devicePixels(int32(width), scale)
+	clientH := devicePixels(int32(height), scale)
+	frame := rect{0, 0, clientW, clientH}
+	procAdjustWindowRectEx.Call(uintptr(unsafe.Pointer(&frame)), wsOverlappedWindow, 0, 0)
+	wantW := frame.right - frame.left
+	wantH := frame.bottom - frame.top
+
+	if wantW > availableW {
+		wantW = availableW
+	}
+	if wantH > availableH {
+		wantH = availableH
+	}
+	x = area.left + (area.right-area.left-wantW)/2
+	y = area.top + (area.bottom-area.top-wantH)/2
+	return x, y, wantW, wantH
+}
+
+// setDPI adopts a new monitor scale. Windows suggests the window rectangle that
+// keeps the same physical size; honouring it is what stops the window jumping
+// or keeping the old size when it is dragged to another display.
+func (w *Window) setDPI(dpi int32, suggested rect) {
+	if dpi < 96 {
+		dpi = 96
+	}
+	w.mu.Lock()
+	w.dpi = dpi
+	hwnd := w.hwnd
+	w.mu.Unlock()
+	if hwnd == 0 {
+		return
+	}
+
+	if suggested.right > suggested.left && suggested.bottom > suggested.top {
+		procSetWindowPos.Call(uintptr(hwnd), 0,
+			uintptr(suggested.left), uintptr(suggested.top),
+			uintptr(suggested.right-suggested.left), uintptr(suggested.bottom-suggested.top),
+			swpNoZOrder|swpNoActivate)
+	}
+	// The fonts were cut for the old scale; new pixels need new glyphs.
+	w.dropFonts()
+	w.dropSurface()
+	w.repaint()
+}
+
+// minimumSize keeps the window from being resized into a state where the two
+// columns collide. It is expressed in design units and converted with the
+// monitor's scale, so the limit is the same physical size on every display.
+func (w *Window) minimumSize(info uintptr) {
+	if info == 0 {
+		return
+	}
+	w.mu.Lock()
+	dpi := w.dpi
+	w.mu.Unlock()
+	scale := float64(dpi) / 96
+	if scale <= 0 {
+		scale = 1
+	}
+
+	clientW := devicePixels(minDesignWidth, scale)
+	clientH := devicePixels(minDesignHeight, scale)
+	frame := rect{0, 0, clientW, clientH}
+	procAdjustWindowRectEx.Call(uintptr(unsafe.Pointer(&frame)), wsOverlappedWindow, 0, 0)
+
+	size := (*minMaxInfo)(pointerAt(info))
+	size.minTrack.x = frame.right - frame.left
+	size.minTrack.y = frame.bottom - frame.top
+}

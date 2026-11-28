@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"sync"
@@ -66,7 +67,7 @@ const (
 	dtEndEllipse  = 0x00008000
 	dtNoPrefix    = 0x00080000
 	srccopy       = 0x00CC0020
-	qrSize        = 240
+	qrSize        = 512
 	contentMargin = 32
 	nullBrush     = 5
 	vkBack        = 0x08
@@ -130,6 +131,14 @@ type Window struct {
 	fonts windowFonts
 	hits  []hotspot
 	hover string
+
+	// dpi is the monitor scale this window draws at; fontScale is the zoom
+	// the current font handles were cut for. surface is the frame buffer.
+	dpi       int32
+	fontScale float64
+	surface   *surface
+
+	fast *http.Client
 }
 
 // snapshot is what /api/state reports, narrowed to the fields the window uses.
@@ -214,6 +223,10 @@ var (
 
 // Open creates the window and pumps its messages on a locked OS thread.
 func Open(opts Options) (*Window, error) {
+	// Before anything is created: without this the compositor renders the
+	// window at 96 DPI and stretches it, which is what makes text look soft.
+	enableDPIAwareness()
+
 	if opts.Title == "" {
 		opts.Title = "HandDrop"
 	}
@@ -231,6 +244,7 @@ func Open(opts Options) (*Window, error) {
 		base: strings.TrimRight(opts.BaseURL, "/"),
 		done: make(chan struct{}),
 		stop: make(chan struct{}),
+		fast: &http.Client{Timeout: 1200 * time.Millisecond},
 	}
 
 	ready := make(chan error, 1)
@@ -247,13 +261,14 @@ func Open(opts Options) (*Window, error) {
 
 		class, _ := syscall.UTF16PtrFromString(className())
 		title, _ := syscall.UTF16PtrFromString(opts.Title)
+		x, y, wantW, wantH := initialPlacement(opts.Width, opts.Height)
 		handle, _, lastErr := procCreateWindowExW.Call(
 			0,
 			uintptr(unsafe.Pointer(class)),
 			uintptr(unsafe.Pointer(title)),
 			wsOverlappedWindow|wsVisible,
-			uintptr(cwUseDefault), uintptr(cwUseDefault),
-			uintptr(opts.Width), uintptr(opts.Height),
+			uintptr(x), uintptr(y),
+			uintptr(wantW), uintptr(wantH),
 			0, 0, instance, 0,
 		)
 		if handle == 0 {
@@ -261,6 +276,9 @@ func Open(opts Options) (*Window, error) {
 			return
 		}
 		w.hwnd = syscall.Handle(handle)
+		w.mu.Lock()
+		w.dpi = dpiForWindow(w.hwnd)
+		w.mu.Unlock()
 		procDragAcceptFiles.Call(handle, 1)
 
 		activeMu.Lock()
@@ -416,6 +434,27 @@ func windowProc(handle syscall.Handle, message uint32, wParam, lParam uintptr) u
 			w.typed(rune(wParam))
 		}
 		return 0
+	case wmDpiChanged:
+		// The window moved to a monitor with a different scale. Windows hands
+		// over the rectangle that keeps its physical size.
+		if w := current(); w != nil {
+			suggested := rect{}
+			if lParam != 0 {
+				suggested = *(*rect)(pointerAt(lParam))
+			}
+			w.setDPI(int32(wParam&0xFFFF), suggested)
+		}
+		return 0
+	case wmDpiChangedAfterParent:
+		if w := current(); w != nil {
+			w.setDPI(int32(wParam&0xFFFF), rect{})
+		}
+		return 0
+	case wmGetMinMaxInfo:
+		if w := current(); w != nil {
+			w.minimumSize(lParam)
+		}
+		return 0
 	case wmKeyDown:
 		if wParam == vkBack {
 			if w := current(); w != nil {
@@ -430,6 +469,8 @@ func windowProc(handle syscall.Handle, message uint32, wParam, lParam uintptr) u
 		activeMu.Lock()
 		if active != nil {
 			closeOnce(active.stop)
+			active.dropSurface()
+			active.dropFonts()
 		}
 		activeMu.Unlock()
 		procPostQuitMessage.Call(0)
@@ -440,7 +481,8 @@ func windowProc(handle syscall.Handle, message uint32, wParam, lParam uintptr) u
 }
 
 // poll refreshes the window from the server. One request a second on loopback
-// costs less than a frame of Chromium.
+// costs less than a frame of Chromium; the frame itself is only drawn when
+// something on it actually changed.
 func (w *Window) poll() {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
@@ -450,12 +492,17 @@ func (w *Window) poll() {
 		case <-w.stop:
 			return
 		case <-ticker.C:
-			w.fetch()
+			dirty := w.fetch()
 			if time.Since(since) > 45*time.Second {
 				since = time.Now()
 				// The desktop session expires unless the UI asks it not to,
 				// exactly as the browser tab does while it is visible.
 				go w.post("/api/keepalive", nil)
+			}
+			// Nothing on screen and nothing to count down: skip the frame
+			// instead of repainting the same pixels every second.
+			if !dirty && !w.live() {
+				continue
 			}
 			if w.hwnd != 0 {
 				procPostMessageW.Call(uintptr(w.hwnd), wmAppRefresh, 0, 0)
@@ -464,9 +511,19 @@ func (w *Window) poll() {
 	}
 }
 
-// fetch reads /api/state plus the status of whatever code is on screen.
-func (w *Window) fetch() {
-	client := &http.Client{Timeout: 1200 * time.Millisecond}
+// live reports whether the visible pane changes with the clock, which is the
+// only reason to redraw a window nothing else has touched.
+func (w *Window) live() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.send != nil || w.receive != nil || w.busy != "" || w.notice != ""
+}
+
+// fetch reads /api/state plus the status of whatever code is on screen, and
+// reports whether anything the window draws has changed.
+func (w *Window) fetch() bool {
+	client := w.fast
+	changed := false
 	var next snapshot
 
 	response, err := client.Get(w.base + "/api/state")
@@ -489,6 +546,7 @@ func (w *Window) fetch() {
 		if w.send == nil || w.send.id != next.Drop.ID {
 			w.send = &drop{id: next.Drop.ID, count: next.Drop.Count, expires: next.Drop.ExpiresAt}
 			w.qrFor = ""
+			changed = true
 		} else {
 			w.send.count = next.Drop.Count
 			w.send.expires = next.Drop.ExpiresAt
@@ -500,6 +558,7 @@ func (w *Window) fetch() {
 		w.send = nil
 		w.qr = nil
 		w.qrFor = ""
+		changed = true
 	}
 
 	sendID, receiveID := "", ""
@@ -545,6 +604,7 @@ func (w *Window) fetch() {
 			w.qr = picture
 			w.qrFor = sendID
 			w.mu.Unlock()
+			changed = true
 		}
 	}
 	if receiveQR {
@@ -553,13 +613,46 @@ func (w *Window) fetch() {
 			w.recvQR = picture
 			w.recvID = receiveID
 			w.mu.Unlock()
+			changed = true
 		}
 	}
 
 	w.mu.Lock()
+	dirty := changed || !sameSnapshot(w.state, next)
 	w.state = next
 	w.mu.Unlock()
+	return dirty
 }
+
+// sameSnapshot compares only the fields the window paints. /api/state also
+// carries timestamps that change every poll; repainting for those would defeat
+// the point of skipping frames.
+func sameSnapshot(a, b snapshot) bool {
+	if a.PC != b.PC || a.Version != b.Version || a.Err != b.Err {
+		return false
+	}
+	if a.PinSet != b.PinSet || a.SecurityMode != b.SecurityMode || a.ReceiveZip != b.ReceiveZip {
+		return false
+	}
+	if a.Address != b.Address || a.URL != b.URL || a.Folder != b.Folder || a.ReceiveFolder != b.ReceiveFolder {
+		return false
+	}
+	if a.Hotkey != b.Hotkey || a.ReceiveHotkey != b.ReceiveHotkey {
+		return false
+	}
+	if (a.Drop == nil) != (b.Drop == nil) {
+		return false
+	}
+	if a.Drop != nil && *a.Drop != *b.Drop {
+		return false
+	}
+	if !reflect.DeepEqual(a.Received, b.Received) || !reflect.DeepEqual(a.Pairs, b.Pairs) {
+		return false
+	}
+	return len(a.Shared) == len(b.Shared)
+}
+
+func (r rect) centerY() int32 { return (r.top + r.bottom) / 2 }
 
 type dropStatus struct {
 	Scanned  bool
@@ -640,6 +733,28 @@ func (w *Window) image(client *http.Client, path string) *frame {
 	return toBGRA(picture, qrSize)
 }
 
+// writeParts copies the files into the multipart body on its own goroutine,
+// which is what lets the request start before the last byte is read.
+func writeParts(form *multipart.Writer, paths []string) error {
+	for _, path := range paths {
+		file, err := os.Open(path)
+		if err != nil {
+			continue
+		}
+		part, err := form.CreateFormFile("file", filepath.Base(path))
+		if err != nil {
+			file.Close()
+			return err
+		}
+		_, err = io.Copy(part, file)
+		file.Close()
+		if err != nil {
+			return err
+		}
+	}
+	return form.Close()
+}
+
 // toBGRA scales any image to a square of BGRA pixels for StretchDIBits.
 func toBGRA(src image.Image, size int) *frame {
 	bounds := src.Bounds()
@@ -712,32 +827,19 @@ func (w *Window) delete(path string) {
 	response.Body.Close()
 }
 
-// upload sends the chosen files as one drop and returns its id.
+// upload sends the chosen files as one drop and returns its id. The body is
+// streamed from disk rather than built in memory, so a large batch starts
+// moving immediately and never doubles the RAM it needs.
 func (w *Window) upload(paths []string) (string, error) {
-	buffer := new(bytes.Buffer)
-	form := multipart.NewWriter(buffer)
-	for _, path := range paths {
-		file, err := os.Open(path)
-		if err != nil {
-			continue
-		}
-		part, err := form.CreateFormFile("file", filepath.Base(path))
-		if err != nil {
-			file.Close()
-			return "", err
-		}
-		if _, err := io.Copy(part, file); err != nil {
-			file.Close()
-			return "", err
-		}
-		file.Close()
-	}
-	if err := form.Close(); err != nil {
-		return "", err
-	}
+	reader, writer := io.Pipe()
+	form := multipart.NewWriter(writer)
+	go func() {
+		writer.CloseWithError(writeParts(form, paths))
+	}()
 
-	request, err := http.NewRequest(http.MethodPost, w.base+"/api/drop", buffer)
+	request, err := http.NewRequest(http.MethodPost, w.base+"/api/drop", reader)
 	if err != nil {
+		reader.CloseWithError(err)
 		return "", err
 	}
 	request.Header.Set("Content-Type", form.FormDataContentType())
