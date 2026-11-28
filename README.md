@@ -64,11 +64,7 @@ winget install HandDrop.HandDrop
 
 That puts `handdrop` on your PATH and drops the app in your user folder. Start it from the Start menu or by typing `handdrop`: it opens **its own window** — a normal window with a title bar and a taskbar button, no browser tab, no address bar. Closing the window quits.
 
-Until the package is accepted into the winget repository, the manifest in this repository installs the same build:
-
-```powershell
-winget install --manifest packaging\winget\manifests\h\HandDrop\HandDrop\0.1.0
-```
+The package is not listed in the winget repository yet. Until it is, the same build is on the [releases page](https://github.com/PedroNascimento09/HandDrop/releases/latest): unzip the Windows archive and run `handdrop.exe`, nothing to install.
 
 ## Quick start
 
