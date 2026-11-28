@@ -64,6 +64,7 @@ const (
 	clearType      = 5
 	fwNormal       = 400
 	fwSemibold     = 600
+	fwBold         = 700
 
 	dtLeft        = 0x00000000
 	dtCenter      = 0x00000001

@@ -116,6 +116,10 @@ var (
 	brushCache = map[uintptr]uintptr{}
 	penCache   = map[penKey]uintptr{}
 	widthCache = map[widthKey]int32{}
+	// fontTracking is the letter-spacing, in device pixels, each face is drawn
+	// with. Measuring and drawing share it, so a tracked label still fits the
+	// rectangle the layout gave it.
+	fontTracking = map[syscall.Handle]int32{}
 )
 
 func (w *Window) ensureFonts(zoom float64) {
@@ -132,7 +136,11 @@ func (w *Window) ensureFonts(zoom float64) {
 	}
 	// Newsreader is a web font; Georgia is the closest thing Windows already
 	// has, and the mono face is the one the page asked for.
-	w.fonts.brand = makeFont(size(21), fwSemibold, false, "Georgia")
+	//
+	// Every weight below has a real face on the machine: GDI only switches to
+	// the bold cut at 700, so asking Georgia or Consolas for 600 made Windows
+	// smear the regular one, which is what turned small text fuzzy.
+	w.fonts.brand = makeFont(size(21), fwBold, false, "Georgia")
 	w.fonts.display = makeFont(size(30), fwNormal, false, "Georgia")
 	w.fonts.italic = makeFont(size(30), fwNormal, true, "Georgia")
 	w.fonts.lead = makeFont(size(26), fwNormal, false, "Georgia")
@@ -140,9 +148,19 @@ func (w *Window) ensureFonts(zoom float64) {
 	w.fonts.body = makeFont(size(14), fwNormal, false, "Segoe UI")
 	w.fonts.bodyBold = makeFont(size(14), fwSemibold, false, "Segoe UI")
 	w.fonts.mono = makeFont(size(11), fwNormal, false, "Consolas")
-	w.fonts.monoBold = makeFont(size(10), fwSemibold, false, "Consolas")
-	w.fonts.tab = makeFont(size(11), fwSemibold, false, "Consolas")
+	w.fonts.monoBold = makeFont(size(10), fwBold, false, "Consolas")
+	w.fonts.tab = makeFont(size(11), fwBold, false, "Consolas")
 	w.fontScale = zoom
+
+	// The page sets its mono labels apart with letter-spacing; without it the
+	// small caps read as a grey smear at this size.
+	tracking := devicePixels(1, zoom)
+	if tracking < 1 {
+		tracking = 1
+	}
+	for _, font := range []syscall.Handle{w.fonts.mono, w.fonts.monoBold, w.fonts.tab} {
+		fontTracking[font] = tracking
+	}
 }
 
 func (w *Window) dropFonts() {
@@ -157,6 +175,7 @@ func (w *Window) dropFonts() {
 	w.fonts = windowFonts{}
 	w.fontScale = 0
 	widthCache = map[widthKey]int32{}
+	fontTracking = map[syscall.Handle]int32{}
 }
 
 // ensureSurface returns the memory DC for this size, building it only when the
@@ -356,11 +375,15 @@ func (w *Window) footer(hdc uintptr, width, height, margin int32, message string
 	line := rect{margin, height - 44, width - margin, height - 20}
 	w.mark("footer-right", boolValue(footerRightFits(width)))
 	if footerRightFits(width) {
-		drawText(hdc, strings.ToUpper(message), rect{line.left, line.top, width - 320, line.bottom},
-			w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-		drawText(hdc, "NO APP NEEDED · NOTHING LEAVES YOUR WI-FI", rect{width - 460, line.top, line.right, line.bottom},
-			w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix|dtRight)
-		return
+		const promise = "NO APP NEEDED · NOTHING LEAVES YOUR WI-FI"
+		wide := textWidth(hdc, promise, w.fonts.monoBold)
+		if line.left+wide+40 < line.right-wide {
+			drawText(hdc, strings.ToUpper(message), rect{line.left, line.top, line.right - wide - 40, line.bottom},
+				w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+			drawText(hdc, promise, rect{line.right - wide, line.top, line.right, line.bottom},
+				w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtNoPrefix|dtRight)
+			return
+		}
 	}
 	drawText(hdc, strings.ToUpper(message), line, w.fonts.monoBold, accent,
 		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
@@ -371,8 +394,7 @@ func (w *Window) masthead(hdc uintptr, width int32, state snapshot) {
 	const left = int32(32)
 
 	mark := rect{left, 18, left + 34, 52}
-	fill(hdc, mark, accent)
-	drawGlyph(hdc, mark, paper)
+	brandMark(hdc, deviceRect(mark))
 
 	drawText(hdc, "HandDrop", rect{left + 48, 16, left + 260, 40}, w.fonts.brand, ink, dtSingleLine|dtVCenter|dtNoPrefix)
 	drawText(hdc, "PHONE TO PC · NO APP NEEDED", rect{left + 48, 40, left + 360, 56}, w.fonts.monoBold, muted,
@@ -392,9 +414,12 @@ func (w *Window) masthead(hdc uintptr, width int32, state snapshot) {
 	drawText(hdc, label, rect{pill.left + 22, pill.top, pill.right - 8, pill.bottom}, w.fonts.monoBold, muted,
 		dtSingleLine|dtVCenter|dtNoPrefix)
 
-	if pill.left-110 > left+280 {
-		drawText(hdc, "v"+state.Version, rect{pill.left - 90, 24, pill.left - 12, 48}, w.fonts.monoBold, muted,
-			dtSingleLine|dtVCenter|dtRight|dtNoPrefix)
+	if label := "v" + state.Version; label != "" {
+		wide := textWidth(hdc, label, w.fonts.monoBold)
+		box := rect{pill.left - wide - 18, 24, pill.left - 16, 48}
+		if box.left > left+280 {
+			drawText(hdc, label, box, w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtRight|dtNoPrefix)
+		}
 	}
 
 	fill(hdc, rect{left, 62, width - 32, 64}, ink)
@@ -514,7 +539,7 @@ func (w *Window) dropCard(hdc uintptr, box rect) {
 	// The whole sheet is the button: that is how the page behaves too.
 	w.hit("send:choose", box)
 	if w.hover == "send:choose" {
-		stroke(hdc, box, ruleStrong, 1, 1)
+		stroke(hdc, box, ruleStrong, 1, 1, 1)
 	}
 }
 
@@ -944,6 +969,8 @@ func textWidth(hdc uintptr, text string, font syscall.Handle) int32 {
 	}
 	previous, _, _ := procSelectObject.Call(hdc, uintptr(font))
 	defer procSelectObject.Call(hdc, previous)
+	defer procSetCharExtra.Call(hdc, 0)
+	procSetCharExtra.Call(hdc, uintptr(trackingFor(font)))
 
 	var size struct{ width, height, a, b int32 }
 	procGetTextExtentPoint32W.Call(hdc, uintptr(unsafe.Pointer(value)), uintptr(len([]rune(text))),
@@ -966,6 +993,10 @@ func drawText(hdc uintptr, text string, box rect, font syscall.Handle, color, fl
 	previous, _, _ := procSelectObject.Call(hdc, uintptr(font))
 	procSetBkMode.Call(hdc, 1) // transparent
 	procSetTextColor.Call(hdc, color)
+	if extra := trackingFor(font); extra > 0 {
+		procSetCharExtra.Call(hdc, uintptr(extra))
+		defer procSetCharExtra.Call(hdc, 0)
+	}
 	procDrawTextW.Call(hdc, uintptr(unsafe.Pointer(value)), ^uintptr(0), uintptr(unsafe.Pointer(&target)), flags)
 	procSelectObject.Call(hdc, previous)
 }
@@ -978,6 +1009,8 @@ func auditText(hdc uintptr, text string, box rect, font syscall.Handle, flags ui
 	}
 	previous, _, _ := procSelectObject.Call(hdc, uintptr(font))
 	defer procSelectObject.Call(hdc, previous)
+	defer procSetCharExtra.Call(hdc, 0)
+	procSetCharExtra.Call(hdc, uintptr(trackingFor(font)))
 
 	tm := textMetric{}
 	procGetTextMetricsW.Call(hdc, uintptr(unsafe.Pointer(&tm)))
@@ -1073,18 +1106,23 @@ func drawGlyph(hdc uintptr, box rect, color uintptr) {
 }
 
 // circle fills a small disc, used for the status dot and the mark's centre.
+// It is blended into what is already on the surface, so a four-pixel dot comes
+// out round instead of stepped.
 func circle(hdc uintptr, x, y, radius int32, color uintptr) {
-	pen := penFor(color, hairline())
-	brush := solid(color)
-	oldPen, _, _ := procSelectObject.Call(hdc, pen)
-	oldBrush, _, _ := procSelectObject.Call(hdc, brush)
-	left := devicePixels(x-radius, gdiZoom)
-	top := devicePixels(y-radius, gdiZoom)
-	right := devicePixels(x+radius, gdiZoom)
-	bottom := devicePixels(y+radius, gdiZoom)
-	procEllipse.Call(hdc, uintptr(left), uintptr(top), uintptr(right), uintptr(bottom))
-	procSelectObject.Call(hdc, oldBrush)
-	procSelectObject.Call(hdc, oldPen)
+	discAA(hdc, devicePixels(x, gdiZoom), devicePixels(y, gdiZoom),
+		max32(1, devicePixels(radius, gdiZoom)), color)
+}
+
+// trackingFor is the letter-spacing a face is drawn with.
+func trackingFor(font syscall.Handle) int32 {
+	return fontTracking[font]
+}
+
+func max32(a, b int32) int32 {
+	if a > b {
+		return a
+	}
+	return b
 }
 
 // hairline is one design pixel in device pixels, never zero.
@@ -1118,31 +1156,18 @@ func penFor(color uintptr, width int32) uintptr {
 // panel fills a rounded rectangle and strokes it. This is the page's card and
 // button shape.
 func panel(hdc uintptr, box rect, background, border uintptr, radius int32) {
-	brush := solid(background)
-	pen := penFor(border, hairline())
-	oldBrush, _, _ := procSelectObject.Call(hdc, brush)
-	oldPen, _, _ := procSelectObject.Call(hdc, pen)
 	pixels := deviceRect(box)
-	sweep := uintptr(devicePixels(radius, gdiZoom) * 2)
-	procRoundRect.Call(hdc, uintptr(pixels.left), uintptr(pixels.top), uintptr(pixels.right), uintptr(pixels.bottom),
-		sweep, sweep)
-	procSelectObject.Call(hdc, oldBrush)
-	procSelectObject.Call(hdc, oldPen)
+	wall := sampledColor(hdc, pixels.left-2, pixels.top-2, paper)
+	roundRectAA(hdc, pixels, max32(1, devicePixels(radius, gdiZoom)), background, border, wall)
 }
 
 // stroke outlines a rectangle inside an existing panel.
-func stroke(hdc uintptr, box rect, color uintptr, width, inset int32) {
-	pen := penFor(color, hairline())
-	previous, _, _ := procSelectObject.Call(hdc, pen)
-	brush, _, _ := procGetStockObject.Call(nullBrush)
-	oldBrush, _, _ := procSelectObject.Call(hdc, brush)
+func stroke(hdc uintptr, box rect, color uintptr, width, inset, radius int32) {
 	pixels := deviceRect(box)
 	edge := devicePixels(inset, gdiZoom)
-	sweep := uintptr(devicePixels(buttonRadius, gdiZoom) * 4)
-	procRoundRect.Call(hdc, uintptr(pixels.left+edge), uintptr(pixels.top+edge),
-		uintptr(pixels.right-edge), uintptr(pixels.bottom-edge), sweep, sweep)
-	procSelectObject.Call(hdc, oldBrush)
-	procSelectObject.Call(hdc, previous)
+	pixels = rect{pixels.left + edge, pixels.top + edge, pixels.right - edge, pixels.bottom - edge}
+	wall := sampledColor(hdc, (pixels.left+pixels.right)/2, (pixels.top+pixels.bottom)/2, paper)
+	ringAA(hdc, pixels, max32(1, devicePixels(radius, gdiZoom)), color, wall)
 }
 
 // drawFrame puts the QR bitmap down at design coordinates. The source is
