@@ -125,7 +125,13 @@ jobs:
           args: release --snapshot --clean
 
       - name: Render packaging manifests
-        run: bash scripts/update-packaging.sh 0.0.0-snapshot dist/checksums.txt
+        run: |
+          set -euo pipefail
+          # The snapshot has no Windows installer (Inno Setup only runs there), so
+          # stand in for its hash: this step checks that the manifests render, the
+          # release job renders them from the real files.
+          printf '%064d  handdrop-setup_0.0.0-snapshot_windows_amd64.exe\n%064d  handdrop-setup_0.0.0-snapshot_windows_arm64.exe\n' 0 0 >> dist/checksums.txt
+          bash scripts/update-packaging.sh 0.0.0-snapshot dist/checksums.txt
 
   frontend:
     name: frontend syntax
