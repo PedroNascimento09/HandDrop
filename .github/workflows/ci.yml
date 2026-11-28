@@ -178,6 +178,12 @@ jobs:
             -exe (Resolve-Path .\handdrop.exe)
           $code = $LASTEXITCODE
 
+          if ($code -ne 0) {
+            "temp=$env:TEMP data=$data"
+            Get-ChildItem -Recurse -Path (Join-Path $env:APPDATA "HandDrop") -Filter *.log |
+              ForEach-Object { "--- $($_.FullName)"; Get-Content $_.FullName -Tail 40 }
+          }
+
           Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
           exit $code
 
