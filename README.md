@@ -77,7 +77,7 @@ go build -o handdrop ./cmd/handdrop
 ./handdrop -lan
 ```
 
-On Windows the app opens in its own window, using the WebView2 runtime that ships with Windows 10 and 11. Add `-browser` to open a tab instead, or `-window=false` to serve without a window (a server, a remote shell, a machine without WebView2).
+On Windows the app opens in its own window, drawn with Win32/GDI: one process, no browser engine and no renderer to start. Add `-browser` to open a tab instead, or `-window=false` to serve without a window (a server, a remote shell).
 
 ### The two basic flows
 

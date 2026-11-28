@@ -1,0 +1,38 @@
+//go:build !windows
+
+package appui
+
+import "errors"
+
+// ErrUnsupported is returned on systems without a native window: there the
+// app opens its address in the browser instead.
+var ErrUnsupported = errors.New("a native window is not available on this system")
+
+// Options describe the window to open.
+type Options struct {
+	Title   string
+	BaseURL string
+	Width   int
+	Height  int
+}
+
+// Window is a window on systems that have one.
+type Window struct{}
+
+// Open reports that this system has no native window.
+func Open(Options) (*Window, error) { return nil, ErrUnsupported }
+
+// Closed never fires: there is no window to close.
+func (w *Window) Closed() <-chan struct{} { return nil }
+
+// Close does nothing.
+func (w *Window) Close() {}
+
+// Activate reports that there is no window to bring forward.
+func Activate() bool { return false }
+
+// OwnsConsole is always false outside Windows.
+func OwnsConsole() bool { return false }
+
+// HideConsoleIfOwned does nothing outside Windows.
+func HideConsoleIfOwned() {}

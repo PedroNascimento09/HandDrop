@@ -20,7 +20,7 @@ import (
 	"time"
 
 	"github.com/PedroNascimento09/handdrop/internal/applog"
-	"github.com/PedroNascimento09/handdrop/internal/appwindow"
+	"github.com/PedroNascimento09/handdrop/internal/appui"
 	"github.com/PedroNascimento09/handdrop/internal/config"
 	"github.com/PedroNascimento09/handdrop/internal/discovery"
 	"github.com/PedroNascimento09/handdrop/internal/imageconv"
@@ -76,9 +76,9 @@ func runServe(args []string) {
 	// from a terminal the console belongs to the shell and stays, and the text
 	// below is for whoever is looking at it.
 	windowsApp := *useWindow && !*browser
-	ownConsole := appwindow.OwnsConsole()
+	ownConsole := appui.OwnsConsole()
 	if windowsApp && ownConsole {
-		appwindow.HideConsoleIfOwned()
+		appui.HideConsoleIfOwned()
 	}
 	tellTheTerminal := !windowsApp || !ownConsole
 
@@ -128,7 +128,12 @@ func runServe(args []string) {
 			// Launching the icon twice should still show the app: open a window
 			// onto the running instance instead of a second server.
 			if windowsApp {
-				if win, err := appwindow.Open(appwindow.Options{Title: "HandDrop", URL: url}); err == nil {
+				// One window per PC: a second launch brings the open one back
+				// instead of drawing another.
+				if appui.Activate() {
+					return
+				}
+				if win, err := appui.Open(appui.Options{Title: "HandDrop", BaseURL: fmt.Sprintf("http://127.0.0.1:%d", port)}); err == nil {
 					<-win.Closed()
 					win.Close()
 				}
@@ -200,7 +205,7 @@ func runServe(args []string) {
 	case *browser:
 		openInBrowser(desktopURL)
 	case windowsApp:
-		win, err := appwindow.Open(appwindow.Options{Title: "HandDrop", URL: desktopURL})
+		win, err := appui.Open(appui.Options{Title: "HandDrop", BaseURL: windowURL})
 		if err != nil {
 			log.Printf("window: %v; opening the browser instead", err)
 			openInBrowser(desktopURL)
