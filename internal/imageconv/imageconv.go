@@ -100,9 +100,14 @@ func (c *Converter) Name() string {
 }
 
 func (c *Converter) ConvertHEIC(src, dst string) error {
-	selected := c.resolve()
-	if selected == nil {
-		return ErrUnavailable
+	// An injected run replaces the external tool entirely, so it must not be
+	// gated on a converter being installed (the tests and the tray use it).
+	var selected *spec
+	if c.run == nil {
+		selected = c.resolve()
+		if selected == nil {
+			return ErrUnavailable
+		}
 	}
 
 	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
