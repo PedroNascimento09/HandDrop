@@ -234,6 +234,28 @@ func (s *Store) Remove(id string) (Drop, bool) {
 	return cloneDrop(drop), true
 }
 
+// Latest returns the newest drop that is still open. The window uses it to
+// show a batch created by a hotkey or the tray, not only one it posted itself.
+func (s *Store) Latest() (Drop, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	now := time.Now()
+	var latest *Drop
+	for _, drop := range s.items {
+		if drop.Pinned != 0 || !drop.ExpiresAt.After(now) {
+			continue
+		}
+		if latest == nil || drop.ExpiresAt.After(latest.ExpiresAt) {
+			latest = drop
+		}
+	}
+	if latest == nil {
+		return Drop{}, false
+	}
+	return cloneDrop(latest), true
+}
+
 // Expired removes every drop past its deadline and returns them.
 func (s *Store) Expired() []Drop {
 	s.mu.Lock()

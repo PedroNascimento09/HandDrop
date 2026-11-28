@@ -35,6 +35,7 @@ var (
 	procFindWindowW         = user32.NewProc("FindWindowW")
 	procShowWindow          = user32.NewProc("ShowWindow")
 	procSetForegroundWindow = user32.NewProc("SetForegroundWindow")
+	procSwitchToThisWindow  = user32.NewProc("SwitchToThisWindow")
 
 	procGetConsoleWindow   = kernel32.NewProc("GetConsoleWindow")
 	procGetConsoleProcList = kernel32.NewProc("GetConsoleProcessList")

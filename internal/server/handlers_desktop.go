@@ -469,6 +469,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		"pin_set":        s.pinSet(),
 		"address":        s.base(),
 		"url":            s.shareURL(),
+		"drop":           s.dropStatePayload(),
 		"shared":         s.sharedPayload(),
 		"received":       s.receivedPayload(),
 		"expiresAt":      s.session.ExpiresAt(),

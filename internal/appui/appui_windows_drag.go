@@ -60,8 +60,13 @@ func (w *Window) dropped(drop syscall.Handle) {
 	}
 	procDragFinish.Call(uintptr(drop))
 
-	if len(paths) == 0 {
+	// Explorer gives us folders as readily as files; expandPaths is what makes
+	// a dropped folder a batch instead of an upload error.
+	files := expandPaths(paths)
+	if len(files) == 0 {
+		w.setNotice("Nothing to send in that drop.")
+		w.repaint()
 		return
 	}
-	go w.deliver(paths)
+	go w.deliver(files)
 }

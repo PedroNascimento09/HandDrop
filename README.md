@@ -276,6 +276,14 @@ make check   # gofmt, vet (both build tags), tests, build, native build, script 
 make race    # go test ./... -race, the run CI repeats on three systems
 ```
 
+The window's two mouse-only paths have a probe of their own. With the app
+running, `go run ./tools/hdprobe -base http://127.0.0.1:8778 -drop picture.jpg
+-folder .	rip -exe handdrop.exe` posts a real `WM_DROPFILES` and the tray's
+`WM_COMMAND`, then checks the batch, the QR, the ZIP bytes, that the window came
+back to the front without a browser, and that a second launch reuses it. The
+`window probe (windows)` CI job runs the same thing against a freshly built
+app.
+
 Without `make`, the same steps are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 `go test ./...` also guards the packaging. `packaging/packaging_test.go` renders the Homebrew, winget and Flatpak manifests with `scripts/update-packaging.sh` into a temporary directory and fails if the committed files differ by a byte. It checks the same files for internal coherence too: one main category in the desktop entry, the AppStream metadata matching `LICENSE` and the desktop file, the icon name matching both, and the version, the six release artifacts and their hashes agreeing across the three manifests and `dist/checksums.txt` when it exists.

@@ -145,11 +145,23 @@ type snapshot struct {
 	ReceiveFolder string    `json:"receive_folder"`
 	Hotkey        string    `json:"hotkey"`
 	ReceiveHotkey string    `json:"receive_hotkey"`
+	Drop          *batch    `json:"drop"`
 	Shared        []file    `json:"shared"`
 	Received      []file    `json:"received"`
 	Pairs         []pair    `json:"pairs"`
 	Err           string    `json:"-"`
 	At            time.Time `json:"-"`
+}
+
+// batch is the open PC-to-phone drop the server is holding. The window adopts
+// it, so a batch made by the hotkey or the tray shows up in the Send tab too.
+type batch struct {
+	ID        string    `json:"id"`
+	Count     int       `json:"count"`
+	ExpiresAt time.Time `json:"expiresAt"`
+	Scanned   bool      `json:"scanned"`
+	Unlocked  bool      `json:"unlocked"`
+	Devices   int       `json:"devices"`
 }
 
 type file struct {
@@ -315,6 +327,10 @@ func Activate() bool {
 	}
 	procShowWindow.Call(handle, swRestore)
 	procSetForegroundWindow.Call(handle)
+	// SetForegroundWindow is refused when the caller is in the background; the
+	// shell's own "switch to this window" is what a taskbar click uses, and it
+	// raises the window anyway.
+	procSwitchToThisWindow.Call(handle, 1)
 	return true
 }
 
@@ -466,6 +482,26 @@ func (w *Window) fetch() {
 	next.At = time.Now()
 
 	w.mu.Lock()
+	// One source of truth: whatever the server says is open is what the pane
+	// shows, whether it came from this window, the hotkey or the tray.
+	switch {
+	case next.Drop != nil && next.Drop.ID != "":
+		if w.send == nil || w.send.id != next.Drop.ID {
+			w.send = &drop{id: next.Drop.ID, count: next.Drop.Count, expires: next.Drop.ExpiresAt}
+			w.qrFor = ""
+		} else {
+			w.send.count = next.Drop.Count
+			w.send.expires = next.Drop.ExpiresAt
+		}
+		w.send.scanned = next.Drop.Scanned
+		w.send.unlocked = next.Drop.Unlocked
+		w.send.devices = next.Drop.Devices
+	case w.send != nil:
+		w.send = nil
+		w.qr = nil
+		w.qrFor = ""
+	}
+
 	sendID, receiveID := "", ""
 	if w.send != nil {
 		sendID = w.send.id
@@ -494,7 +530,7 @@ func (w *Window) fetch() {
 		w.pollReceive(client, receiveID)
 	}
 
-	sendQR := next.URL != "" && next.URL != w.qrFor
+	sendQR := sendID != "" && sendID != w.qrFor
 	receiveQR := false
 	w.mu.Lock()
 	if w.receive != nil && w.receive.id != w.recvID {
@@ -503,10 +539,11 @@ func (w *Window) fetch() {
 	w.mu.Unlock()
 
 	if sendQR {
-		if picture := w.image(client, "/qr.png"); picture != nil {
+		// The code must open the batch itself: /qr.png is the phone page.
+		if picture := w.image(client, "/d/"+sendID+"/qr.png"); picture != nil {
 			w.mu.Lock()
 			w.qr = picture
-			w.qrFor = next.URL
+			w.qrFor = sendID
 			w.mu.Unlock()
 		}
 	}

@@ -44,6 +44,7 @@ const (
 	wmPaint       = 0x000F
 	wmKeyDown     = 0x0100
 	wmTimer       = 0x0113
+	wmCommand     = 0x0111
 	wmApp         = 0x8000
 	trayMessage   = wmApp + 1
 	wmAppShowQR   = wmApp + 2
@@ -539,6 +540,13 @@ func windowProc(handle syscall.Handle, message uint32, wParam, lParam uintptr) u
 			go startReceive()
 		}
 
+	case wmCommand:
+		// The menu is drawn by TrackPopupMenu, but a menu choice is also the
+		// WM_COMMAND the system would send; handling it makes the commands
+		// reachable by keyboard, by automation and by the probe.
+		trayCommand(uintptr(uint16(wParam)))
+		return 0
+
 	case wmTimer:
 		if wParam == phoneTimerID {
 			go pollPhoneInbox()
@@ -780,8 +788,16 @@ func showMenu(handle syscall.Handle) {
 		0,
 	)
 
-	switch choice {
+	trayCommand(choice)
+}
+
+// trayCommand runs one item of the notification-area menu. Both the menu and
+// WM_COMMAND land here, so there is a single implementation of each action.
+func trayCommand(id uintptr) {
+	switch id {
 	case 1:
+		// Raises the app window; the browser is only the last resort when the
+		// window is not there at all.
 		openWindow()
 	case 2:
 		go shareClipboard()
@@ -790,6 +806,9 @@ func showMenu(handle syscall.Handle) {
 	case 4:
 		go openReceivedFolder()
 	case 5:
+		stateMu.Lock()
+		handle := window
+		stateMu.Unlock()
 		procPostMessageW.Call(uintptr(handle), wmClose, 0, 0)
 	}
 }

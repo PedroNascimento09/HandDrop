@@ -6,7 +6,7 @@
 check: fmt vet test build native frontend
 
 fmt:
-	@unformatted="$$(gofmt -l ./cmd ./internal ./packaging ./*.go)"; \
+	@unformatted="$$(gofmt -l ./cmd ./internal ./packaging ./tools ./*.go)"; \
 	if [ -n "$$unformatted" ]; then echo "not formatted:"; echo "$$unformatted"; exit 1; fi
 	@echo "gofmt: clean"
 

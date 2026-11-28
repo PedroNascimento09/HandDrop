@@ -33,7 +33,7 @@ jobs:
       - name: Formatting
         if: runner.os == 'Linux'
         run: |
-          unformatted="$(gofmt -l ./cmd ./internal ./packaging ./*.go)"
+          unformatted="$(gofmt -l ./cmd ./internal ./packaging ./tools ./*.go)"
           if [ -n "$unformatted" ]; then
             echo "These files are not formatted:"
             echo "$unformatted"
@@ -132,6 +132,54 @@ jobs:
           # release job renders them from the real files.
           printf '%064d  handdrop-setup_0.0.0-snapshot_windows_amd64.exe\n%064d  handdrop-setup_0.0.0-snapshot_windows_arm64.exe\n' 0 0 >> dist/checksums.txt
           bash scripts/update-packaging.sh 0.0.0-snapshot dist/checksums.txt
+
+  window-probe:
+    name: window probe (windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: true
+
+      - name: Build the app
+        run: go build -o handdrop.exe ./cmd/handdrop
+
+      # The two paths a terminal cannot reach: Explorer dropping real files on
+      # the window, and the tray's "Open HandDrop" command.
+      - name: Drive the real window
+        shell: pwsh
+        run: |
+          $data = Join-Path $env:RUNNER_TEMP "probe"
+          $recv = Join-Path $data "received"
+          New-Item -ItemType Directory -Force -Path (Join-Path $data "trip\day2"), $recv | Out-Null
+          $bytes = New-Object byte[] (3 * 1024 * 1024)
+          [System.Random]::new(7).NextBytes($bytes)
+          [System.IO.File]::WriteAllBytes((Join-Path $data "big.bin"), $bytes)
+          Set-Content -Path (Join-Path $data "trip\a.txt") -Value "hello"
+          Set-Content -Path (Join-Path $data "trip\day2\b.txt") -Value "second"
+
+          $app = Start-Process -FilePath .\handdrop.exe -ArgumentList '-port','8799','-announce=false','-dir',$recv -PassThru
+          $ready = $false
+          for ($i = 0; $i -lt 60; $i++) {
+            try {
+              $response = Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:8799/api/state' -TimeoutSec 2
+              if ($response.StatusCode -eq 200) { $ready = $true; break }
+            } catch { }
+            Start-Sleep -Milliseconds 500
+          }
+          if (-not $ready) { throw "the app did not answer on 127.0.0.1:8799" }
+
+          go run ./tools/hdprobe -base http://127.0.0.1:8799 `
+            -drop (Join-Path $data "big.bin") `
+            -folder (Join-Path $data "trip") `
+            -exe (Resolve-Path .\handdrop.exe)
+          $code = $LASTEXITCODE
+
+          Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
+          exit $code
 
   frontend:
     name: frontend syntax

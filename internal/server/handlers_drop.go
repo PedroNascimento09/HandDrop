@@ -68,6 +68,25 @@ func (s *Server) handleDropCreate(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// dropStatePayload is the batch the PC should be showing, if any: the window
+// adopts it, so a hotkey or tray drop appears where one chosen from the Send
+// tab appears.
+func (s *Server) dropStatePayload() any {
+	drop, ok := s.drops.Latest()
+	if !ok {
+		return nil
+	}
+	return map[string]any{
+		"id":        drop.ID,
+		"url":       "/d/" + drop.ID,
+		"count":     len(drop.Files),
+		"expiresAt": drop.ExpiresAt,
+		"scanned":   drop.Scanned,
+		"unlocked":  drop.Unlocked,
+		"devices":   len(drop.Devices),
+	}
+}
+
 func (s *Server) handleDropDelete(w http.ResponseWriter, r *http.Request) {
 	s.tempMu.RLock()
 	defer s.tempMu.RUnlock()
