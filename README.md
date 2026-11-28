@@ -126,7 +126,7 @@ Another machine on the same network can find the server without typing an addres
 
 ```bash
 ./fotoshare discover
-FotoShare  http://192.168.1.99:8778  version 0.3.0
+FotoShare  http://192.168.1.99:8778  version 0.1.0
 ```
 
 The PIN is deliberately not advertised over mDNS: knowing a service name on the
