@@ -82,6 +82,17 @@ func runServe(args []string) {
 	}
 	tellTheTerminal := !windowsApp || !ownConsole
 
+	// One window per PC, whatever port this launch would have used. The port
+	// scan below only recognises an instance started with the same port, so a
+	// second launch with different flags used to start a second server and a
+	// second window; asking the window itself settles it first.
+	if windowsApp && appui.Activate() {
+		if tellTheTerminal {
+			fmt.Print("\n  HandDrop is already running.\n\n")
+		}
+		return
+	}
+
 	cfg.Port = *port
 	cfg.BindLAN = *lan
 	cfg.Destination = *dir
