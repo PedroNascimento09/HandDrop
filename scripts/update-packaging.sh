@@ -127,7 +127,7 @@ Tags:
   - wifi
   - privacy
   - file-transfer
-ManifestType: locale
+ManifestType: defaultLocale
 ManifestVersion: 1.6.0
 EOF
 
