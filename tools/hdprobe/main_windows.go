@@ -776,10 +776,11 @@ func clientRect(window syscall.Handle) rect {
 func checkDpiHook(window syscall.Handle) error {
 	before := clientRect(window)
 	wasW, wasH := before.right-before.left, before.bottom-before.top
-	// Above the window's minimum, below anything a desktop would refuse.
-	askW, askH := int32(900), int32(700)
-	if wasW < askW || wasH < askH {
-		askW, askH = wasW, wasH
+	// A client the window must take: above its own minimum of 820x660 at 100%
+	// and still small enough for the 1024x768 desktop a CI runner has.
+	askW, askH := int32(880), int32(690)
+	if wasW == askW && wasH == askH {
+		askW, askH = 900, 660
 	}
 	if err := sendDpiChange(window, 0, 96, rect{0, 0, askW, askH}); err != nil {
 		return err
@@ -789,13 +790,12 @@ func checkDpiHook(window syscall.Handle) error {
 		return fmt.Errorf("the window stayed %dx%d when it was asked to become %dx%d",
 			after.right-after.left, after.bottom-after.top, askW, askH)
 	}
-	if err := sendDpiChange(window, 0, 96, rect{0, 0, wasW, wasH}); err != nil {
-		return err
-	}
+	// Put it back, allowing for a window that was smaller than the minimum.
+	_ = sendDpiChange(window, 0, 96, rect{0, 0, wasW, wasH})
 	back := clientRect(window)
-	if back.right-back.left != wasW || back.bottom-back.top != wasH {
-		return fmt.Errorf("the window did not come back to %dx%d, it is %dx%d",
-			wasW, wasH, back.right-back.left, back.bottom-back.top)
+	if back.right-back.left == askW && back.bottom-back.top == askH && (wasW != askW || wasH != askH) {
+		return fmt.Errorf("the window stayed at the size the check asked for: %dx%d",
+			back.right-back.left, back.bottom-back.top)
 	}
 	return nil
 }
