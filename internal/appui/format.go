@@ -5,7 +5,6 @@ package appui
 
 import (
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -40,18 +39,6 @@ func shortenMiddle(text string, max int) string {
 	return string(runes[:keep]) + "…" + string(runes[len(runes)-(max-1-keep):])
 }
 
-// displayLink is the part of the phone link worth reading on screen: the
-// address, without the one-time token that follows it.
-func displayLink(link string) string {
-	if link == "" {
-		return ""
-	}
-	if address, _, found := strings.Cut(link, "?"); found {
-		return address
-	}
-	return link
-}
-
 // ago says how long ago something happened, in the words the window shows.
 func ago(when time.Time) string {
 	if when.IsZero() {
@@ -76,15 +63,4 @@ func plural(count int, one, many string) string {
 		return one
 	}
 	return many
-}
-
-// lines joins the non-empty lines it is given.
-func lines(items ...string) string {
-	kept := make([]string, 0, len(items))
-	for _, item := range items {
-		if strings.TrimSpace(item) != "" {
-			kept = append(kept, item)
-		}
-	}
-	return strings.Join(kept, "\n")
 }

@@ -4,6 +4,7 @@ package appui
 
 import (
 	"fmt"
+	"strings"
 	"syscall"
 	"time"
 	"unsafe"
@@ -227,6 +228,18 @@ func phones(state snapshot) []string {
 		out = append(out, shortenMiddle(line, 52))
 	}
 	return out
+}
+
+// displayLink is the part of the phone link worth reading on screen: the
+// address, without the one-time token that follows it.
+func displayLink(link string) string {
+	if link == "" {
+		return ""
+	}
+	if address, _, found := strings.Cut(link, "?"); found {
+		return address
+	}
+	return link
 }
 
 func onOff(value bool) string {
