@@ -1,0 +1,78 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: true
+
+      - name: Test before release
+        run: go test ./... -count=1
+
+      - name: Validate GoReleaser config
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          distribution: goreleaser
+          version: latest
+          args: check
+
+      - name: GoReleaser
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          distribution: goreleaser
+          version: latest
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build Windows tray binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          for arch in amd64 arm64; do
+            GOOS=windows GOARCH="$arch" CGO_ENABLED=0 \
+              go build -tags native -trimpath -ldflags "-s -w" \
+              -o "dist/fotoshare-tray_windows_${arch}.exe" ./cmd/fotoshare
+          done
+
+      - name: Attach Windows tray binaries
+        shell: bash
+        run: gh release upload "$GITHUB_REF_NAME" dist/fotoshare-tray_windows_*.exe --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Render packaging manifests
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          bash scripts/update-packaging.sh "$version" dist/checksums.txt
+
+      - name: Attach packaging manifests
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          tar -czf "dist/fotoshare-packaging_${version}.tar.gz" -C packaging .
+          gh release upload "$GITHUB_REF_NAME" "dist/fotoshare-packaging_${version}.tar.gz" --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload packaging manifests
+        uses: actions/upload-artifact@v4
+        with:
+          name: packaging
+          path: packaging

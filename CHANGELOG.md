@@ -1,0 +1,130 @@
+# Changelog
+
+All notable changes to this project are documented here. This project follows
+semantic versioning.
+
+## [Unreleased]
+
+### Added
+
+- **Duplicate detection on the receiving side.** A phone batch is compared with the destination folder by size and SHA-256 before it is moved, so sending the same photo twice no longer leaves `photo (1).jpg`. The PC reports how many were already there and keeps the original file untouched.
+- **A log file you can actually read.** `fotoshare.log` is written beside `config.json`, rotated at 1 MB (one previous generation kept), mirrored to stderr, and openable from **Settings → Open logs**. A double-clicked binary used to lose every error message.
+- **Compression and revalidation for text assets.** CSS, JS, JSON and SVG responses are gzipped when the client offers it, and embedded assets now carry an ETag, so a returning phone gets a 304 instead of the same script. Photo, ZIP and SSE responses are untouched.
+- **Static analysis in CI:** `staticcheck` (default and `native` builds), `govulncheck`, CodeQL and Dependabot, plus a single `make check` for the same steps locally.
+- **Reduced-motion support** on every page: the paper/ink shell now honours `prefers-reduced-motion` instead of animating regardless.
+- **Rendered screenshots in the README**, taken from the existing visual audit and stored in `docs/screenshots/`; the 774-image audit output itself is git-ignored.
+
+### Changed
+
+- `internal/server` is split by flow (`auth.go`, `handlers_desktop.go`, `handlers_share.go`, `handlers_drop.go`, `handlers_receive.go`, `files.go`, `io.go`, `local.go`, `limits.go`, `compress.go`, `assets.go`) instead of one 3,068-line `server.go`. No route or behaviour changed; the same tests cover it.
+- The clipboard hotkey card, QR and theme handlers moved to their own files, and three dead declarations (`procRoundRect`, `qrFontIcon`, `isWord`) were removed.
+
+- **Hardened local routes and recovery:** Host/Origin/Sec-Fetch-Site validation, no proxy-forwarded trust, atomic writes and acknowledgements after every moved file, resumable partial saves, safe ZIP cleanup, bounded session/trust histories, lazy HEIC previews in the temp cache, conditional `/api/state`, desktop keepalive, upload progress/cancel, clear-arrivals and a manual folder-path fallback. Every item ships with a test; `go test ./...` covers them.
+- **Lossless originals:** every upload is now stored exactly as received. HEIC/HEIF keeps the canonical `.heic` file and gets a separate JPEG preview; downloads and ZIP entries always use the original bytes. No resize, recompression or metadata rewrite happens to a saved photo.
+- **Honest batch limits:** 1,000 files per batch and a 2 GiB whole-request limit, enforced on the server and shown in the app and README. The limit is a constant (`MaxBatchFiles` / `MaxUploadBytes`) with a documented rebuild path, not a client-side illusion.
+- **Theme switch:** a shared sun/moon SVG button on every page flips the paper/ink palette instantly. The choice is stored in `localStorage`; the system preference is only the initial default.
+- **Pending receive + Save modal:** a phone batch is staged instead of being written immediately. The PC shows the photos with **Save** / **Not now**; **Save** opens a folder + **One .zip** dialog. The native Windows folder picker replaces the path text field, and the chosen folder is remembered for the next batch. ZIP entries stay byte-for-byte stored.
+- **Optional Security mode** in Settings: when on, the PC asks for the six-digit PIN in a focused dialog before saving a received batch, while PC-to-phone saves ask on the phone. Enabling it or changing the PIN clears remembered browser cookies; the PC's loopback traffic stays exempt.
+- The desktop Settings drawer lets the owner choose a masked six-digit Access PIN; the PIN is never shown back, and Security mode cannot be enabled without one.
+
+- **Credential hardening:** the six-digit Access PIN is stored as a salted scrypt hash (`security_pin_hash` / `security_pin_salt`), never as plaintext. Legacy `security_pin` values are migrated and removed on load. A phone that authenticates now receives an HttpOnly `fotoshare_session` cookie instead of keeping the session token in `localStorage`; query tokens remain for QR links and older clients.
+- **Safer previews:** JPEG, PNG and GIF uploads now get a 512 px JPEG thumbnail in the temporary preview cache, not beside the original. `?preview=1` works on every supported image, and non-image/video/audio files are forced to download with `X-Download-Options: noopen` instead of rendering as a document.
+- SSE receive events now send only changed payloads. Uploads lease their inbox request so a slow phone transfer is not swept by the QR deadline.
+
+- New paper-and-ink identity across the desktop window, guest phone, receive, drop and linked-phone pages: warm paper, ink, one vermilion accent, serif display type, mono data, thin rules, a framed QR and a contact-sheet gallery. No gradients, glass or blue SaaS surfaces; the same lens mark is the favicon and the installed-app icon.
+- `Ctrl+Shift+R` opens the receive card without touching the tray (configurable as `receive_hotkey`); the context menu now offers **Send clipboard**, **Receive code**, **Open received folder** and **Quit**, with both shortcuts shown in the window settings.
+- The tray icon is drawn at runtime as the lens mark; the window and phone pages share the same `/icon.svg`.
+- The desktop window refreshes `/api/state` only when it needs to: every 4 s idle, every 2 s while a receive code is open, and every 8 s while hidden. Requests no longer overlap, and the arrival and linked-phone lists redraw only when their content changes, so thumbnails no longer reload on every poll.
+- Every `Ctrl+Shift+V` batch gets its own 128-bit link and its own QR code, valid for five minutes (`drop_minutes`); selecting several files in Explorer sends them as one batch, a second batch invalidates the first, and closing the card deletes the link and its temporary files.
+- The hotkey card is now 300×344 px beside the pointer: only the batch QR, a photo count and a close button, with a short fade-in and no focus steal.
+- The phone page behind that QR is a compact save sheet: it previews the batch, uses the phone's native share sheet on **Save 2 photos** in a secure context after `canShare` confirms the files, and otherwise follows one delivery ladder — Android 1 photo downloads in one tap; iOS 1 and both systems with 2–4 photos show originals inline; 5–12 photos use a guided carousel; 13+ use one ZIP with a three-step guide. Expiry and discard still refuse the link.
+- The save sheet fetches its batch once, before announcing a share, so `navigator.canShare({files})` is evaluated on the actual files. Native sharing is capped at 10 photos / 32 MB; when the browser says no, the sheet falls back to one browser-built ZIP. Inline drop files are cacheable for their five-minute life, so previews, share and ZIP reuse the same bytes.
+- Multi-file saves are now one browser-generated ZIP (`store` method, CRC32) for batches up to 96 MB; the server's existing `/zip` remains the fallback for large batches. A 3-file ZIP is checked by `unzip -t`, and the final screen says **Download ready** with a retry link, never “Saved” before a file was handed to the browser.
+- Phone previews are capped at four files, 3 MB each and 6 MB total. A batch whose first files are 11–27 MB photos now downloads only the small previews (or just `+N`), instead of pulling tens of megabytes before Save.
+- Native Explorer batches stream each file from disk into a multipart pipe instead of reading every byte into RAM and then copying the whole batch into a second buffer. The 151-file / 147 MB load test dropped from a **529 MB heap peak / 606 MB Sys** to **3.5 MB / 18 MB**, and the upload stayed slightly faster (997 → 863 ms).
+- Receive QR, the other direction in one scan: **Receive → Generate QR** in the app (or the tray icon / `Ctrl+Shift+R`) creates a fresh 128-bit code with a visible timer. The phone opens the picker, chooses photos and taps Send; the PC stages the batch and shows **Save** / **Not now**. Five minutes for the QR, one use, no path typing.
+- The desktop window is now two separate tabs: **Send** (a batch becomes one QR, then only the QR remains) and **Receive** (Generate QR, timer, cancel, just-arrived strip). The Send tab uses `/api/drop`, and each drop exposes `/d/{id}/qr.png` and `/d/{id}/photo?i=N`.
+- `internal/inbox` stores receive requests with their own token, one upload, expiry and cancellation; HTTP tests cover the page, QR, send, 409 on a spent code and loopback restrictions.
+- After a receive, the native PC asks **“Copy them to the clipboard?”**. Yes puts the files on the Windows clipboard as a file drop list (CF_HDROP) and the first photo as PNG; No leaves them in the destination folder. The loopback receive state now carries the local paths; the phone's page state deliberately does not.
+- **Linked phone:** completing a receive code also pairs that browser with the PC for `remember_days` (30 by default). The success page offers the stable `/phone` page, which opens the gallery and sends without a new QR or PIN; the native PC still asks before copying. The QR remains the guest path and the only way to link a new phone. Linked phones are listed and revocable in **Settings → Linked phones**.
+- `internal/pair` stores only SHA-256 hashes of 32-byte pairing tokens in `paired.json`, with sliding expiry, a 16-phone cap and revocation. `GET /api/phone/inbox` is loopback-only and lets the native tray ask about the clipboard for sends made from `/phone`.
+- HTTP tests cover the link-after-receive flow, the stable upload, path privacy, session-reset survival, revocation and 401, and non-local callers.
+- The terminal banner prints a scannable ASCII QR of the phone link, so a headless or Linux/macOS setup still has a first-visit door.
+- The tray menu and window now use **Access PIN** for the one PIN that remains, so it cannot be confused with the removed pickup PIN.
+
+### Changed
+
+- The QR keeps its five-minute life, but an already-opened drop/receive sheet gets a quiet two-hour grace period with no visible countdown. This removes the old timer from the save page and from the phone receive page; the PC receive card still shows its QR countdown until the phone connects.
+- Save-sheet batches no longer offer an unsafe individual-download path. When native share is confirmed, the choice is **Share N photos** or **One .zip**. Without share, the ladder is explicit: **Android 1 photo** has a one-tap **Save to Gallery**; **iOS 1 and Android/iOS 2–4** keep original images on screen, with Android adding a **Save to Gallery** link under each photo; **5–12** switch to a guided one-at-a-time carousel with a **Photo N of M** counter, Previous/Next and the ZIP as a secondary escape; **13+** download one ZIP and immediately show a three-step extraction guide (Safari/Files → Share → Save Images on iPhone, Files → Extract → gallery on Android). Above 24 MB the originals are shown one at a time so the browser can release each decoded image instead of holding four 48 MP photos in memory; the carousel preloads only the next image and only within that budget.
+- Receive pages say the photos land in the folder chosen on the PC instead of promising the default folder.
+
+- Replaced the phone → PC PIN handoff: **Send with a PIN** and **Receive with PIN** are gone. The PC asks with a QR and the phone answers with photos. `handoff_minutes` is removed; `drop_minutes` now covers both directions.
+- Send and receive share one Win32 card: the same paper geometry, a vermilion top rule and a stamp-like check for success. Send shows only the QR, the count and the X; receive adds the live countdown. The X cancels the receive code on the server.
+- The tray left click opens the receive card; **Open FotoShare**, **Send clipboard**, **Receive code**, **Open received folder** and **Quit** live in the context menu.
+- Received-file previews moved from `/r/{id}` to `/received/{id}`, so `/r/{id}` can be the receive page.
+- The desktop window is opened at `127.0.0.1/desktop/` instead of the LAN address.
+- Removed the arbitrary `01 / 02 / 03 / SET` section numbers from the desktop window and raised the smallest mono labels from 8 px to a readable 9–10 px. Tabs, headings and thumbnails got a quieter hover/active state; the settings drawer closes on Escape and returns focus to its trigger.
+
+### Fixed
+
+- A partial receive save can be retried without deleting files already moved to the destination; a discard or expiry only removes staged bytes. A slow download pins its drop so the TTL sweep cannot remove the directory mid-transfer. The mDNS TXT record no longer exposes the Access PIN or URL.
+- HEIC downloads no longer return a converted JPEG: the original `.heic` is canonical, while `?preview=1` and the desktop thumbnail use the JPEG. This closes the last place where a photo could lose quality on the PC-to-phone path.
+- Opened receive and phone success copy no longer claims the default FotoShare folder when the user chose another folder or a ZIP.
+
+- Uploads with an advertised `Content-Length` over the 2 GiB limit now get a clean 413 before the multipart parser creates a temp directory or reads a byte. Chunked uploads that cross the limit still keep the files that already landed, but report `partial: true` with the saved count instead of a false 200. The receive and linked-phone pages say how many photos arrived and what to do next.
+- Mobile preview and asset requests no longer sit behind a ten-minute browser cache, so a rebuilt server cannot keep serving yesterday's drop script. Inline photos keep their five-minute cache.
+- The native tray and card called `FillRect` and `FrameRect` through `gdi32.dll`; both live in `user32.dll`, so the tray could panic before the first card was drawn. They now resolve against the correct DLL.
+- The Windows test harness no longer lets an indexing race in `t.TempDir` fail an otherwise green suite; cleanup retries instead of reporting "The directory is not empty".
+- Receive thumbnails now revoke their object URLs when a different selection is made, and the linked-phone page uses a two-tap inline unlink instead of `window.confirm` / `window.alert`.
+- **Generate QR** ignores a second tap while the first code is being created, and the receive status poll no longer overlaps itself on a slow network.
+- The desktop window's local-only calls (`/api/state`, `/qr.png`, sharing and the new receive panel) no longer answer 403 when the window is opened on the PC: the tray now opens the loopback URL, not the LAN one.
+- The `Ctrl+Shift+V` hotkey (Windows, `-tags native`) no longer answers "copy an image first" to prints from the Snipping Tool: it now accepts raw PNG clipboard bytes, DIBV5 bitmaps and files copied in Explorer, normalizing the extension from the file's magic bytes so the phone still opens them inline.
+- Clicking a photo in Explorer (or on the desktop) and pressing the hotkey now just works: with an empty clipboard over an Explorer window, the tray copies the selection itself before sending.
+- The hotkey no longer opens a browser tab on the PC: it shows a small always-on-top card with that screenshot's QR code (no focus steal, closes on ✕, auto-closes after its five minutes). The upload itself now goes over loopback, fixing a 403 that broke the hotkey whenever `-lan` was on.
+- Hotkey activity is logged to stderr (shared filename, popup shown/dismissed, failures), so a headless check can see what the tray balloon said.
+
+## [0.3.0]
+
+### Added
+
+- HEIC and HEIF photos are converted to JPEG on arrival, validated before being served, with the original file kept untouched.
+- Orientation from the HEIF container (`irot`, `imir`) and from a JPEG `Orientation` tag is applied to the served image, so a rotated phone photo arrives upright; a converter that ignores it is corrected in Go.
+- Trusted devices: a correct PIN sets a 30 day HttpOnly cookie bound to the session token, so a known browser never asks for a PIN again.
+- `POST /api/forget` drops a single trusted device; a share reset drops all of them.
+- mDNS announcement (`_fotoshare._tcp`) carrying name, port, PIN, version and URL, plus a `fotoshare discover` command that finds the server on the network.
+- Native Windows tray with a global hotkey that uploads whatever image is in the clipboard, behind the `native` build tag and without CGO.
+- Release builds for windows, darwin and linux on amd64 and arm64, with checksums.
+- winget, Homebrew and Flatpak manifests rendered from the release checksums by `scripts/update-packaging.sh`.
+- CI job that builds and vets the native tray, and a job that validates the release config and builds every target.
+- Tests for HEIC conversion, trusted device expiry and reset, mDNS discovery and byte based type detection.
+
+### Changed
+
+- Received files now record the converted path while the original stays on disk.
+- `remember_days` in the config now sets how long a linked phone stays paired (and the in-memory lifetime of a trusted browser while FotoShare runs); the unused `strip_metadata` key was removed so the config only promises behaviour that exists.
+- The banner reports which HEIC converter was found and whether discovery is active.
+
+## [0.2.0]
+
+### Added
+
+- Desktop window served at `/desktop/` with a drop zone, clipboard paste, QR panel, live countdown and received gallery.
+- Server generated QR codes at `/qr.png`, now restricted to loopback because the image carries the session token.
+- Sharing from the PC inside a session, with safe names and content types.
+- PIN sharing so another computer on the network can pull files.
+- Received file thumbnails and a button that opens the destination folder.
+- Session reset that rotates the token, the PIN and clears shared files.
+- Local-only routes for window state, sharing and folder access.
+- Automatic accent folding in generated filenames.
+- Test suite covering tokens, sessions, storage, uploads, duplicates, rate limits, QR codes, sharing and local-only access.
+- CI on Windows, macOS and Linux, plus a GoReleaser release pipeline.
+
+## [0.1.0]
+
+### Added
+
+- HTTP server with session tokens and a six digit PIN.
+- Streaming uploads with SHA-256 duplicate detection and magic byte type sniffing.
+- Mobile page in English with camera capture, multi file queue, per file progress and automatic retry.
+- Interface detection that ignores virtual adapters.
+- JSON configuration in the user config directory.

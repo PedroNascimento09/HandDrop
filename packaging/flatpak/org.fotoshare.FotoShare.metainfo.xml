@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.fotoshare.FotoShare</id>
+  <name>FotoShare</name>
+  <summary>Share photos between your PC and phone over Wi-Fi</summary>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>
+      FotoShare runs a small local server on your computer, shows a QR code and sends
+      photos straight to your phone gallery. There are no accounts, no cloud storage and
+      nothing to install on the phone: the phone camera opens the link and the browser
+      does the rest.
+    </p>
+    <p>
+      Photos can also be sent the other way: pick files on the phone and they appear in a
+      folder on the computer. Everything stays on the local network, and a share PIN can
+      be used to let another device fetch a photo.
+    </p>
+  </description>
+  <launchable type="desktop-id">org.fotoshare.FotoShare.desktop</launchable>
+  <url type="homepage">https://github.com/fotoshare/fotoshare</url>
+  <url type="bugtracker">https://github.com/fotoshare/fotoshare/issues</url>
+  <developer id="org.fotoshare.FotoShare">
+    <name>FotoShare</name>
+  </developer>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.3.0" date="2026-11-26">
+      <description>
+        <p>HEIC conversion, trusted devices, mDNS discovery and a tray icon with a global hotkey.</p>
+      </description>
+    </release>
+  </releases>
+</component>

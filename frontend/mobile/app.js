@@ -1,0 +1,655 @@
+(() => {
+  'use strict';
+
+  const CONCURRENCY = 2;
+  const MAX_ATTEMPTS = 3;
+  const MAX_MB = 2048;
+  const STORAGE_NAME = 'fotoshare.name';
+  const STORAGE_HINT = 'fotoshare.hint';
+
+  const storage = {
+    get(key) {
+      try { return localStorage.getItem(key); } catch { return null; }
+    },
+    set(key, value) {
+      try { localStorage.setItem(key, value); } catch { /* storage may be disabled */ }
+    },
+    remove(key) {
+      try { localStorage.removeItem(key); } catch { /* storage may be disabled */ }
+    },
+  };
+
+  const timeoutSignal = (milliseconds) => {
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+      return AbortSignal.timeout(milliseconds);
+    }
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), milliseconds);
+    return controller.signal;
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  const el = {
+    status: $('status'),
+    pcName: $('pcName'),
+    deviceName: $('deviceName'),
+    nameButton: $('nameButton'),
+    viewSend: $('viewSend'),
+    viewReceive: $('viewReceive'),
+    viewDone: $('viewDone'),
+    viewShare: $('viewShare'),
+    viewPin: $('viewPin'),
+    cameraButton: $('cameraButton'),
+    libraryButton: $('libraryButton'),
+    shareButton: $('shareButton'),
+    shareButtonAlt: $('shareButtonAlt'),
+    fileCamera: $('fileCamera'),
+    fileLibrary: $('fileLibrary'),
+    fileAny: $('fileAny'),
+    queue: $('queue'),
+    files: $('files'),
+    receiveSub: $('receiveSub'),
+    keepOpen: $('keepOpen'),
+    doneTitle: $('doneTitle'),
+    doneSub: $('doneSub'),
+    moreButton: $('moreButton'),
+    installCard: $('installCard'),
+    installHow: $('installHow'),
+    nameModal: $('nameModal'),
+    nameForm: $('nameForm'),
+    nameInput: $('nameInput'),
+    nameClose: $('nameClose'),
+    nameCancel: $('nameCancel'),
+    shareAddress: $('shareAddress'),
+    copyButton: $('copyButton'),
+    shareDone: $('shareDone'),
+    pinForm: $('pinForm'),
+    pinInput: $('pinInput'),
+    pinError: $('pinError'),
+    tabs: $('tabs'),
+    tabSend: $('tabSend'),
+    tabReceive: $('tabReceive'),
+    toast: $('toast'),
+  };
+
+  const state = {
+    token: '',
+    pc: '',
+    items: [],
+    files: [],
+    active: 0,
+    retries: 0,
+    counter: 0,
+  };
+
+  const formatSize = (bytes) => {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+    if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+    return `${(bytes / 1024 / 1024 / 1024).toFixed(1)} GB`;
+  };
+
+  const guessDevice = () => {
+    const ua = navigator.userAgent;
+    if (/iPad/.test(ua)) return 'iPad';
+    if (/iPhone/.test(ua)) return 'iPhone';
+    if (/Android/.test(ua)) return 'Android';
+    return 'Phone';
+  };
+
+  const isStandalone = () =>
+    window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+
+  let toastTimer = null;
+  const toast = (message) => {
+    el.toast.textContent = message;
+    el.toast.hidden = false;
+    requestAnimationFrame(() => el.toast.classList.add('show'));
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      el.toast.classList.remove('show');
+      setTimeout(() => { el.toast.hidden = true; }, 200);
+    }, 2600);
+  };
+
+  const showView = (name) => {
+    el.viewSend.classList.toggle('hidden', name !== 'send');
+    el.viewReceive.classList.toggle('hidden', name !== 'receive');
+    el.viewDone.classList.toggle('hidden', name !== 'done');
+    el.viewShare.classList.toggle('hidden', name !== 'share');
+    el.viewPin.classList.toggle('hidden', name !== 'pin');
+    el.tabs.classList.toggle('hidden', !state.token);
+    window.scrollTo(0, 0);
+  };
+
+  const statusLabel = (label) => {
+    const name = String(label || '').trim();
+    return /^fotoshare$/i.test(name) ? 'This PC' : name;
+  };
+
+  const setStatus = (value, label) => {
+    el.status.dataset.state = value;
+    if (label) el.pcName.textContent = statusLabel(label);
+  };
+
+  const deviceName = () => storage.get(STORAGE_NAME) || guessDevice();
+
+  const saveToken = (token) => {
+    state.token = token;
+  };
+
+  const requirePin = (message) => {
+    saveToken('');
+    el.tabs.classList.add('hidden');
+    el.pinError.textContent = message || '';
+    el.pinError.hidden = !message;
+    showView('pin');
+    el.pinInput.focus();
+  };
+
+  const json = async (url, options) => {
+    const response = await fetch(url, options);
+    let body = null;
+    try { body = await response.json(); } catch { body = null; }
+    return { status: response.status, body };
+  };
+
+  const health = async () => {
+    try {
+      const { status, body } = await json('/health', { signal: timeoutSignal(4000) });
+      if (status !== 200) throw new Error();
+      state.pc = body.pc || state.pc;
+      setStatus('online', state.pc || 'PC');
+    } catch {
+      setStatus(state.token ? 'offline' : 'connecting', state.token ? 'No connection' : 'Connecting');
+    }
+  };
+
+  const loadFiles = async () => {
+    if (!state.token) return;
+    let result;
+    try { result = await json('/api/files', { signal: timeoutSignal(8000) }); }
+    catch { setStatus('offline', 'No connection'); return; }
+    const { status, body } = result;
+    if (status === 401) {
+      requirePin(body && body.security ? 'Enter the Access PIN from the PC to continue.' : 'This link has expired. Scan a new QR code on the PC.');
+      return;
+    }
+    if (status !== 200) return;
+    state.files = body.files || [];
+    renderFiles();
+  };
+
+  const renderFiles = () => {
+    el.files.textContent = '';
+
+    if (!state.files.length) {
+      el.receiveSub.textContent = 'Nothing from the PC yet. Files you receive will appear here.';
+      el.shareButtonAlt.hidden = true;
+      return;
+    }
+
+    el.receiveSub.textContent = `${state.files.length} file${state.files.length > 1 ? 's' : ''} from the PC.`;
+    el.shareButtonAlt.hidden = false;
+
+    for (const file of state.files) {
+      const li = document.createElement('li');
+      const link = document.createElement('a');
+      link.className = 'fileCard';
+      link.href = file.url;
+      link.target = '_blank';
+      link.rel = 'noopener';
+
+      if ((file.type || '').startsWith('image/')) {
+        const img = document.createElement('img');
+        img.className = 'thumb';
+        img.alt = '';
+        img.src = file.preview || file.url;
+        link.append(img);
+      } else {
+        const placeholder = document.createElement('div');
+        placeholder.className = 'thumb placeholder';
+        placeholder.textContent = (file.type || '').startsWith('video/') ? 'VID' : 'FILE';
+        link.append(placeholder);
+      }
+
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+
+      const name = document.createElement('div');
+      name.className = 'fname';
+      name.textContent = file.name;
+
+      const size = document.createElement('div');
+      size.className = 'fstate';
+      size.textContent = formatSize(file.size);
+
+      const hint = document.createElement('div');
+      hint.className = 'saveHint';
+      hint.textContent = 'Tap to open · press and hold to save';
+
+      meta.append(name, size, hint);
+      link.append(meta);
+      li.append(link);
+      el.files.append(li);
+    }
+  };
+
+  const setItemState = (item, status, text, percent) => {
+    if (!item.el) return;
+    item.el.li.dataset.status = status;
+    if (text != null) item.el.state.textContent = text;
+    if (percent != null) item.el.fill.style.width = `${Math.round(percent)}%`;
+  };
+
+  const renderItem = (item) => {
+    const li = document.createElement('li');
+    li.className = 'item';
+    li.dataset.status = 'queued';
+
+    if (item.preview) {
+      const img = document.createElement('img');
+      img.className = 'thumb';
+      img.alt = '';
+      img.src = item.preview;
+      li.append(img);
+    } else {
+      const placeholder = document.createElement('div');
+      placeholder.className = 'thumb placeholder';
+      placeholder.textContent = (item.file.type || '').startsWith('video/') ? 'VID' : 'FILE';
+      li.append(placeholder);
+    }
+
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+
+    const name = document.createElement('div');
+    name.className = 'fname';
+    name.textContent = item.file.name || 'photo.jpg';
+
+    const line = document.createElement('div');
+    line.className = 'fstate';
+    line.textContent = `${formatSize(item.file.size)} · waiting`;
+
+    const bar = document.createElement('div');
+    bar.className = 'bar';
+    const fill = document.createElement('i');
+    bar.append(fill);
+
+    meta.append(name, line, bar);
+
+    const kill = document.createElement('button');
+    kill.className = 'kill';
+    kill.type = 'button';
+    kill.setAttribute('aria-label', 'Cancel sending');
+    kill.textContent = '✕';
+    kill.addEventListener('click', () => cancelItem(item));
+
+    li.append(meta, kill);
+    item.el = { li, state: line, fill };
+    el.queue.append(li);
+  };
+
+  const addFiles = (fileList) => {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+
+    if (!state.token) { requirePin(); return; }
+
+    for (const file of files) {
+      if (file.size > MAX_MB * 1024 * 1024) {
+        toast(`"${file.name}" is ${formatSize(file.size)}. The limit is 2 GB.`);
+        continue;
+      }
+      state.counter += 1;
+      const item = {
+        id: state.counter,
+        file,
+        attempts: 0,
+        status: 'queued',
+        preview: (file.type || '').startsWith('image/') ? URL.createObjectURL(file) : null,
+      };
+      state.items.push(item);
+      renderItem(item);
+    }
+
+    showView('send');
+    el.keepOpen.hidden = false;
+    pump();
+  };
+
+  const cancelItem = (item) => {
+    if (item.status === 'uploading' && item.xhr) {
+      item.status = 'cancelled';
+      item.xhr.abort();
+      return;
+    }
+    if (item.status === 'queued') {
+      item.status = 'cancelled';
+      setItemState(item, 'error', 'cancelled', 0);
+      revokePreview(item);
+    }
+  };
+
+  const revokePreview = (item) => {
+    if (!item.preview) return;
+    URL.revokeObjectURL(item.preview);
+    item.preview = null;
+  };
+
+  const describeError = (status) => {
+    if (status === 413) return 'File too large';
+    if (status === 507) return 'The PC is out of space';
+    return 'Could not send';
+  };
+
+  const retry = (item) => {
+    item.attempts += 1;
+    if (item.attempts >= MAX_ATTEMPTS) {
+      item.status = 'error';
+      setItemState(item, 'error', 'Could not send. Try again.', 0);
+      return;
+    }
+    item.status = 'retrying';
+    state.retries += 1;
+    setItemState(item, 'uploading', 'Trying again', 0);
+    setTimeout(() => {
+      state.retries -= 1;
+      item.status = 'queued';
+      pump();
+    }, 1000 * 2 ** (item.attempts - 1));
+  };
+
+  const upload = (item) => {
+    item.status = 'uploading';
+    state.active += 1;
+    setItemState(item, 'uploading', `${formatSize(item.file.size)} · sending`, 0);
+
+    const xhr = new XMLHttpRequest();
+    item.xhr = xhr;
+    xhr.open('POST', '/api/upload');
+    xhr.setRequestHeader('X-Device', encodeURIComponent(deviceName()));
+    xhr.setRequestHeader('X-Filename', encodeURIComponent(item.file.name || 'photo.jpg'));
+    xhr.setRequestHeader('Content-Type', item.file.type || 'application/octet-stream');
+
+    xhr.upload.addEventListener('progress', (event) => {
+      if (!event.lengthComputable) return;
+      setItemState(item, 'uploading', `${formatSize(event.loaded)} of ${formatSize(event.total)}`,
+        (event.loaded / event.total) * 100);
+    });
+
+    const finish = () => { state.active -= 1; pump(); };
+
+    xhr.addEventListener('load', () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        item.status = 'done';
+        setItemState(item, 'done', 'On the PC', 100);
+        if (navigator.vibrate) navigator.vibrate(12);
+      } else if (xhr.status === 409) {
+        item.status = 'done';
+        setItemState(item, 'done', 'Already on the PC', 100);
+      } else if (xhr.status === 401) {
+        item.status = 'error';
+        setItemState(item, 'error', 'Code expired', 0);
+        let security = false;
+        try { security = Boolean(JSON.parse(xhr.responseText || '{}').security); } catch { /* keep the expiry message */ }
+        requirePin(security ? 'Enter the Access PIN from the PC to continue.' : 'This link has expired. Scan a new QR code on the PC.');
+      } else if (xhr.status === 413 || xhr.status === 507) {
+        item.status = 'error';
+        setItemState(item, 'error', describeError(xhr.status), 0);
+      } else {
+        retry(item);
+      }
+      finish();
+    });
+
+    xhr.addEventListener('error', () => { retry(item); finish(); });
+    xhr.addEventListener('abort', () => {
+      setItemState(item, 'error', 'cancelled', 0);
+      finish();
+    });
+
+    xhr.send(item.file);
+  };
+
+  const pump = () => {
+    while (state.active < CONCURRENCY) {
+      const next = state.items.find((item) => item.status === 'queued');
+      if (!next) break;
+      upload(next);
+    }
+
+    const pending = state.items.some(
+      (item) => item.status === 'queued' || item.status === 'uploading' || item.status === 'retrying'
+    );
+    if (!pending && state.retries === 0) settle();
+  };
+
+  const settle = () => {
+    const done = state.items.filter((item) => item.status === 'done').length;
+    const failed = state.items.filter((item) => item.status === 'error').length;
+
+    el.keepOpen.hidden = true;
+    for (const item of state.items) revokePreview(item);
+
+    if (!done) {
+      if (failed) toast('Could not send. Check that both devices are on the same Wi-Fi.');
+      showView('send');
+      return;
+    }
+
+    el.doneTitle.textContent = done === 1 ? 'Sent to the PC' : `${done} photos sent`;
+    el.doneSub.textContent = failed
+      ? `Saved on the PC. ${failed} did not go through.`
+      : 'Saved on the PC.';
+
+    showView('done');
+    offerInstall();
+  };
+
+  const offerInstall = () => {
+    if (isStandalone()) return;
+    if (storage.get(STORAGE_HINT) === 'done') return;
+    el.installHow.textContent = /iPad|iPhone/.test(navigator.userAgent)
+      ? 'Tap Share, then “Add to Home Screen”. After that, it’s one tap.'
+      : 'Open the browser menu and choose “Add to Home screen”.';
+    el.installCard.hidden = false;
+    storage.set(STORAGE_HINT, 'done');
+  };
+
+  const switchTab = (name) => {
+    el.tabSend.classList.toggle('active', name === 'send');
+    el.tabReceive.classList.toggle('active', name === 'receive');
+    showView(name);
+    if (name === 'receive') loadFiles();
+  };
+
+  const openShare = async () => {
+    if (!state.token) { requirePin(); return; }
+    let result;
+    try { result = await json('/api/share', { signal: timeoutSignal(8000) }); }
+    catch { toast('Could not reach the PC.'); return; }
+    const { status, body } = result;
+    if (status === 401) {
+      requirePin(body && body.security ? 'Enter the Access PIN from the PC to continue.' : 'This link has expired. Scan a new QR code on the PC.');
+      return;
+    }
+    if (status !== 200) { toast('Could not create the link.'); return; }
+
+    el.shareAddress.textContent = String(body.address || '').split('?')[0];
+    el.shareAddress.dataset.full = body.address || '';
+    showView('share');
+  };
+
+  const activate = async () => {
+    setStatus('online', state.pc || 'PC');
+    el.tabs.classList.remove('hidden');
+    showView('send');
+    await loadFiles();
+  };
+
+  const boot = async () => {
+    const query = state.token ? `?t=${encodeURIComponent(state.token)}` : '';
+    let result;
+    try { result = await json(`/api/session${query}`, { signal: timeoutSignal(8000) }); }
+    catch { setStatus('offline', 'No connection'); requirePin(); return; }
+    const { status, body } = result;
+    if (body && body.pc) {
+      state.pc = body.pc;
+      setStatus('online', body.pc);
+    }
+    if (status !== 200) { setStatus('offline', 'No connection'); requirePin(); return; }
+    if (body && body.token) saveToken(body.token);
+    if (!state.token) {
+      requirePin(body && body.security ? 'Enter the Access PIN from the PC to continue.'
+        : (query ? 'This link has expired. Scan a new QR code on the PC.' : ''));
+      return;
+    }
+    await activate();
+  };
+
+  el.cameraButton.addEventListener('click', () => el.fileCamera.click());
+  el.libraryButton.addEventListener('click', () => el.fileLibrary.click());
+
+  document.querySelectorAll('.links button[data-accept]').forEach((button) => {
+    button.addEventListener('click', () => {
+      el.fileAny.accept = button.dataset.accept || '*/*';
+      el.fileAny.click();
+    });
+  });
+
+  el.shareButton.addEventListener('click', openShare);
+  el.shareButtonAlt.addEventListener('click', openShare);
+
+  const watch = (input) => {
+    input.addEventListener('change', () => {
+      const files = Array.from(input.files || []);
+      input.value = '';
+      addFiles(files);
+    });
+  };
+
+  watch(el.fileCamera);
+  watch(el.fileLibrary);
+  watch(el.fileAny);
+
+  el.moreButton.addEventListener('click', () => {
+    for (const item of state.items) revokePreview(item);
+    state.items = [];
+    el.queue.textContent = '';
+    showView('send');
+    el.fileLibrary.click();
+  });
+
+  el.tabSend.addEventListener('click', () => switchTab('send'));
+  el.tabReceive.addEventListener('click', () => switchTab('receive'));
+
+  const closeName = () => {
+    el.nameModal.hidden = true;
+    document.body.classList.remove('modal-open');
+    document.getElementById('app').inert = false;
+    el.nameButton.focus();
+  };
+
+  const openName = () => {
+    el.nameInput.value = deviceName();
+    el.nameModal.hidden = false;
+    document.body.classList.add('modal-open');
+    document.getElementById('app').inert = true;
+    el.nameModal.querySelector('.dialog').scrollTop = 0;
+    el.nameInput.focus();
+    el.nameInput.select();
+  };
+
+  el.nameButton.addEventListener('click', openName);
+  el.nameClose.addEventListener('click', closeName);
+  el.nameCancel.addEventListener('click', closeName);
+  el.nameModal.addEventListener('click', (event) => {
+    if (event.target === el.nameModal) closeName();
+  });
+  el.nameForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const clean = el.nameInput.value.trim().slice(0, 32);
+    if (!clean) {
+      el.nameInput.focus();
+      return;
+    }
+    storage.set(STORAGE_NAME, clean);
+    el.deviceName.textContent = clean;
+    closeName();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !el.nameModal.hidden) closeName();
+  });
+
+  el.copyButton.addEventListener('click', async () => {
+    const full = el.shareAddress.dataset.full || el.shareAddress.textContent;
+    try {
+      await navigator.clipboard.writeText(full);
+      toast('Link copied');
+    } catch {
+      toast('Press and hold the link to copy');
+    }
+  });
+
+  el.shareDone.addEventListener('click', () => switchTab('receive'));
+
+  el.pinForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const pin = el.pinInput.value.replace(/\D/g, '');
+    if (pin.length !== 6) {
+      el.pinError.textContent = 'The PIN has six digits.';
+      el.pinError.hidden = false;
+      return;
+    }
+
+    const { status, body } = await json('/api/pin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin }),
+    });
+
+    if (status !== 200 || !body || !body.token) {
+      el.pinError.textContent = 'Wrong PIN. Check Settings → Security on the PC.';
+      el.pinError.hidden = false;
+      el.pinInput.classList.add('shake');
+      setTimeout(() => el.pinInput.classList.remove('shake'), 320);
+      el.pinInput.select();
+      return;
+    }
+
+    saveToken(body.token);
+    state.pc = body.pc || state.pc;
+    el.pinError.hidden = true;
+    el.pinInput.value = '';
+    await activate();
+  });
+
+  el.pinInput.addEventListener('input', () => {
+    el.pinInput.value = el.pinInput.value.replace(/\D/g, '').slice(0, 6);
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    health();
+    if (state.items.some((item) => item.status === 'queued' || item.status === 'uploading')) pump();
+  });
+
+  window.addEventListener('online', health);
+  window.addEventListener('offline', () => setStatus('offline', 'No connection'));
+
+  const start = () => {
+    el.deviceName.textContent = deviceName();
+    const fromUrl = new URLSearchParams(window.location.search).get('t');
+    if (fromUrl) {
+      saveToken(fromUrl);
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+    boot();
+    health();
+    setInterval(health, 6000);
+  };
+
+  start();
+})();

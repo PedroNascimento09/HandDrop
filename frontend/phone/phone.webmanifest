@@ -1,0 +1,18 @@
+{
+  "name": "FotoShare",
+  "short_name": "FotoShare",
+  "description": "Send photos to your PC over the local Wi-Fi. No app, no account, no cloud.",
+  "start_url": "/phone",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#EFEDE6",
+  "theme_color": "#2F5B4A",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

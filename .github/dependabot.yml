@@ -1,0 +1,17 @@
+version: 2
+updates:
+  # The module graph is small (zeroconf, go-qrcode, x/crypto, x/net), so a
+  # weekly pull request is enough to notice a security release without noise.
+  - package-ecosystem: gomod
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
+  # Actions pinned by major tag still need bumping when a runner deprecates a
+  # Node runtime, which is how this workflow silently starts failing.
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 5

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=FotoShare
+Comment=Share photos between your PC and phone over Wi-Fi
+Exec=fotoshare
+Icon=org.fotoshare.FotoShare
+Terminal=true
+Type=Application
+Categories=Network;FileTransfer;
+Keywords=photo;share;qr;wifi;transfer;

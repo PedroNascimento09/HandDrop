@@ -1,0 +1,242 @@
+package config
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/fotoshare/fotoshare/internal/pinauth"
+)
+
+// MaxBatchFiles is the number of parts one batch may contain. The byte limit
+// still governs the actual transfer; this keeps multipart parsing, previews
+// and archive creation bounded. It is deliberately generous: a normal phone
+// album selection is far smaller.
+const MaxBatchFiles = 1000
+
+// MaxUploadBytes is the whole multipart body limit for one batch. The phone
+// and the server enforce the same number; it is shown in the app and docs so
+// "how many photos?" has an honest answer instead of an accidental one.
+const MaxUploadBytes = 2 << 30
+
+type Config struct {
+	Port           int    `json:"port"`
+	BindLAN        bool   `json:"bind_lan"`
+	Hotkey         string `json:"hotkey"`
+	ReceiveHotkey  string `json:"receive_hotkey"`
+	Destination    string `json:"destination"`
+	SessionMinutes int    `json:"session_minutes"`
+	DropMinutes    int    `json:"drop_minutes"`
+	RememberDays   int    `json:"remember_days"`
+	DeviceName     string `json:"device_name"`
+	// SecurityMode makes every remote hand-off ask for the current six-digit
+	// Access PIN, in both directions, even when a phone has a remembered
+	// device cookie. It is opt-in and off by default.
+	SecurityMode bool `json:"security_mode"`
+	// ReceiveZip is the saved default for the Receive tab: store the next
+	// phone batch as one archive instead of loose photos. The per-code choice
+	// in the window overrides it without changing other sessions.
+	ReceiveZip bool `json:"receive_zip"`
+	// ReceiveFolder is the folder the user picked in the Windows folder dialog.
+	// Empty means the normal destination folder. It is remembered across
+	// hand-offs and only used as the default in the Save dialog.
+	ReceiveFolder string `json:"receive_folder"`
+	// SecurityPIN is the legacy plaintext field. It is read once for migration
+	// and is never written again; new saves use the salted scrypt fields below.
+	SecurityPIN string `json:"security_pin,omitempty"`
+	// SecurityPINHash and SecurityPINSalt are the only persisted form of the
+	// Access PIN. Empty means Security mode has no configured PIN.
+	SecurityPINHash string `json:"security_pin_hash,omitempty"`
+	SecurityPINSalt string `json:"security_pin_salt,omitempty"`
+}
+
+func Default() Config {
+	destination := ""
+	if home, err := os.UserHomeDir(); err == nil {
+		destination = filepath.Join(home, "Downloads", "FotoShare")
+	}
+	return Config{
+		Port:           8778,
+		BindLAN:        true,
+		Hotkey:         "Ctrl+Shift+V",
+		ReceiveHotkey:  "Ctrl+Shift+R",
+		Destination:    destination,
+		SessionMinutes: 10,
+		DropMinutes:    5,
+		RememberDays:   30,
+		DeviceName:     "FotoShare",
+		SecurityMode:   false,
+		ReceiveZip:     false,
+	}
+}
+
+func Path() (string, error) {
+	// Let the test harness and embedded launches choose an isolated config
+	// file. On Windows UserConfigDir uses the known-folder API and ignores
+	// AppData/XDG_CONFIG_HOME, so those environment variables are not enough
+	// to keep a test from rewriting the developer's own settings.
+	if override := os.Getenv("FOTOSHARE_CONFIG"); override != "" {
+		return override, nil
+	}
+	base, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, "FotoShare", "config.json"), nil
+}
+
+func Load() (Config, error) {
+	path, err := Path()
+	if err != nil {
+		return Default(), err
+	}
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			cfg := Default()
+			return cfg, cfg.Save()
+		}
+		return Default(), err
+	}
+
+	cfg := Default()
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return Default(), err
+	}
+	cfg = cfg.Normalize()
+	// Migrate an old config that still contains the PIN in plaintext. The
+	// migration is best effort: if the hash cannot be written, the in-memory
+	// config still uses the hash and the next successful Save completes it.
+	legacyPIN := cfg.SecurityPIN != ""
+	if pinauth.Valid(cfg.SecurityPIN) && cfg.SecurityPINHash == "" {
+		if salt, hash, err := pinauth.Hash(cfg.SecurityPIN); err == nil {
+			cfg.SecurityPINHash, cfg.SecurityPINSalt = hash, salt
+		}
+	}
+	cfg.SecurityPIN = ""
+	if legacyPIN {
+		// Persist the migration now; otherwise the plaintext would stay on
+		// disk until the owner happens to change another setting.
+		_ = cfg.Save()
+	}
+	return cfg, nil
+}
+
+// ValidPIN reports whether value is exactly six decimal digits. The PIN is
+// used as a local access code, not as a password for an online account.
+func ValidPIN(value string) bool {
+	return pinauth.Valid(value)
+}
+
+// HashPIN returns the persisted form of a PIN. Callers must validate the PIN
+// first; Hash also checks it defensively.
+func HashPIN(pin string) (salt, hash string, err error) {
+	return pinauth.Hash(pin)
+}
+
+// VerifyPIN reports whether a PIN matches a persisted salt/hash pair.
+func VerifyPIN(pin, salt, hash string) bool {
+	return pinauth.Verify(pin, salt, hash)
+}
+
+// PINSet reports whether this config has a usable Access PIN.
+func (c Config) PINSet() bool {
+	return pinauth.Valid(c.SecurityPIN) || pinauth.WellFormed(c.SecurityPINSalt, c.SecurityPINHash)
+}
+
+func (c Config) Normalize() Config {
+	if c.Port <= 0 || c.Port > 65535 {
+		c.Port = 8778
+	}
+	if c.SessionMinutes <= 0 {
+		c.SessionMinutes = 10
+	} else if c.SessionMinutes > 10080 {
+		c.SessionMinutes = 10080
+	}
+	if c.DropMinutes <= 0 {
+		c.DropMinutes = 5
+	} else if c.DropMinutes > 1440 {
+		c.DropMinutes = 1440
+	}
+	if c.RememberDays <= 0 {
+		c.RememberDays = 30
+	} else if c.RememberDays > 3650 {
+		c.RememberDays = 3650
+	}
+	if c.Hotkey == "" {
+		c.Hotkey = "Ctrl+Shift+V"
+	}
+	if c.ReceiveHotkey == "" {
+		c.ReceiveHotkey = "Ctrl+Shift+R"
+	}
+	if c.DeviceName == "" {
+		c.DeviceName = "FotoShare"
+	}
+	if c.Destination == "" {
+		c.Destination = Default().Destination
+	}
+	if c.SecurityPIN != "" && !ValidPIN(c.SecurityPIN) {
+		c.SecurityPIN = ""
+	}
+	if !pinauth.WellFormed(c.SecurityPINSalt, c.SecurityPINHash) {
+		c.SecurityPINSalt, c.SecurityPINHash = "", ""
+	}
+	return c
+}
+
+func (c Config) Save() error {
+	path, err := Path()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	// Never write the legacy plaintext field, even if a caller still has it in
+	// memory. A save made before migration simply omits the PIN and keeps the
+	// already-hashed pair.
+	clean := c
+	if pinauth.Valid(clean.SecurityPIN) && clean.SecurityPINHash == "" {
+		salt, hash, err := pinauth.Hash(clean.SecurityPIN)
+		if err != nil {
+			return err
+		}
+		clean.SecurityPINSalt, clean.SecurityPINHash = salt, hash
+	}
+	clean.SecurityPIN = ""
+	raw, err := json.MarshalIndent(clean, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".config-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+
+	if _, err := tmp.Write(append(raw, '\n')); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpName, path)
+}
+
+func (c Config) SessionTTL() time.Duration {
+	return time.Duration(c.SessionMinutes) * time.Minute
+}
+
+// DropTTL is how long a QR code stays valid, in either direction: the
+// screenshot's send card and the PC's receive card. Five minutes by default.
+func (c Config) DropTTL() time.Duration {
+	return time.Duration(c.DropMinutes) * time.Minute
+}

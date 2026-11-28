@@ -1,0 +1,430 @@
+// One QR per batch: PC to phone.
+
+package server
+
+import (
+	"archive/zip"
+	"encoding/json"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/fotoshare/fotoshare"
+	"github.com/fotoshare/fotoshare/internal/drops"
+	"github.com/fotoshare/fotoshare/internal/qr"
+	"github.com/fotoshare/fotoshare/internal/storage"
+)
+
+// handleDropCreate is the tray's path: one screenshot, one link. It answers
+// with the URL the popup turns into a QR code.
+func (s *Server) handleDropCreate(w http.ResponseWriter, r *http.Request) {
+	if rejectBodyTooLarge(w, r) {
+		return
+	}
+	s.tempMu.RLock()
+	defer s.tempMu.RUnlock()
+
+	s.sweep()
+
+	id := drops.NewID()
+	if id == "" {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not allocate a link"})
+		return
+	}
+
+	dir := filepath.Join(s.tempDir, "drops", id)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not store the photo"})
+		return
+	}
+
+	files, err := s.receiveParts(w, r, dir)
+	if err != nil {
+		os.RemoveAll(dir)
+		writeJSON(w, uploadStatus(err), map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+
+	drop := s.drops.Add(id, files)
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":        true,
+		"id":        drop.ID,
+		"url":       s.base() + "/d/" + drop.ID,
+		"qr":        "/d/" + drop.ID + "/qr.png",
+		"expiresAt": drop.ExpiresAt,
+		"count":     len(drop.Files),
+		"name":      drop.Files[0].Name,
+		"size":      drop.Files[0].Size,
+		"type":      drop.Files[0].Type,
+	})
+}
+
+func (s *Server) handleDropDelete(w http.ResponseWriter, r *http.Request) {
+	s.tempMu.RLock()
+	defer s.tempMu.RUnlock()
+	if drop, ok := s.drops.Remove(path.Base(r.PathValue("id"))); ok {
+		removeDropFiles(drop)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleDropPage(w http.ResponseWriter, r *http.Request) {
+	body, err := fs.ReadFile(fotoshare.DropFS, "frontend/drop/index.html")
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "page missing"})
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(body)
+}
+
+// handleDropScan is the phone's first call after opening a QR. It is allowed
+// before the PIN and deliberately reveals only the gate state, never a file
+// name or a path. This is what lets the PC say "QR code scanned" while the
+// phone is still typing the PIN.
+func (s *Server) handleDropScan(w http.ResponseWriter, r *http.Request) {
+	drop, ok := s.drops.Scan(path.Base(r.PathValue("id")))
+	if !ok {
+		writeJSON(w, http.StatusGone, map[string]any{"ok": false, "error": "expired"})
+		return
+	}
+	s.pinKey(w, r)
+	payload := s.dropGatePayload(drop)
+	payload["ok"] = true
+	payload["security"] = s.security.Load()
+	payload["expiresAt"] = drop.ExpiresAt
+	writeJSON(w, http.StatusOK, payload)
+}
+
+// handleDropUnlock validates the PIN for this phone and adds its trusted
+// cookie to the drop. Several phones may prove the same PIN; only the phone
+// that runs out of tries is blocked, never the code or the owner's PIN.
+func (s *Server) handleDropUnlock(w http.ResponseWriter, r *http.Request) {
+	id := path.Base(r.PathValue("id"))
+	drop, ok := s.drops.Get(id)
+	if !ok {
+		writeJSON(w, http.StatusGone, map[string]any{"ok": false, "error": "expired"})
+		return
+	}
+	if !s.security.Load() {
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"ok": false, "security": false, "error": "no PIN required",
+		})
+		return
+	}
+	if cookie, err := r.Cookie(deviceCookie); err == nil && drop.Allows(cookie.Value) && s.trust.Valid(cookie.Value, s.session.Token()) {
+		payload := s.dropGatePayload(drop)
+		payload["ok"] = true
+		payload["security"] = true
+		payload["expiresAt"] = drop.ExpiresAt
+		writeJSON(w, http.StatusOK, payload)
+		return
+	}
+
+	key := s.pinKey(w, r)
+	if blocked, _, retryAfter := s.pinGuard.status(key); blocked {
+		writePINRequired(w, 0, true, retryAfter)
+		return
+	}
+
+	var body struct {
+		Pin string `json:"pin"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "security": true, "error": "invalid body"})
+		return
+	}
+
+	if !s.session.Authorize("", strings.TrimSpace(body.Pin)) {
+		blocked, attemptsLeft, retryAfter := s.pinGuard.fail(key)
+		writePINRequired(w, attemptsLeft, blocked, retryAfter)
+		return
+	}
+
+	s.pinGuard.reset(key)
+	device := s.trust.Issue(s.session.Token())
+	updated, live := s.drops.Authorize(id, device)
+	if !live {
+		s.trust.Revoke(device)
+		writeJSON(w, http.StatusGone, map[string]any{"ok": false, "error": "expired"})
+		return
+	}
+	s.setDeviceCookie(w, device)
+	payload := s.dropGatePayload(updated)
+	payload["ok"] = true
+	payload["security"] = true
+	payload["expiresAt"] = updated.ExpiresAt
+	writeJSON(w, http.StatusOK, payload)
+}
+
+// handleDropStatus is loopback-only. It gives the PC the live handshake state
+// without exposing it to the phone or adding it to every gallery response.
+func (s *Server) handleDropStatus(w http.ResponseWriter, r *http.Request) {
+	drop, ok := s.drops.Get(path.Base(r.PathValue("id")))
+	if !ok {
+		writeJSON(w, http.StatusGone, map[string]any{"ok": false, "error": "expired"})
+		return
+	}
+	payload := s.dropGatePayload(drop)
+	payload["ok"] = true
+	payload["id"] = drop.ID
+	payload["security"] = s.security.Load()
+	payload["opened"] = drop.Opened
+	payload["claims"] = drop.Claims
+	payload["expiresAt"] = drop.ExpiresAt
+	writeJSON(w, http.StatusOK, payload)
+}
+
+func (s *Server) handleDropAsset(name, contentType string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		body, err := fs.ReadFile(fotoshare.DropFS, "frontend/drop/"+name)
+		if err != nil {
+			writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "not found"})
+			return
+		}
+		// The page HTML is no-store and these files change with the binary.
+		// A long cache here leaves a phone running last version's script after
+		// an update, which can hide UI changes or break a new endpoint, so the
+		// ETag makes it a cheap revalidation instead of a full download.
+		writeStatic(w, r, body, contentType)
+	}
+}
+
+func (s *Server) handleDropState(w http.ResponseWriter, r *http.Request) {
+	id := path.Base(r.PathValue("id"))
+	if _, ok := s.allowDrop(w, r, id); !ok {
+		return
+	}
+	s.sweep()
+
+	drop, ok := s.drops.Open(id)
+	if !ok {
+		writeJSON(w, http.StatusGone, map[string]any{"ok": false, "error": "expired"})
+		return
+	}
+
+	first := drop.Files[0]
+	files := make([]map[string]any, 0, len(drop.Files))
+	for index, file := range drop.Files {
+		files = append(files, map[string]any{
+			"index":   index,
+			"name":    file.Name,
+			"size":    file.Size,
+			"type":    file.Type,
+			"url":     "/d/" + drop.ID + "/photo?i=" + strconv.Itoa(index),
+			"preview": "/d/" + drop.ID + "/photo?i=" + strconv.Itoa(index) + "&preview=1",
+		})
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":        true,
+		"pc":        s.session.Name(),
+		"name":      first.Name,
+		"size":      first.Size,
+		"type":      first.Type,
+		"count":     len(drop.Files),
+		"files":     files,
+		"claims":    drop.Claims,
+		"opened":    drop.Opened,
+		"expiresAt": drop.ExpiresAt,
+	})
+}
+
+// handleDropPhoto serves one photo from a multi-photo drop. The default is
+// still the first file, so old links keep working.
+// handleDropZip gives a large batch one download instead of asking a phone
+// browser to start dozens of separate downloads, which mobile browsers
+// routinely block. Files are stored, not compressed: JPEG/HEIC payloads are
+// already compressed and the phone only has to unpack names.
+func (s *Server) handleDropZip(w http.ResponseWriter, r *http.Request) {
+	dropID := path.Base(r.PathValue("id"))
+	if _, ok := s.allowDrop(w, r, dropID); !ok {
+		return
+	}
+	s.tempMu.RLock()
+	defer s.tempMu.RUnlock()
+	drop, ok := s.drops.Retain(dropID)
+	if !ok {
+		writeJSON(w, http.StatusGone, map[string]any{"ok": false, "error": "expired"})
+		return
+	}
+	defer s.drops.Release(dropID)
+
+	zipPath := filepath.Join(filepath.Dir(drop.Files[0].Path), ".fotoshare.zip")
+	lockValue, _ := s.zipLocks.LoadOrStore(dropID, &sync.Mutex{})
+	zipLock := lockValue.(*sync.Mutex)
+	zipLock.Lock()
+	buildErr := ensureDropZip(drop, zipPath)
+	zipLock.Unlock()
+	if buildErr != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not prepare archive"})
+		return
+	}
+
+	handle, err := os.Open(zipPath)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not read archive"})
+		return
+	}
+	defer handle.Close()
+
+	info, err := handle.Stat()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "read failed"})
+		return
+	}
+
+	name := fmt.Sprintf("fotoshare-%d-photos.zip", len(drop.Files))
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", "attachment; filename=\""+name+"\"")
+	w.Header().Set("Cache-Control", "private, max-age=300")
+	http.ServeContent(w, r, name, info.ModTime(), handle)
+}
+
+func ensureDropZip(drop drops.Drop, target string) error {
+	if info, err := os.Stat(target); err == nil && info.Size() > 0 {
+		return nil
+	}
+
+	tmp := target + ".part"
+	_ = os.Remove(tmp)
+	file, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	success := false
+	defer func() {
+		file.Close()
+		if !success {
+			os.Remove(tmp)
+		}
+	}()
+
+	writer := zip.NewWriter(file)
+	used := make(map[string]bool, len(drop.Files))
+	for index, entry := range drop.Files {
+		name := storage.SafeBase(entry.Name)
+		if used[name] {
+			ext := filepath.Ext(name)
+			name = strings.TrimSuffix(name, ext) + "-" + strconv.Itoa(index) + ext
+		}
+		used[name] = true
+
+		part, err := writer.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store, Modified: time.Now()})
+		if err != nil {
+			return err
+		}
+		source, err := os.Open(entry.Path)
+		if err != nil {
+			return err
+		}
+		_, copyErr := io.Copy(part, source)
+		source.Close()
+		if copyErr != nil {
+			return copyErr
+		}
+	}
+
+	if err := writer.Close(); err != nil {
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, target); err != nil {
+		return err
+	}
+	success = true
+	return nil
+}
+
+func (s *Server) handleDropPhoto(w http.ResponseWriter, r *http.Request) {
+	dropID := path.Base(r.PathValue("id"))
+	if _, ok := s.allowDrop(w, r, dropID); !ok {
+		return
+	}
+	s.tempMu.RLock()
+	defer s.tempMu.RUnlock()
+	drop, ok := s.drops.Retain(dropID)
+	if !ok {
+		writeJSON(w, http.StatusGone, map[string]any{"ok": false, "error": "expired"})
+		return
+	}
+	defer s.drops.Release(dropID)
+
+	index := 0
+	if raw := r.URL.Query().Get("i"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 0 || parsed >= len(drop.Files) {
+			writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "no such photo"})
+			return
+		}
+		index = parsed
+	}
+
+	file := drop.Files[index]
+	if r.URL.Query().Get("preview") == "1" {
+		if preview, previewType, ok := s.store.PreviewFor(file.Path); ok {
+			serveInline(w, r, preview, filepath.Base(preview), previewType)
+			return
+		}
+	}
+	serveInline(w, r, file.Path, file.Name, file.Type)
+}
+
+func (s *Server) handleDropQR(w http.ResponseWriter, r *http.Request) {
+	drop, ok := s.drops.Get(path.Base(r.PathValue("id")))
+	if !ok {
+		writeJSON(w, http.StatusGone, map[string]any{"ok": false, "error": "expired"})
+		return
+	}
+
+	png, err := qr.PNG(s.base()+"/d/"+drop.ID, 512)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "qr failed"})
+		return
+	}
+
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(png)
+}
+
+func (s *Server) handleDropClaim(w http.ResponseWriter, r *http.Request) {
+	id := path.Base(r.PathValue("id"))
+	if _, ok := s.allowDrop(w, r, id); !ok {
+		return
+	}
+	drop, ok := s.drops.Claim(id)
+	if !ok {
+		writeJSON(w, http.StatusGone, map[string]any{"ok": false, "error": "expired"})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "claims": drop.Claims, "expiresAt": drop.ExpiresAt})
+}
+
+func (s *Server) handleDropDiscard(w http.ResponseWriter, r *http.Request) {
+	id := path.Base(r.PathValue("id"))
+	if _, ok := s.allowDrop(w, r, id); !ok {
+		return
+	}
+	if drop, ok := s.drops.Remove(id); ok {
+		removeDropFiles(drop)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}

@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#EFEDE6" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#0E1310" media="(prefers-color-scheme: dark)" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="FotoShare" />
+<meta name="format-detection" content="telephone=no" />
+<title>FotoShare — Send to the PC</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml" />
+<link rel="manifest" href="manifest.webmanifest" />
+<meta name="mobile-web-app-capable" content="yes" />
+<link rel="stylesheet" href="style.css" />
+<link rel="stylesheet" href="/theme.css" />
+<script src="/theme.js"></script>
+</head>
+<body class="surface-guest">
+
+<main id="app">
+
+  <noscript class="noscript">FotoShare needs JavaScript enabled to send photos.</noscript>
+
+  <header class="topbar">
+    <div class="wordmark">
+      <span class="mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+          <path d="M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15" />
+          <circle cx="12" cy="12" r="2.15" fill="currentColor" stroke="none" />
+        </svg>
+      </span>
+      <span class="wordmarkText">
+        <strong>Foto<em>Share</em></strong>
+        <small>Local transfer</small>
+      </span>
+    </div>
+
+    <div class="status" id="status" data-state="connecting">
+      <span class="dot" aria-hidden="true"></span>
+      <span id="pcName">Connecting</span>
+    </div>
+
+    <button class="themeToggle" data-theme-toggle type="button" aria-label="Switch to dark theme" title="Switch to dark theme">
+      <svg class="sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4" />
+      </svg>
+      <svg class="moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M20.4 14.2A8.5 8.5 0 0 1 9.8 3.6a8.5 8.5 0 1 0 10.6 10.6Z" />
+      </svg>
+    </button>
+
+    <button class="name" id="nameButton" type="button" aria-label="Change this device name">
+      <span id="deviceName">Phone</span>
+      <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 20h4l10-10-4-4L4 16v4z" />
+      </svg>
+    </button>
+  </header>
+
+  <section class="view" id="viewSend">
+    <h1>Send to the PC</h1>
+    <p class="sub">Take a photo or choose from your library. Sending starts right away.</p>
+
+    <button class="button primary" id="cameraButton" type="button">
+      <span class="icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 7h3l1.5-2h7L17 7h3v12H4z" />
+          <circle cx="12" cy="13" r="3.4" />
+        </svg>
+      </span>
+      <span>Take a photo</span>
+    </button>
+
+    <button class="button secondary" id="libraryButton" type="button">
+      <span class="icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="7" y="5" width="14" height="14" />
+          <path d="M4 8v11h11" />
+          <path d="m9 16 3.5-3.5 2.5 2.2 2-1.7L21 16" />
+        </svg>
+      </span>
+      <span>Choose photos</span>
+    </button>
+
+    <div class="links">
+      <button type="button" data-accept="video/*">Videos</button>
+      <span aria-hidden="true">·</span>
+      <button type="button" data-accept="*/*">Any file</button>
+      <span aria-hidden="true">·</span>
+      <button type="button" id="shareButton">Invite a phone</button>
+    </div>
+
+    <ul class="queue" id="queue" aria-live="polite"></ul>
+
+    <p class="hint" id="keepOpen" hidden>Keep this page open until the send finishes.</p>
+  </section>
+
+  <section class="view hidden" id="viewReceive">
+    <h1>From the PC</h1>
+    <p class="sub" id="receiveSub">Nothing from the PC yet. Files you receive will appear here.</p>
+
+    <ul class="files" id="files"></ul>
+
+    <button class="button secondary" id="shareButtonAlt" type="button">Invite a phone</button>
+  </section>
+
+  <section class="view center hidden" id="viewDone">
+    <div class="tick" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m5 12 5 5L20 6" />
+      </svg>
+    </div>
+    <h1 id="doneTitle">Sent to the PC</h1>
+    <p class="sub" id="doneSub">Saved on the PC.</p>
+
+    <button class="button primary" id="moreButton" type="button">Send more</button>
+
+    <div class="card" id="installCard" hidden>
+      <strong>One tap next time</strong>
+      <span id="installHow">Add this page to your home screen.</span>
+    </div>
+  </section>
+
+  <section class="view center hidden" id="viewShare">
+    <h1>Invite another phone</h1>
+    <p class="sub">Open the link on the other phone. The Access PIN is set in Settings → Security on the PC and is never shown here.</p>
+
+    <div class="card pinCard">
+      <span class="pinLabel">Link</span>
+      <div class="pinAddress" id="shareAddress">http://127.0.0.1:8778</div>
+    </div>
+
+    <button class="button secondary" id="copyButton" type="button">Copy link</button>
+    <button class="button primary" id="shareDone" type="button">Done</button>
+  </section>
+
+  <section class="view hidden" id="viewPin">
+    <h1>Access PIN</h1>
+    <p class="sub">Enter the PIN set in Settings → Security on the PC. It is never shown on this screen.</p>
+
+    <form id="pinForm" class="pinForm" autocomplete="off">
+      <input
+        id="pinInput"
+        class="pinInput"
+        type="password"
+        inputmode="numeric"
+        pattern="[0-9]*"
+        maxlength="6"
+        placeholder="••••••"
+        aria-label="Six digit PIN"
+        autocomplete="one-time-code"
+      />
+      <button class="button primary" type="submit">Open</button>
+    </form>
+    <p class="error" id="pinError" role="alert" hidden></p>
+  </section>
+
+  <nav class="tabs hidden" id="tabs">
+    <button type="button" id="tabSend" class="tab active">Send</button>
+    <button type="button" id="tabReceive" class="tab">Receive</button>
+  </nav>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+
+</main>
+
+<div class="overlay" id="nameModal" hidden>
+  <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="nameTitle">
+    <div class="dialogHead">
+      <div>
+        <p class="eyebrow">This phone</p>
+        <h2 id="nameTitle">Name this phone</h2>
+      </div>
+      <button class="iconButton" id="nameClose" type="button" aria-label="Cancel renaming">×</button>
+    </div>
+    <p class="dialogLead">The PC sees this name when you send photos.</p>
+    <form id="nameForm" class="nameForm" autocomplete="off">
+      <label class="fieldLabel" for="nameInput">Phone name</label>
+      <input class="textInput" id="nameInput" type="text" maxlength="32" autocomplete="off" />
+      <div class="dialogActions">
+        <button class="button secondary" id="nameCancel" type="button">Cancel</button>
+        <button class="button primary" type="submit">Save name</button>
+      </div>
+    </form>
+  </section>
+</div>
+
+<input type="file" id="fileCamera" accept="image/*" capture="environment" hidden />
+<input type="file" id="fileLibrary" accept="image/*" multiple hidden />
+<input type="file" id="fileAny" multiple hidden />
+
+<script src="app.js"></script>
+</body>
+</html>

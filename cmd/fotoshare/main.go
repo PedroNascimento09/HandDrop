@@ -1,0 +1,357 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/fotoshare/fotoshare/internal/applog"
+	"github.com/fotoshare/fotoshare/internal/config"
+	"github.com/fotoshare/fotoshare/internal/discovery"
+	"github.com/fotoshare/fotoshare/internal/imageconv"
+	"github.com/fotoshare/fotoshare/internal/native"
+	"github.com/fotoshare/fotoshare/internal/netif"
+	"github.com/fotoshare/fotoshare/internal/pair"
+	"github.com/fotoshare/fotoshare/internal/qr"
+	"github.com/fotoshare/fotoshare/internal/server"
+	"github.com/fotoshare/fotoshare/internal/session"
+	"github.com/fotoshare/fotoshare/internal/storage"
+	"github.com/fotoshare/fotoshare/internal/trust"
+)
+
+func main() {
+	args := os.Args[1:]
+	if len(args) > 0 && args[0] == "discover" {
+		runDiscover(args[1:])
+		return
+	}
+	runServe(args)
+}
+
+func runServe(args []string) {
+	// A double-clicked binary has no console. This file is the only place a
+	// failed start, a refused port or a broken folder can be explained later.
+	if configPath, err := config.Path(); err == nil {
+		if logPath, err := applog.Setup(configPath); err == nil {
+			defer applog.Close()
+			log.Printf("logging to %s", logPath)
+		} else {
+			log.Printf("log file: %v", err)
+		}
+	}
+
+	cleanupStaleTempDirs(24 * time.Hour)
+
+	cfg, err := config.Load()
+	if err != nil {
+		log.Printf("config: %v", err)
+	}
+
+	flags := flag.NewFlagSet("fotoshare", flag.ExitOnError)
+	port := flags.Int("port", cfg.Port, "port to listen on")
+	lan := flags.Bool("lan", cfg.BindLAN, "accept connections from the local network")
+	dir := flags.String("dir", cfg.Destination, "folder for received files")
+	announce := flags.Bool("announce", true, "announce the service with mDNS")
+	flags.Parse(args)
+
+	cfg.Port = *port
+	cfg.BindLAN = *lan
+	cfg.Destination = *dir
+	cfg = cfg.Normalize()
+
+	converter := imageconv.New()
+	if !converter.Available() {
+		log.Printf("heic conversion unavailable: no heif-convert, magick, ffmpeg or sips on PATH")
+	}
+
+	store, err := storage.New(cfg.Destination, converter)
+	if err != nil {
+		log.Fatalf("storage: %v", err)
+	}
+
+	sess := session.New(cfg.DeviceName, cfg.SessionTTL())
+	trusted := trust.New(time.Duration(cfg.RememberDays) * 24 * time.Hour)
+
+	pairPath := ""
+	if configPath, err := config.Path(); err == nil {
+		pairPath = filepath.Join(filepath.Dir(configPath), "paired.json")
+	}
+	pairs, err := pair.New(pairPath, time.Duration(cfg.RememberDays)*24*time.Hour)
+	if err != nil {
+		log.Printf("paired phones: %v", err)
+	}
+
+	host := "127.0.0.1"
+	advertised := "127.0.0.1"
+	if cfg.BindLAN {
+		host = "0.0.0.0"
+		if ip := netif.LANIP(); ip != "" {
+			advertised = ip
+		}
+	}
+
+	for offset := 0; offset < 10; offset++ {
+		port := cfg.Port + offset
+		if existingInstance(port) {
+			fmt.Printf("\n  FotoShare is already running.\n  App window: http://127.0.0.1:%d/desktop/\n\n", port)
+			return
+		}
+	}
+
+	listener, actualPort, err := listenWithFallback(host, cfg.Port)
+	if err != nil {
+		log.Fatalf("listen: %v", err)
+	}
+	cfg.Port = actualPort
+	baseURL := fmt.Sprintf("http://%s:%d", advertised, actualPort)
+	windowURL := fmt.Sprintf("http://127.0.0.1:%d", actualPort)
+	handler := server.New(cfg, sess, store, trusted, pairs, baseURL)
+	defer handler.Close()
+
+	srv := &http.Server{
+		Addr:              listener.Addr().String(),
+		Handler:           handler.Handler(),
+		ReadHeaderTimeout: 15 * time.Second,
+		// A 2 GiB transfer can legitimately take hours on a slow phone or
+		// Wi-Fi link. Slowloris is covered by ReadHeaderTimeout; these bounds
+		// stop a stuck request without cutting a large, active transfer.
+		ReadTimeout:    6 * time.Hour,
+		WriteTimeout:   6 * time.Hour,
+		IdleTimeout:    120 * time.Second,
+		MaxHeaderBytes: 64 << 10,
+	}
+
+	if native.Available() {
+		if err := native.Start(native.Options{
+			BaseURL:       baseURL,
+			Hotkey:        cfg.Hotkey,
+			ReceiveHotkey: cfg.ReceiveHotkey,
+			Destination:   cfg.Destination,
+		}); err != nil {
+			log.Printf("tray: %v", err)
+		} else {
+			defer native.Stop()
+			handler.SetHotkeyUpdater(native.SetHotkeys)
+		}
+	}
+
+	var advertiser *discovery.Advertiser
+	var advertiserMu sync.Mutex
+	if *announce {
+		advertiser, err = discovery.Advertise(discovery.Service{
+			Name:    cfg.DeviceName,
+			Port:    actualPort,
+			Version: server.Version,
+		})
+		if err != nil {
+			log.Printf("mdns: %v", err)
+		}
+	}
+
+	fmt.Print(banner(windowURL, handler.PhoneURL(), cfg.Destination, listener.Addr().String(), advertiser != nil, converter.Name()))
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go watchNetwork(ctx, handler, cfg.BindLAN, advertised, actualPort, func() {
+		if !*announce {
+			return
+		}
+		advertiserMu.Lock()
+		defer advertiserMu.Unlock()
+		if advertiser != nil {
+			advertiser.Stop()
+		}
+		next, err := discovery.Advertise(discovery.Service{
+			Name:    cfg.DeviceName,
+			Port:    actualPort,
+			Version: server.Version,
+		})
+		if err != nil {
+			log.Printf("mdns after network change: %v", err)
+			advertiser = nil
+			return
+		}
+		advertiser = next
+	})
+
+	go func() {
+		if err := srv.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Printf("serve: %v", err)
+			stop()
+		}
+	}()
+
+	<-ctx.Done()
+
+	advertiserMu.Lock()
+	if advertiser != nil {
+		advertiser.Stop()
+	}
+	advertiserMu.Unlock()
+
+	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	srv.Shutdown(shutdown)
+}
+
+// cleanupStaleTempDirs removes staging folders left behind by a crash or a
+// power loss. A running instance owns its current folder; the age check keeps
+// a second instance from deleting a transfer that is still in progress.
+func cleanupStaleTempDirs(maxAge time.Duration) {
+	patterns := []string{
+		filepath.Join(os.TempDir(), "fotoshare-share-*"),
+		filepath.Join(os.TempDir(), "fotoshare-previews"),
+	}
+	for _, pattern := range patterns {
+		matches, err := filepath.Glob(pattern)
+		if err != nil {
+			continue
+		}
+		for _, path := range matches {
+			info, err := os.Stat(path)
+			if err != nil || !info.IsDir() || time.Since(info.ModTime()) < maxAge {
+				continue
+			}
+			if err := os.RemoveAll(path); err != nil {
+				log.Printf("cleanup %s: %v", path, err)
+				continue
+			}
+			log.Printf("removed stale temporary folder %s", path)
+		}
+	}
+}
+
+func runDiscover(args []string) {
+	flags := flag.NewFlagSet("discover", flag.ExitOnError)
+	timeout := flags.Duration("timeout", 5*time.Second, "how long to look for services")
+	name := flags.String("name", "", "only this instance name")
+	flags.Parse(args)
+
+	services, err := discovery.Find(*timeout, *name)
+	if err != nil {
+		log.Fatalf("discover: %v", err)
+	}
+
+	if len(services) == 0 {
+		fmt.Println("no FotoShare service found on this network")
+		return
+	}
+
+	for _, service := range services {
+		address := service.URL
+		if address == "" {
+			address = fmt.Sprintf("http://%s:%d", service.IP, service.Port)
+		}
+		fmt.Printf("%s  %s  version %s\n", service.Name, address, service.Version)
+	}
+}
+
+func existingInstance(port int) bool {
+	client := &http.Client{Timeout: 700 * time.Millisecond}
+	response, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/health", port))
+	if err != nil {
+		return false
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return false
+	}
+	var body struct {
+		App string `json:"app"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&body); err != nil {
+		return false
+	}
+	return body.App == "FotoShare"
+}
+
+func listenWithFallback(host string, preferred int) (net.Listener, int, error) {
+	var lastErr error
+	for offset := 0; offset < 10; offset++ {
+		port := preferred + offset
+		if port < 1 || port > 65535 {
+			break
+		}
+		listener, err := net.Listen("tcp", fmt.Sprintf("%s:%d", host, port))
+		if err == nil {
+			if offset > 0 {
+				log.Printf("port %d is busy; using %d", preferred, port)
+			}
+			return listener, port, nil
+		}
+		lastErr = err
+	}
+	return nil, 0, lastErr
+}
+
+func watchNetwork(ctx context.Context, handler *server.Server, lan bool, initial string, port int, onNetworkChange func()) {
+	if !lan {
+		return
+	}
+	last := initial
+	ticker := time.NewTicker(20 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			ip := netif.LANIP()
+			if ip == "" || ip == last {
+				continue
+			}
+			last = ip
+			next := fmt.Sprintf("http://%s:%d", ip, port)
+			handler.SetBaseURL(next)
+			log.Printf("network changed; new phone links use %s", next)
+			if onNetworkChange != nil {
+				onNetworkChange()
+			}
+		}
+	}
+}
+
+func banner(windowURL, phoneURL, destination, listener string, announced bool, converter string) string {
+	conversion := "disabled"
+	if converter != "" {
+		conversion = converter
+	}
+
+	detection := "announced with mDNS"
+	if !announced {
+		detection = "mDNS unavailable"
+	}
+
+	scan := "  Scan this code with the phone camera to open FotoShare:\n\n"
+	if code, err := qr.Text(phoneURL); err == nil {
+		scan += indent(code, "  ") + "\n"
+	} else {
+		scan = ""
+	}
+
+	return fmt.Sprintf(
+		"\n  FotoShare %s\n\n  App window:     %s/desktop/\n  Phone link:     %s\n%s  Saving to:      %s\n  Listening on:   %s\n  HEIC preview:   %s\n  Discovery:      %s\n  Access PIN:     set in Settings → Security\n\n  Press Ctrl+C to stop.\n\n",
+		server.Version, windowURL, phoneURL, scan, destination, listener, conversion, detection,
+	)
+}
+
+func indent(text, prefix string) string {
+	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
+	for i := range lines {
+		lines[i] = prefix + lines[i]
+	}
+	return strings.Join(lines, "\n")
+}

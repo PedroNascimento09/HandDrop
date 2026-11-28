@@ -1,0 +1,166 @@
+# Architecture
+
+One process, one port, no dependencies beyond the Go standard library, a QR
+encoder and an mDNS library.
+
+```
+                     ┌──────────────────────────────────────┐
+   browser           │            fotoshare.exe             │
+  (this machine)     │                                      │
+  ┌───────────┐      │  ┌──────────────┐   ┌─────────────┐  │
+  │ /desktop/ │◄─────┼─►│   server     │──►│   session   │  │
+  └───────────┘      │  │  (net/http)  │   │ token, PIN  │  │
+                     │  │              │   │ shared      │  │
+  ┌───────────┐      │  │  middleware  │   │ received    │  │
+  │  /        │◄─────┼─►│  localOnly   │   └──────┬──────┘  │
+  │ (phone)   │      │  └──────┬───────┘          │         │
+  └───────────┘      │         │                  │         │
+                     │         ▼                  ▼         │
+                     │  ┌──────────────┐   ┌─────────────┐  │
+                     │  │  /qr.png     │   │   storage   │  │
+                     │  │  qr encoder  │   │  streaming  │  │
+                     │  └──────────────┘   │  sniffing   │  │
+                     └──────────────────────┴─────────────┘
+```
+
+## Layers
+
+| Package | Responsibility |
+|---|---|
+| `cmd/fotoshare` | Flags, interface selection, listener, graceful shutdown |
+| `internal/server` | Routes, headers, authorization, rate limiting, multipart streaming |
+| `internal/session` | Token, salted Access PIN hash, sliding expiry, shared and received file lists |
+| `internal/drops` | One 128-bit link per photo batch, five minute TTL, claim and discard |
+| `internal/inbox` | One-use receive codes the PC shows to ask a phone for photos |
+| `internal/pair` | Linked phones: hashed 32-byte tokens, sliding expiry, revocation |
+| `internal/storage` | Streaming writes, preview thumbnails, magic byte detection, duplicate hashing |
+| `internal/netif` | Chooses a private IPv4 address and ignores virtual adapters |
+| `internal/qr` | PNG encoding and the terminal ASCII code |
+| `internal/imageconv` | HEIC to JPEG, container and EXIF orientation |
+| `internal/trust` | Remembered devices, bound to the current session token |
+| `internal/discovery` | mDNS announcement and browsing |
+| `internal/native` | Windows tray, menu, two global hotkeys and the QR card behind the `native` tag |
+| `internal/config` | JSON preferences in the user config directory |
+| `internal/hotkey` | Shared parser and canonical spelling for recorded global shortcuts |
+
+## Request flow
+
+**Phone reads the QR.** The code contains `http://<ip>:<port>/?t=<token>`. The
+mobile client exchanges that token at `GET /api/session?t=...` for an HttpOnly
+`fotoshare_session` cookie, keeps the token only in memory, and removes it from
+the address bar so a screenshot of the page does not leak it. The query form
+remains for compatibility; API requests use the cookie.
+
+**Phone uploads.** `POST /api/upload` with the raw body and two headers: the
+device name and the original filename. The session cookie selects the session.
+The server streams the body to a temporary file while hashing it, inspects the
+first sixteen bytes to decide the real extension, then renames it into place.
+
+**Phone downloads.** `GET /api/files` returns the shared list with ready-made
+URLs. `GET /f/{id}?preview=1` serves a generated JPEG thumbnail and
+`GET /f/{id}` serves the original. A batch QR's save sheet preloads the files
+and offers the native share sheet when the browser exposes it; otherwise it
+downloads each file.
+
+**The desktop window.** It has two tabs and talks to loopback-only routes. Those
+routes also validate `Host`/`Origin`/`Sec-Fetch-Site` and reject proxy-forwarded
+requests, so a page from another origin cannot borrow the loopback address.
+**Send** posts the whole selection to `/api/drop`, then shows `/d/<id>/qr.png`;
+**Receive** posts to `/api/receive`, polls `/api/receive/<id>` and can cancel
+it. `/api/state` feeds the compact arrivals strip and the settings drawer;
+`/api/received/open` reveals the folder and `/api/logs/open` opens
+`fotoshare.log` beside `config.json`. A request from any other address gets
+403, which is why the tray opens `127.0.0.1/desktop/`, not the LAN URL.
+
+**A returning phone.** After a correct Access PIN the server sets two HttpOnly
+cookies: `fotoshare_session` for API authentication and `fotoshare_device`, a
+trusted-device cookie bound to the current session token. The next visit uses
+the cookie instead of the Access PIN; a share reset or a PIN change rotates the
+token and every remembered browser loses access at once. Trusted device records
+are in memory and last only while FotoShare runs; a linked `/phone` browser has
+its own persistent pairing cookie.
+
+**One batch, one link.** The Windows tray or the Send tab posts the whole
+selection to `POST /api/drop` over loopback. The server streams every part into
+`<temp>/drops/<id>`, keeps a `drops.Drop` in memory, and answers with `/d/<id>`,
+a count and `/d/<id>/qr.png`. The tray renders that URL as a QR with the
+in-process encoder, so no link is ever shared between two batches. The phone
+sees a compact save sheet: `/d/<id>/state` for the files and deadline,
+`/d/<id>/photo?i=N` for each image, `/d/<id>/claim` when Save is tapped and
+`/d/<id>/discard` when it is refused. Closing the card calls
+`DELETE /api/drop/<id>`, which drops the entry and removes the folder.
+
+**The PIN gate.** With Security mode on, a drop or receive code is not enough by
+itself. Opening the page calls `/d/<id>/scan` or `/r/<id>/scan` (state only,
+never file names), which is what moves the PC from its QR to **QR code
+scanned**. The phone posts the six-digit Access PIN to `/unlock`; each phone
+gets a signed HttpOnly attempt cookie, and a wrong value counts against that
+phone only. A client that keeps no cookie falls back to its source IP, so two
+browsers behind one IP keep separate budgets while a cookieless client cannot
+mint endless identities. The fifth wrong try gives that phone a two-minute 429
+cooldown. A correct value adds that phone's device cookie to the
+code's device set: any number of phones that know the PIN can join the same
+drop or receive code, and one phone's failures never invalidate the PIN, lock
+the code, or stop another phone. The PIN is never included in API responses,
+logs, the QR, or the desktop DOM.
+
+**A receive code for the PC.** The Receive tab's **Generate a code**, the tray icon
+and `Ctrl+Shift+R` post to `POST /api/receive` over loopback. The server
+registers an `inbox.Request` with a 128-bit id and a five minute deadline, and
+the tray draws `http://<ip>:<port>/r/<id>` as a paper card. The phone opens
+`/r/<id>` (a single page that tries the gallery picker immediately) and posts
+the chosen photos to `POST /r/<id>/send`. Each one is streamed into the
+request's staging folder with `storage.SaveInto`; the request becomes `pending`,
+not saved. The card listens to `GET /api/receive/<id>/events` (Server-Sent
+Events with changed-payload suppression) and falls back to polling
+`GET /api/receive/<id>` (with a conditional ETag) until it sees `done`. Save
+first compares each staged file with the destination by size and SHA-256 and
+drops the ones whose bytes are already there (that is what stopped
+`photo (1).jpg` from appearing on the second send), then applies the folder and
+ZIP choice, moves the originals into place, updates the request after every
+successful move, and only marks it committed after the destination write
+succeeded. Only then does the
+native PC ask “Copy them to the clipboard?”. The phone's `/r/<id>/state` never
+includes a path. The X or the countdown calls `DELETE /api/receive/<id>`, and a
+second upload answers 409.
+
+**A phone that stays linked.** The first completed receive code calls
+`pair.Issue` and sets `fotoshare_phone`: a 32-byte token in an HttpOnly,
+SameSite=Lax cookie. Only its SHA-256 hash is written to `paired.json` in the
+config directory. `GET /phone` serves the stable page; `GET /api/phone` tells
+it whether the cookie is still valid; `POST /api/phone/upload` streams into the
+same `storage.Save` path as the receive code and enqueues the saved paths for
+the native tray. The tray polls `GET /api/phone/inbox` over loopback every 1.8
+seconds, then asks the same “Copy them to the clipboard?” question. The link
+slides with use, survives a session reset, and is revoked by
+`DELETE /api/pairs/{id}` or `POST /api/phone/forget`. It cannot read shared
+files or create codes.
+
+**Where the codes live.** The `drops` and `inbox` stores are in memory, swept on
+requests and on `/api/state`, and cleared by a session reset. A drop's files are
+removed with its entry, and a download that is still reading them pins the
+entry so the sweep cannot pull the directory out from under it. A receive
+request owns a staging folder until Save: `inbox.File.Permanent` marks bytes
+that already moved into the user's destination, so a later discard or expiry
+never deletes those. A dead link never leaves a readable photo behind.
+
+## State
+
+The session lives in memory under a mutex. Nothing is written to a database.
+`config.json` stores preferences plus the salted scrypt hash of the Access PIN;
+`paired.json` stores linked phones as SHA-256 token hashes. Shared files sit in
+a temporary directory that is emptied on reset and removed on exit. Received
+files are permanent until the user deletes them.
+
+## Why no framework
+
+The phone page is under 40 KB including CSS and JavaScript, and it needs to load
+in under a second on a five year old phone over WiFi. A build step would add
+weight and a toolchain without adding a single feature.
+
+## Why the token is not in the page source
+
+`GET /api/session` returns the token only when the caller is loopback, carries a
+valid session cookie, trusted-device cookie or `?t=` token. A phone that arrives
+without any of those gets the Access PIN screen instead. This keeps the token
+out of reach of anything else on the network.

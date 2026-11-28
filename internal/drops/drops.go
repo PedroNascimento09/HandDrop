@@ -1,0 +1,285 @@
+// Package drops keeps the short-lived links behind a single screenshot.
+//
+// Every QR the tray shows carries its own token, so a link only opens the
+// photo it was drawn for. A drop dies when its five minutes run out, when
+// the user closes the popup, or when the phone discards it.
+package drops
+
+import (
+	"crypto/rand"
+	"encoding/base64"
+	"sync"
+	"time"
+)
+
+// File is one photo inside a drop. Path stays on the PC.
+type File struct {
+	ID   string
+	Name string
+	// Path is the untouched original; PreviewPath is a display-only JPEG for
+	// HEIC on browsers that cannot draw it. Save and ZIP always use Path.
+	Path        string
+	PreviewPath string
+	PreviewType string
+	Type        string
+	Size        int64
+}
+
+// Drop is what a QR code points at.
+type Drop struct {
+	ID        string
+	Files     []File
+	ExpiresAt time.Time
+	Claims    int
+	// Scanned and Unlocked describe the phone-side security gate. Devices is
+	// the set of trusted-device cookies that proved this code's PIN; several
+	// phones may unlock the same batch. It is never serialised to a browser.
+	Scanned  bool
+	Scans    int
+	Unlocked bool
+	Devices  map[string]struct{}
+	// Opened means a phone has already reached the save sheet. The QR is
+	// short-lived, but the sheet that was opened from it is not a countdown:
+	// it gets a quiet grace period so a slow save does not fail mid-transfer.
+	Opened bool
+	// Pinned is incremented while a download is reading the files. The TTL
+	// sweep must not delete a directory that a browser is still serving.
+	Pinned int
+}
+
+// Allows reports whether this trusted device proved the PIN for this drop.
+func (d Drop) Allows(device string) bool {
+	if device == "" {
+		return false
+	}
+	_, ok := d.Devices[device]
+	return ok
+}
+
+// Store holds live drops in memory. It is safe for concurrent use.
+type Store struct {
+	mu      sync.Mutex
+	ttl     time.Duration
+	openTTL time.Duration
+	items   map[string]*Drop
+}
+
+func New(ttl time.Duration) *Store {
+	if ttl <= 0 {
+		ttl = 5 * time.Minute
+	}
+	return &Store{
+		ttl:     ttl,
+		openTTL: 2 * time.Hour,
+		items:   make(map[string]*Drop),
+	}
+}
+
+// NewID returns an unguessable 128-bit token, safe in a URL.
+func NewID() string {
+	buf := make([]byte, 16)
+	if _, err := rand.Read(buf); err != nil {
+		return ""
+	}
+	return base64.RawURLEncoding.EncodeToString(buf)
+}
+
+// Add registers a drop under an id the caller already used for its files.
+func (s *Store) Add(id string, files []File) Drop {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.expireLocked(time.Now())
+
+	drop := &Drop{
+		ID:        id,
+		Files:     files,
+		ExpiresAt: time.Now().Add(s.ttl),
+	}
+	s.items[id] = drop
+	return cloneDrop(drop)
+}
+
+// Get returns a live drop, dropping it if its time is up.
+func (s *Store) Get(id string) (Drop, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.expireLocked(time.Now())
+
+	drop, ok := s.items[id]
+	if !ok {
+		return Drop{}, false
+	}
+	return cloneDrop(drop), true
+}
+
+// Retain marks a drop as being read. Release must follow, usually with defer.
+func (s *Store) Retain(id string) (Drop, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.expireLocked(time.Now())
+	drop, ok := s.items[id]
+	if !ok {
+		return Drop{}, false
+	}
+	drop.Pinned++
+	return cloneDrop(drop), true
+}
+
+// Release gives up a download pin. The next sweep removes the drop if its
+// deadline passed while it was pinned.
+func (s *Store) Release(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if drop, ok := s.items[id]; ok && drop.Pinned > 0 {
+		drop.Pinned--
+	}
+}
+
+// Open marks that a phone has reached the save sheet. The QR itself expires
+// after the configured drop time, but the already-opened sheet gets a quiet
+// grace period without any visible countdown.
+func (s *Store) Open(id string) (Drop, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	now := time.Now()
+	s.expireLocked(now)
+
+	drop, ok := s.items[id]
+	if !ok {
+		return Drop{}, false
+	}
+	if !drop.Opened {
+		drop.Opened = true
+		drop.ExpiresAt = now.Add(s.openTTL)
+	}
+	drop.Scanned = true
+	if drop.Scans == 0 {
+		drop.Scans = 1
+	}
+	return cloneDrop(drop), true
+}
+
+// Scan records that a phone opened this QR without proving the PIN. It must
+// not extend the QR deadline: only a real transfer may do that.
+func (s *Store) Scan(id string) (Drop, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.expireLocked(time.Now())
+	drop, ok := s.items[id]
+	if !ok {
+		return Drop{}, false
+	}
+	drop.Scanned = true
+	drop.Scans++
+	return cloneDrop(drop), true
+}
+
+// Authorize records one phone that proved this code's PIN. The code stays
+// usable by other phones that know it; there is deliberately no per-code
+// lockout, because a wrong guess by one phone must not shut out its owner.
+func (s *Store) Authorize(id, device string) (Drop, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.expireLocked(time.Now())
+	drop, ok := s.items[id]
+	if !ok {
+		return Drop{}, false
+	}
+	drop.Scanned = true
+	if drop.Scans == 0 {
+		drop.Scans = 1
+	}
+	if device != "" {
+		if drop.Devices == nil {
+			drop.Devices = make(map[string]struct{})
+		}
+		drop.Devices[device] = struct{}{}
+		drop.Unlocked = true
+	}
+	return cloneDrop(drop), true
+}
+
+// Claim records that a phone saved the photo. The link stays alive for the
+// rest of its grace period, so a second scan still sees the same picture.
+func (s *Store) Claim(id string) (Drop, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.expireLocked(time.Now())
+
+	drop, ok := s.items[id]
+	if !ok {
+		return Drop{}, false
+	}
+	drop.Claims++
+	return cloneDrop(drop), true
+}
+
+// Remove kills a drop now and returns it so the caller can delete its files.
+func (s *Store) Remove(id string) (Drop, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	drop, ok := s.items[id]
+	if !ok {
+		return Drop{}, false
+	}
+	delete(s.items, id)
+	return cloneDrop(drop), true
+}
+
+// Expired removes every drop past its deadline and returns them.
+func (s *Store) Expired() []Drop {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.expireLocked(time.Now())
+}
+
+// Clear removes every drop and returns them, for a session reset.
+func (s *Store) Clear() []Drop {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	out := make([]Drop, 0, len(s.items))
+	for id, drop := range s.items {
+		out = append(out, cloneDrop(drop))
+		delete(s.items, id)
+	}
+	return out
+}
+
+// Len is the number of live drops.
+func (s *Store) Len() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.expireLocked(time.Now())
+	return len(s.items)
+}
+
+func (s *Store) expireLocked(now time.Time) []Drop {
+	var out []Drop
+	for id, drop := range s.items {
+		if drop.Pinned == 0 && !now.Before(drop.ExpiresAt) {
+			out = append(out, cloneDrop(drop))
+			delete(s.items, id)
+		}
+	}
+	return out
+}
+
+func cloneDrop(drop *Drop) Drop {
+	cloned := *drop
+	if len(drop.Devices) > 0 {
+		cloned.Devices = make(map[string]struct{}, len(drop.Devices))
+		for device := range drop.Devices {
+			cloned.Devices[device] = struct{}{}
+		}
+	}
+	return cloned
+}

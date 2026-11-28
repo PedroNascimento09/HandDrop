@@ -1,0 +1,209 @@
+package discovery
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/grandcat/zeroconf"
+)
+
+const ServiceType = "_fotoshare._tcp"
+
+type Service struct {
+	Name    string
+	Host    string
+	IP      string
+	Port    int
+	PIN     string
+	Version string
+	URL     string
+}
+
+type Advertiser struct {
+	server *zeroconf.Server
+	info   Service
+}
+
+func Advertise(info Service) (*Advertiser, error) {
+	// zeroconf does not report a usable error when the mDNS port is already
+	// owned by another responder on Windows; it can bind the group address
+	// and then send nothing. Check the real wildcard port first so callers
+	// get an honest "unavailable" result instead of a silent no-op.
+	if err := checkMDNSPort(); err != nil {
+		return nil, fmt.Errorf("mDNS unavailable: %w", err)
+	}
+
+	text := []string{
+		"name=" + info.Name,
+		"version=" + info.Version,
+	}
+
+	server, err := zeroconf.Register(info.Name, ServiceType, "local.", info.Port, text, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return &Advertiser{server: server, info: info}, nil
+}
+
+func checkMDNSPort() error {
+	var ipv4Err, ipv6Err error
+	for _, target := range []struct {
+		network string
+		ip      net.IP
+	}{
+		{network: "udp4", ip: net.IPv4zero},
+		{network: "udp6", ip: net.IPv6unspecified},
+	} {
+		conn, err := net.ListenUDP(target.network, &net.UDPAddr{IP: target.ip, Port: 5353})
+		if err == nil {
+			return conn.Close()
+		}
+		if target.network == "udp4" {
+			ipv4Err = err
+		} else {
+			ipv6Err = err
+		}
+	}
+	return fmt.Errorf("UDP 5353 is owned by another responder or unavailable (IPv4: %v; IPv6: %v)", ipv4Err, ipv6Err)
+}
+
+func (a *Advertiser) Stop() {
+	if a == nil || a.server == nil {
+		return
+	}
+	a.server.Shutdown()
+	a.server = nil
+}
+
+func Browse(ctx context.Context, wanted string) ([]Service, error) {
+	resolver, err := zeroconf.NewResolver(nil)
+	if err != nil {
+		return nil, err
+	}
+
+	entries := make(chan *zeroconf.ServiceEntry)
+	found := make([]Service, 0, 4)
+	var mu sync.Mutex
+
+	var collector sync.WaitGroup
+	collector.Add(1)
+	go func() {
+		defer collector.Done()
+		for entry := range entries {
+			service := toService(entry)
+			mu.Lock()
+			duplicate := false
+			for _, existing := range found {
+				if existing.Name == service.Name && existing.IP == service.IP && existing.Port == service.Port {
+					duplicate = true
+					break
+				}
+			}
+			if !duplicate {
+				found = append(found, service)
+			}
+			mu.Unlock()
+		}
+	}()
+
+	if err := resolver.Browse(ctx, ServiceType, "local.", entries); err != nil {
+		collector.Wait()
+		return nil, err
+	}
+
+	<-ctx.Done()
+	collector.Wait()
+
+	mu.Lock()
+	defer mu.Unlock()
+
+	if wanted == "" {
+		result := make([]Service, len(found))
+		copy(result, found)
+		return result, nil
+	}
+
+	matches := make([]Service, 0, len(found))
+	for _, service := range found {
+		if strings.EqualFold(service.Name, wanted) {
+			matches = append(matches, service)
+		}
+	}
+	return matches, nil
+}
+
+func Find(timeout time.Duration, wanted string) ([]Service, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return Browse(ctx, wanted)
+}
+
+func unescape(label string) string {
+	var out strings.Builder
+	for i := 0; i < len(label); i++ {
+		if label[i] == '\\' && i+1 < len(label) {
+			if i+3 < len(label) && isDigit(label[i+1]) && isDigit(label[i+2]) && isDigit(label[i+3]) {
+				if value, err := strconv.Atoi(label[i+1 : i+4]); err == nil {
+					out.WriteByte(byte(value))
+					i += 3
+					continue
+				}
+			}
+			out.WriteByte(label[i+1])
+			i++
+			continue
+		}
+		out.WriteByte(label[i])
+	}
+	return out.String()
+}
+
+func isDigit(value byte) bool {
+	return value >= '0' && value <= '9'
+}
+
+func toService(entry *zeroconf.ServiceEntry) Service {
+	service := Service{
+		Name: unescape(entry.Instance),
+		Host: entry.HostName,
+		Port: entry.Port,
+	}
+
+	switch {
+	case len(entry.AddrIPv4) > 0:
+		service.IP = entry.AddrIPv4[0].String()
+	case len(entry.AddrIPv6) > 0:
+		service.IP = entry.AddrIPv6[0].String()
+	}
+
+	for _, field := range entry.Text {
+		key, value, ok := strings.Cut(field, "=")
+		if !ok {
+			continue
+		}
+		switch key {
+		case "pin":
+			service.PIN = value
+		case "version":
+			service.Version = value
+		case "url":
+			service.URL = value
+		case "name":
+			if service.Name == "" {
+				service.Name = value
+			}
+		}
+	}
+
+	if service.Name == "" {
+		service.Name = "FotoShare"
+	}
+
+	return service
+}

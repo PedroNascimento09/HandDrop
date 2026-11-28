@@ -1,0 +1,387 @@
+(() => {
+  'use strict';
+
+  const $ = (name) => document.getElementById(name);
+  const el = {
+    loading: $('loading'),
+    unpaired: $('unpaired'),
+    locked: $('locked'),
+    unpairedTitle: $('unpairedTitle'),
+    unpairedSub: $('unpairedSub'),
+    pick: $('pick'),
+    confirm: $('confirm'),
+    sending: $('sending'),
+    done: $('done'),
+    pcName: $('pcName'),
+    toPc: $('toPc'),
+    days: $('days'),
+    retry: $('retry'),
+    choose: $('choose'),
+    confirmTitle: $('confirmTitle'),
+    confirmSub: $('confirmSub'),
+    thumbs: $('thumbs'),
+    error: $('error'),
+    send: $('send'),
+    more: $('more'),
+    sendingSub: $('sendingSub'),
+    progress: $('progress'),
+    doneTitle: $('doneTitle'),
+    doneSub: $('doneSub'),
+    again: $('again'),
+    disconnect: $('disconnect'),
+    pinForm: $('pinForm'),
+    pinInput: $('pinInput'),
+    pinError: $('pinError'),
+    picker: $('picker'),
+  };
+
+  const state = {
+    pc: '',
+    paired: false,
+    files: [],
+    sending: false,
+    objects: [],
+    unlinkArmed: false,
+  };
+
+  let unlinkTimer = null;
+
+  const show = (name) => {
+    for (const view of ['loading', 'unpaired', 'locked', 'pick', 'confirm', 'sending', 'done']) {
+      el[view].hidden = view !== name;
+    }
+    window.scrollTo(0, 0);
+  };
+
+  const formatSize = (bytes) => {
+    if (!bytes) return '';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+    return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  };
+
+  const clearThumbs = () => {
+    for (const url of state.objects) URL.revokeObjectURL(url);
+    state.objects = [];
+    el.thumbs.textContent = '';
+  };
+
+  const resetFiles = () => {
+    state.files = [];
+    clearThumbs();
+  };
+
+  const renderThumbs = () => {
+    clearThumbs();
+
+    const files = state.files;
+    const shown = files.slice(0, 6);
+    for (const file of shown) {
+      const figure = document.createElement('figure');
+      const img = document.createElement('img');
+      img.alt = file.name || 'Selected photo';
+      const url = URL.createObjectURL(file);
+      state.objects.push(url);
+      img.src = url;
+      figure.append(img);
+      el.thumbs.append(figure);
+    }
+    if (files.length > shown.length) {
+      const more = document.createElement('figure');
+      more.className = 'more';
+      more.textContent = `+${files.length - shown.length}`;
+      el.thumbs.append(more);
+    }
+
+    const total = files.reduce((sum, file) => sum + (file.size || 0), 0);
+    el.confirmTitle.textContent = files.length === 1 ? '1 photo' : `${files.length} photos`;
+    el.confirmSub.textContent = `${formatSize(total)} · ready to send`;
+    el.send.textContent = files.length === 1 ? 'Send to PC' : `Send ${files.length} photos`;
+  };
+
+  const markRetry = () => {
+    el.confirmTitle.textContent = 'Try again.';
+    el.confirmSub.textContent = 'The photos are still selected. Check that both devices are on the same Wi-Fi.';
+  };
+
+  const openPicker = () => {
+    if (state.sending || !state.paired) return;
+    el.picker.click();
+  };
+
+  const choose = (fileList) => {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+
+    state.files = files;
+    el.error.hidden = true;
+    renderThumbs();
+    show('confirm');
+  };
+
+  const unlinked = (title, sub) => {
+    state.paired = false;
+    el.disconnect.hidden = true;
+    el.unpairedTitle.textContent = title || 'Link this phone to your PC';
+    el.unpairedSub.textContent = sub || 'On the PC, open the Receive tab and show a QR code. Scan it once with this phone. After that, no code is needed.';
+    show('unpaired');
+  };
+
+  const send = () => {
+    if (state.sending || !state.paired || !state.files.length) return;
+
+    state.sending = true;
+    el.error.hidden = true;
+    el.progress.style.width = '0%';
+    el.sendingSub.textContent = 'Keep this page open for a moment.';
+    show('sending');
+
+    const form = new FormData();
+    for (const file of state.files) {
+      form.append('file', file, file.name || 'photo.jpg');
+    }
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/phone/upload');
+
+    xhr.upload.addEventListener('progress', (event) => {
+      if (!event.lengthComputable) return;
+      el.progress.style.width = `${Math.round((event.loaded / event.total) * 100)}%`;
+      el.sendingSub.textContent = `${formatSize(event.loaded)} of ${formatSize(event.total)}`;
+    });
+
+    xhr.addEventListener('load', () => {
+      state.sending = false;
+
+      if (xhr.status === 200) {
+        let body = null;
+        try { body = JSON.parse(xhr.responseText); } catch { body = null; }
+
+        const count = body && Number(body.count) || 0;
+        const already = body && Number(body.already) || 0;
+        const failed = body && Number(body.failed) || 0;
+
+        if (count > 0) {
+          el.doneTitle.textContent = count === 1 ? 'Sent to the PC' : `${count} photos sent`;
+          el.doneSub.textContent = count === 1
+            ? 'Saved on the PC.'
+            : `${count} photos saved on the PC.`;
+          if (failed) el.doneSub.textContent += ` ${failed} did not go through.`;
+          if (body && body.too_many) el.doneSub.textContent += ' Only the first 1,000 were sent.';
+        } else if (already > 0) {
+          el.doneTitle.textContent = 'Already saved';
+          el.doneSub.textContent = already === 1
+            ? 'That photo is already on the PC.'
+            : 'Those photos are already on the PC.';
+        } else {
+          el.error.textContent = 'The PC did not save those photos. Try again.';
+          el.error.hidden = false;
+          show('confirm');
+          return;
+        }
+
+        resetFiles();
+        show('done');
+        if (navigator.vibrate) navigator.vibrate(14);
+        return;
+      }
+
+      if (xhr.status === 401) {
+        let body = null;
+        try { body = JSON.parse(xhr.responseText); } catch { body = null; }
+        if (body && body.security) {
+          resetFiles();
+          el.pinError.textContent = 'Enter the Access PIN to unlock this phone.';
+          el.pinError.hidden = false;
+          show('locked');
+          return;
+        }
+        resetFiles();
+        unlinked(
+          'This phone is no longer linked',
+          'On the PC, create a receive code, then scan it with this phone again.'
+        );
+        return;
+      }
+
+      if (xhr.status === 413) {
+        let body = null;
+        try { body = JSON.parse(xhr.responseText); } catch { body = null; }
+        if (body && Number(body.count) > 0) {
+          el.error.textContent = `${body.count} photos reached the PC, but the rest were too large. Try fewer at a time.`;
+          el.error.hidden = false;
+          show('confirm');
+          return;
+        }
+      }
+
+      el.error.textContent = xhr.status === 413
+        ? 'That batch is too large. Try fewer or smaller photos.'
+        : 'The PC did not respond. Check the Wi-Fi and try again.';
+      el.error.hidden = false;
+      markRetry();
+      show('confirm');
+    });
+
+    xhr.addEventListener('error', () => {
+      state.sending = false;
+      el.error.textContent = 'Could not reach the PC. Check that both devices are on the same Wi-Fi.';
+      el.error.hidden = false;
+      markRetry();
+      show('confirm');
+    });
+
+    xhr.send(form);
+  };
+
+  const load = async () => {
+    show('loading');
+
+    let response;
+    try {
+      response = await fetch('/api/phone', { cache: 'no-store' });
+    } catch {
+      unlinked(
+        'The PC is not responding',
+        'Check that FotoShare is open on the PC and that this phone is on the same Wi-Fi.'
+      );
+      return;
+    }
+
+    if (!response.ok) {
+      unlinked(
+        'The PC is not responding',
+        'Check that FotoShare is open on the PC and that this phone is on the same Wi-Fi.'
+      );
+      return;
+    }
+
+    const data = await response.json();
+    state.pc = data.pc || 'your PC';
+    state.paired = Boolean(data.paired);
+
+    el.pcName.textContent = state.pc;
+    el.toPc.textContent = state.pc;
+
+    if (data.locked) {
+      show('locked');
+      return;
+    }
+
+    if (!state.paired) {
+      unlinked();
+      return;
+    }
+
+    if (data.expiresAt) {
+      const days = Math.max(1, Math.round((new Date(data.expiresAt).getTime() - Date.now()) / 86400000));
+      el.days.textContent = String(days);
+    }
+
+    el.disconnect.hidden = false;
+    show('pick');
+
+    // The page exists to send: opening it should land in the gallery. The
+    // big button stays as the fallback when the browser blocks this.
+    setTimeout(openPicker, 400);
+  };
+
+  const disarmUnlink = () => {
+    clearTimeout(unlinkTimer);
+    unlinkTimer = null;
+    state.unlinkArmed = false;
+    el.disconnect.classList.remove('confirming');
+    el.disconnect.textContent = 'Unlink this phone';
+  };
+
+  const unlink = async () => {
+    if (!state.paired) return;
+
+    if (!state.unlinkArmed) {
+      state.unlinkArmed = true;
+      el.disconnect.classList.add('confirming');
+      el.disconnect.textContent = 'Tap again to unlink';
+      unlinkTimer = setTimeout(disarmUnlink, 6000);
+      return;
+    }
+
+    clearTimeout(unlinkTimer);
+    el.disconnect.classList.remove('confirming');
+    el.disconnect.disabled = true;
+    el.disconnect.textContent = 'Unlinking…';
+
+    try {
+      const response = await fetch('/api/phone/forget', { method: 'POST' });
+      if (!response.ok) throw new Error();
+      state.paired = false;
+      el.disconnect.hidden = true;
+      disarmUnlink();
+      unlinked('This phone is unlinked', 'Scan a receive code on the PC to link it again.');
+    } catch {
+      state.unlinkArmed = false;
+      el.disconnect.disabled = false;
+      el.disconnect.classList.add('confirming');
+      el.disconnect.textContent = 'Could not unlink. Try again';
+      unlinkTimer = setTimeout(disarmUnlink, 6000);
+    }
+  };
+
+  el.choose.addEventListener('click', openPicker);
+  el.more.addEventListener('click', openPicker);
+  el.send.addEventListener('click', send);
+  el.retry.addEventListener('click', load);
+  el.disconnect.addEventListener('click', unlink);
+
+  el.pinForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const pin = el.pinInput.value.replace(/\D/g, '');
+    if (pin.length !== 6) {
+      el.pinError.textContent = 'The PIN has six digits.';
+      el.pinError.hidden = false;
+      return;
+    }
+    el.pinError.hidden = true;
+    try {
+      const response = await fetch('/api/pin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin }),
+      });
+      if (!response.ok) {
+        el.pinError.textContent = 'Wrong PIN. Check Settings → Security on the PC.';
+        el.pinError.hidden = false;
+        el.pinInput.select();
+        return;
+      }
+      el.pinInput.value = '';
+      await load();
+    } catch {
+      el.pinError.textContent = 'Could not reach the PC. Check the Wi-Fi.';
+      el.pinError.hidden = false;
+    }
+  });
+
+  el.pinInput.addEventListener('input', () => {
+    el.pinInput.value = el.pinInput.value.replace(/\D/g, '').slice(0, 6);
+  });
+  el.again.addEventListener('click', () => {
+    el.error.hidden = true;
+    show('pick');
+    setTimeout(openPicker, 250);
+  });
+
+  el.picker.addEventListener('change', () => {
+    // Copy the selection before clearing the input; some browsers empty the
+    // live FileList when the value is reset.
+    const files = Array.from(el.picker.files || []);
+    el.picker.value = '';
+    choose(files);
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    if (!state.paired && !state.files.length && !state.sending) load();
+  });
+
+  load();
+})();

@@ -1,0 +1,22 @@
+PackageIdentifier: FotoShare.FotoShare
+PackageVersion: 0.3.0
+PackageLocale: en-US
+Publisher: FotoShare
+PublisherUrl: https://github.com/fotoshare/fotoshare
+PublisherSupportUrl: https://github.com/fotoshare/fotoshare/issues
+PackageName: FotoShare
+PackageUrl: https://github.com/fotoshare/fotoshare
+License: MIT
+LicenseUrl: https://github.com/fotoshare/fotoshare/blob/main/LICENSE
+ShortDescription: Share photos between your PC and phone over Wi-Fi.
+Description: FotoShare runs a tiny local server, shows a QR code and sends photos straight to the phone gallery. No accounts, no cloud, no app to install on the phone.
+Moniker: fotoshare
+Tags:
+  - photo
+  - share
+  - qr
+  - wifi
+  - privacy
+  - file-transfer
+ManifestType: locale
+ManifestVersion: 1.6.0

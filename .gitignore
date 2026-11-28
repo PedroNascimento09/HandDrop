@@ -1,0 +1,25 @@
+FotosRecebidas/
+node_modules/
+.tools/
+.part-*
+*.exe
+
+dist/
+bin/
+
+# Local visual-audit output: hundreds of PNGs and a metrics.json that describe
+# one machine's measurement run. The few images the README shows live in
+# docs/screenshots/ and are committed, so only the root folder is ignored.
+/screenshots/
+
+# Working notes kept on this machine only: the plan, the change and audit log,
+# the launch guide and the release checklist describe how the work was done,
+# not the product. They stay in the working tree and are never published.
+PLANO.md
+docs/melhorias.md
+docs/visual-inventory.md
+docs/lancamento.md
+docs/release-checklist.md
+docs/alternativas.md
+scripts/watch-screenshots.sh
+scripts/watch-screenshots.ps1

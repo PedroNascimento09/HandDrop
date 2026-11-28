@@ -1,0 +1,419 @@
+package storage
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+var ErrDuplicate = errors.New("duplicate file")
+var ErrEmpty = errors.New("empty file")
+
+const maxSeen = 20000
+
+type Converter interface {
+	ConvertHEIC(src, dst string) error
+}
+
+type Saved struct {
+	Name string
+	// Path is always the file exactly as it arrived. Resolution, pixels and
+	// metadata are never rewritten. HEIC gets a separate PreviewPath for the
+	// desktop thumbnail; that JPEG is never the canonical download.
+	Path        string
+	Original    string
+	PreviewPath string
+	PreviewType string
+	Size        int64
+	ContentType string
+	Duplicate   bool
+	Converted   bool
+}
+
+type Store struct {
+	root         string
+	converter    Converter
+	mu           sync.Mutex
+	seen         map[string]struct{}
+	seenOrder    []string
+	pending      map[string]struct{}
+	counter      int
+	previewMu    sync.Mutex
+	previewDir   string
+	previewLocks sync.Map
+}
+
+func New(root string, converter Converter) (*Store, error) {
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return nil, err
+	}
+	return &Store{
+		root:       root,
+		converter:  converter,
+		seen:       make(map[string]struct{}),
+		pending:    make(map[string]struct{}),
+		previewDir: filepath.Join(os.TempDir(), "fotoshare-previews"),
+	}, nil
+}
+
+// SetPreviewDir keeps thumbnails out of the user's destination. The server
+// points this at its own temporary cache and removes it on shutdown.
+func (s *Store) SetPreviewDir(dir string) {
+	if strings.TrimSpace(dir) == "" {
+		return
+	}
+	s.previewMu.Lock()
+	s.previewDir = dir
+	s.previewMu.Unlock()
+}
+
+func (s *Store) Root() string {
+	return s.root
+}
+
+func (s *Store) Save(r io.Reader, device, original string) (Saved, error) {
+	return s.save(s.root, r, device, original, true)
+}
+
+// SaveInto stages an upload under a caller-owned directory while keeping the
+// store's duplicate detection. The receive flow uses this so a phone batch is
+// not committed to the user's destination until the PC confirms Save.
+func (s *Store) SaveInto(root string, r io.Reader, device, original string) (Saved, error) {
+	if root == "" {
+		root = s.root
+	}
+	// Staged files may later be discarded, so they must not poison the
+	// duplicate set for a future genuine upload of the same photo.
+	return s.save(root, r, device, original, false)
+}
+
+func (s *Store) save(root string, r io.Reader, device, original string, trackDuplicate bool) (Saved, error) {
+	now := time.Now()
+	dir := filepath.Join(root, now.Format("2006-01-02"))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return Saved{}, err
+	}
+
+	tmp, err := os.CreateTemp(dir, ".part-*")
+	if err != nil {
+		return Saved{}, err
+	}
+	tmpName := tmp.Name()
+	discard := func() {
+		tmp.Close()
+		os.Remove(tmpName)
+	}
+
+	digest := sha256.New()
+	head := make([]byte, 0, 16)
+	buf := make([]byte, 64*1024)
+	var size int64
+
+	for {
+		n, readErr := r.Read(buf)
+		if n > 0 {
+			if len(head) < 16 {
+				take := 16 - len(head)
+				if take > n {
+					take = n
+				}
+				head = append(head, buf[:take]...)
+			}
+			digest.Write(buf[:n])
+			if _, writeErr := tmp.Write(buf[:n]); writeErr != nil {
+				discard()
+				return Saved{}, writeErr
+			}
+			size += int64(n)
+		}
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			discard()
+			return Saved{}, readErr
+		}
+	}
+
+	if err := tmp.Sync(); err != nil {
+		os.Remove(tmpName)
+		return Saved{}, err
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmpName)
+		return Saved{}, err
+	}
+	if size == 0 {
+		os.Remove(tmpName)
+		return Saved{}, ErrEmpty
+	}
+
+	sum := hex.EncodeToString(digest.Sum(nil))
+
+	s.mu.Lock()
+	if trackDuplicate {
+		_, seen := s.seen[sum]
+		_, inFlight := s.pending[sum]
+		if seen || inFlight {
+			s.mu.Unlock()
+			os.Remove(tmpName)
+			return Saved{Name: original, Size: size, Duplicate: true}, ErrDuplicate
+		}
+		s.pending[sum] = struct{}{}
+	}
+	s.counter++
+	index := s.counter
+	s.mu.Unlock()
+	release := func() {
+		if !trackDuplicate {
+			return
+		}
+		s.mu.Lock()
+		delete(s.pending, sum)
+		s.mu.Unlock()
+	}
+
+	ext := sniff(head, original)
+	name := fmt.Sprintf("%s_%s_%03d%s", now.Format("15-04-05"), slug(device), index, ext)
+	final := filepath.Join(dir, name)
+	for suffix := 1; ; suffix++ {
+		if _, err := os.Stat(final); errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		final = filepath.Join(dir, fmt.Sprintf("%s_%s_%03d-%d%s", now.Format("15-04-05"), slug(device), index, suffix, ext))
+	}
+
+	if err := os.Rename(tmpName, final); err != nil {
+		os.Remove(tmpName)
+		release()
+		return Saved{}, err
+	}
+	if trackDuplicate {
+		s.mu.Lock()
+		delete(s.pending, sum)
+		s.rememberSeenLocked(sum)
+		s.mu.Unlock()
+	}
+
+	saved := Saved{
+		Name:        name,
+		Path:        final,
+		Original:    final,
+		Size:        size,
+		ContentType: contentType(ext),
+	}
+
+	return saved, nil
+}
+
+// PreviewFor builds (or reuses) a display JPEG in the preview cache. It is
+// deliberately lazy: a phone upload must not wait up to 45 seconds for a
+// converter, and the original must never be accompanied by a sidecar JPEG in
+// the user's folder.
+func (s *Store) PreviewFor(path string) (string, string, bool) {
+	if !isHEIC(path) && !isRaster(path) {
+		return "", "", false
+	}
+
+	s.previewMu.Lock()
+	dir := s.previewDir
+	s.previewMu.Unlock()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", "", false
+	}
+	sum := sha256.Sum256([]byte(filepath.Clean(path)))
+	final := filepath.Join(dir, hex.EncodeToString(sum[:])+".jpg")
+	lockValue, _ := s.previewLocks.LoadOrStore(final, &sync.Mutex{})
+	lock := lockValue.(*sync.Mutex)
+	lock.Lock()
+	defer lock.Unlock()
+
+	if info, err := os.Stat(final); err == nil && info.Size() > 0 {
+		return final, "image/jpeg", true
+	}
+	tmp := final + ".part.jpg"
+	_ = os.Remove(tmp)
+	if isHEIC(path) {
+		if s.converter == nil {
+			return "", "", false
+		}
+		if err := s.converter.ConvertHEIC(path, tmp); err != nil {
+			_ = os.Remove(tmp)
+			return "", "", false
+		}
+	} else {
+		thumb, err := thumbnailJPEG(path)
+		if err != nil {
+			return "", "", false
+		}
+		if err := os.WriteFile(tmp, thumb, 0o600); err != nil {
+			_ = os.Remove(tmp)
+			return "", "", false
+		}
+	}
+	if info, err := os.Stat(tmp); err != nil || info.Size() == 0 {
+		_ = os.Remove(tmp)
+		return "", "", false
+	}
+	if err := os.Rename(tmp, final); err != nil {
+		_ = os.Remove(tmp)
+		return "", "", false
+	}
+	return final, "image/jpeg", true
+}
+
+func isHEIC(path string) bool {
+	ext := strings.ToLower(filepath.Ext(path))
+	return ext == ".heic" || ext == ".heif"
+}
+
+func (s *Store) rememberSeenLocked(sum string) {
+	if _, exists := s.seen[sum]; exists {
+		return
+	}
+	s.seen[sum] = struct{}{}
+	s.seenOrder = append(s.seenOrder, sum)
+	if len(s.seenOrder) <= maxSeen {
+		return
+	}
+	oldest := s.seenOrder[0]
+	s.seenOrder = s.seenOrder[1:]
+	delete(s.seen, oldest)
+}
+
+var accents = map[rune]rune{
+	'á': 'a', 'à': 'a', 'â': 'a', 'ã': 'a', 'ä': 'a', 'å': 'a',
+	'æ': 'a', 'ç': 'c', 'é': 'e', 'è': 'e', 'ê': 'e', 'ë': 'e',
+	'í': 'i', 'ì': 'i', 'î': 'i', 'ï': 'i', 'ñ': 'n', 'ó': 'o',
+	'ò': 'o', 'ô': 'o', 'õ': 'o', 'ö': 'o', 'ø': 'o', 'ú': 'u',
+	'ù': 'u', 'û': 'u', 'ü': 'u', 'ý': 'y', 'ÿ': 'y', 'ß': 's',
+}
+
+func slug(value string) string {
+	lower := strings.ToLower(strings.TrimSpace(value))
+	lower = strings.Map(func(r rune) rune {
+		if mapped, ok := accents[r]; ok {
+			return mapped
+		}
+		return r
+	}, lower)
+	var b strings.Builder
+	for _, r := range lower {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case r == ' ' || r == '-' || r == '_' || r == '.':
+			b.WriteRune('-')
+		}
+	}
+	out := strings.Trim(b.String(), "-")
+	for strings.Contains(out, "--") {
+		out = strings.ReplaceAll(out, "--", "-")
+	}
+	if out == "" {
+		return "device"
+	}
+	if len(out) > 24 {
+		out = out[:24]
+	}
+	return out
+}
+
+func sniff(head []byte, original string) string {
+	hexHead := hex.EncodeToString(head)
+
+	switch {
+	case strings.HasPrefix(hexHead, "ffd8ff"):
+		return ".jpg"
+	case strings.HasPrefix(hexHead, "89504e47"):
+		return ".png"
+	case strings.HasPrefix(hexHead, "47494638"):
+		return ".gif"
+	case strings.HasPrefix(hexHead, "52494646") && len(head) >= 12 && string(head[8:12]) == "WEBP":
+		return ".webp"
+	case len(head) >= 12 && string(head[4:8]) == "ftyp":
+		brand := string(head[8:12])
+		switch {
+		case strings.HasPrefix(brand, "heic"), strings.HasPrefix(brand, "heix"),
+			strings.HasPrefix(brand, "hevc"), strings.HasPrefix(brand, "mif1"):
+			return ".heic"
+		default:
+			return ".mp4"
+		}
+	case strings.HasPrefix(hexHead, "25504446"):
+		return ".pdf"
+	}
+
+	ext := strings.ToLower(filepath.Ext(original))
+	if allowedFallback[ext] {
+		return ext
+	}
+	return ".bin"
+}
+
+// Only extensions whose bytes we understand, or whose type is safe to display
+// as media, are allowed through as a fallback. An unknown name becomes .bin
+// and is served as an attachment rather than an active inline document.
+var allowedFallback = map[string]bool{
+	".jpg": true, ".jpeg": true, ".png": true, ".gif": true, ".webp": true,
+	".heic": true, ".heif": true, ".avif": true, ".mp4": true, ".mov": true,
+	".webm": true, ".mp3": true, ".m4a": true, ".wav": true, ".pdf": true,
+	".zip": true,
+}
+
+func ContentTypeFor(name string) string {
+	return contentType(strings.ToLower(filepath.Ext(name)))
+}
+
+func SafeBase(name string) string {
+	base := filepath.Base(strings.ReplaceAll(name, "\\", "/"))
+	cleaned := strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+			return r
+		case r == '.' || r == '-' || r == '_':
+			return r
+		case r == ' ':
+			return '-'
+		default:
+			return -1
+		}
+	}, base)
+	cleaned = strings.Trim(cleaned, "-. ")
+	if cleaned == "" || cleaned == "." || cleaned == ".." {
+		return "file"
+	}
+	if len(cleaned) > 120 {
+		ext := filepath.Ext(cleaned)
+		cleaned = cleaned[:120-len(ext)] + ext
+	}
+	return cleaned
+}
+
+func contentType(ext string) string {
+	switch ext {
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".png":
+		return "image/png"
+	case ".gif":
+		return "image/gif"
+	case ".webp":
+		return "image/webp"
+	case ".heic", ".heif":
+		return "image/heic"
+	case ".mp4":
+		return "video/mp4"
+	case ".pdf":
+		return "application/pdf"
+	default:
+		return "application/octet-stream"
+	}
+}

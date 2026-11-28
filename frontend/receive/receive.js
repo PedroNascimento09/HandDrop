@@ -1,0 +1,425 @@
+(() => {
+  'use strict';
+
+  const id = decodeURIComponent(
+    window.location.pathname.replace(/^\/r\//, '').replace(/\/+$/, '')
+  );
+  const base = `/r/${encodeURIComponent(id)}`;
+
+  const $ = (name) => document.getElementById(name);
+  const el = {
+    loading: $('loading'),
+    pick: $('pick'),
+    confirm: $('confirm'),
+    sending: $('sending'),
+    done: $('done'),
+    locked: $('locked'),
+    gone: $('gone'),
+    pcName: $('pcName'),
+    toPc: $('toPc'),
+    choose: $('choose'),
+    confirmTitle: $('confirmTitle'),
+    thumbs: $('thumbs'),
+    error: $('error'),
+    send: $('send'),
+    more: $('more'),
+    sendingSub: $('sendingSub'),
+    progress: $('progress'),
+    doneSub: $('doneSub'),
+    doneHint: $('doneHint'),
+    linked: $('linked'),
+    linkedTitle: $('linkedTitle'),
+    goneTitle: $('goneTitle'),
+    goneSub: $('goneSub'),
+    goneHint: $('goneHint'),
+    pinForm: $('pinForm'),
+    pinInput: $('pinInput'),
+    pinError: $('pinError'),
+    lockedTitle: $('lockedTitle'),
+    lockedSub: $('lockedSub'),
+    pinAttempts: $('pinAttempts'),
+    picker: $('picker'),
+  };
+
+  const state = {
+    pc: '',
+    files: [],
+    over: false,
+    sending: false,
+    objects: [],
+  };
+
+  const show = (name) => {
+    for (const view of ['loading', 'pick', 'confirm', 'sending', 'done', 'locked', 'gone']) {
+      el[view].hidden = view !== name;
+    }
+    window.scrollTo(0, 0);
+  };
+
+  const showPIN = (attemptsLeft) => {
+    el.lockedTitle.textContent = 'Enter the Access PIN';
+    el.lockedSub.textContent = 'Enter the PIN set in Settings → Security on the PC. It is never shown here.';
+    el.pinForm.hidden = false;
+    el.pinAttempts.hidden = false;
+    el.pinAttempts.textContent = Number.isFinite(Number(attemptsLeft)) && Number(attemptsLeft) > 0
+      ? `${Number(attemptsLeft)} of 5 attempts left on this phone.`
+      : 'Five attempts on this phone.';
+    show('locked');
+  };
+
+  const blocked = () => lockOut(
+    'Too many attempts on this phone',
+    'Wait two minutes, then reload this page. Other phones can still use this code.'
+  );
+
+  const lockOut = (title, sub) => {
+    el.lockedTitle.textContent = title;
+    el.lockedSub.textContent = sub;
+    el.pinForm.hidden = true;
+    el.pinAttempts.hidden = true;
+    el.pinError.hidden = true;
+    show('locked');
+  };
+
+  const formatSize = (bytes) => {
+    if (!bytes) return '';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+    return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  };
+
+  const guessDevice = () => {
+    const ua = navigator.userAgent;
+    if (/iPad/.test(ua)) return 'iPad';
+    if (/iPhone/.test(ua)) return 'iPhone';
+    if (/Android/.test(ua)) return 'Android';
+    return 'Phone';
+  };
+
+  const deviceName = () => {
+    try { return localStorage.getItem('fotoshare.name') || guessDevice(); } catch { return guessDevice(); }
+  };
+
+  const gone = (title, sub, hint) => {
+    if (state.over) return;
+    state.over = true;
+    clearThumbs();
+    el.goneTitle.textContent = title;
+    el.goneSub.textContent = sub;
+    el.goneHint.textContent = hint || 'Nothing was sent.';
+    show('gone');
+  };
+
+  const openPicker = () => {
+    if (state.over || state.sending) return;
+    el.picker.click();
+  };
+
+  const clearThumbs = () => {
+    for (const url of state.objects) URL.revokeObjectURL(url);
+    state.objects = [];
+    el.thumbs.textContent = '';
+  };
+
+  const renderThumbs = () => {
+    clearThumbs();
+
+    const files = state.files;
+    const shown = files.slice(0, 6);
+    for (const file of shown) {
+      const figure = document.createElement('figure');
+      const img = document.createElement('img');
+      img.alt = file.name || 'Photo';
+      const url = URL.createObjectURL(file);
+      state.objects.push(url);
+      img.src = url;
+      figure.append(img);
+      el.thumbs.append(figure);
+    }
+    if (files.length > shown.length) {
+      const more = document.createElement('figure');
+      more.className = 'more';
+      more.textContent = `+${files.length - shown.length}`;
+      el.thumbs.append(more);
+    }
+
+    el.confirmTitle.textContent = files.length === 1 ? '1 photo' : `${files.length} photos`;
+    el.send.textContent = files.length === 1 ? 'Send to PC' : `Send ${files.length} photos`;
+
+    const total = files.reduce((sum, file) => sum + (file.size || 0), 0);
+    el.confirm.querySelector('.sub').textContent = `${formatSize(total)} · ready to send`;
+  };
+
+  const choose = (fileList) => {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+
+    if (state.over) {
+      gone(
+        'This code expired',
+        'On the PC, create a new code in the Receive tab.',
+        'Nothing was sent.'
+      );
+      return;
+    }
+
+    state.files = files;
+    renderThumbs();
+    el.error.hidden = true;
+    show('confirm');
+  };
+
+  const markRetry = () => {
+    el.confirmTitle.textContent = 'Try again.';
+    el.confirm.querySelector('.sub').textContent = 'The photos are still selected. Check that both devices are on the same Wi-Fi.';
+  };
+
+  const send = () => {
+    if (state.sending || state.over || !state.files.length) return;
+
+    state.sending = true;
+    el.error.hidden = true;
+    el.progress.style.width = '0%';
+    el.sendingSub.textContent = 'Keep this page open for a moment.';
+    show('sending');
+
+    const form = new FormData();
+    for (const file of state.files) {
+      form.append('file', file, file.name || 'photo.jpg');
+    }
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${base}/send`);
+    xhr.setRequestHeader('X-Device', encodeURIComponent(deviceName()));
+
+    xhr.upload.addEventListener('progress', (event) => {
+      if (!event.lengthComputable) return;
+      el.progress.style.width = `${Math.round((event.loaded / event.total) * 100)}%`;
+      el.sendingSub.textContent = `${formatSize(event.loaded)} of ${formatSize(event.total)}`;
+    });
+
+    xhr.addEventListener('load', () => {
+      state.sending = false;
+
+      if (xhr.status === 200) {
+        let body = null;
+        try { body = JSON.parse(xhr.responseText); } catch { body = null; }
+        const count = body && body.count ? body.count : state.files.length;
+
+        state.over = true;
+        clearThumbs();
+
+        const failed = body && body.failed ? Number(body.failed) : 0;
+        el.doneSub.textContent = (count === 1
+          ? 'On the PC, choose where to save it.'
+          : `On the PC, choose where to save these ${count} photos.`) +
+          (failed ? ` ${failed} did not go through.` : '') +
+          (body && body.too_many ? ' Only the first 1,000 were sent.' : '');
+
+        // Completing the code linked this browser to the PC. Say so, and
+        // give it the stable page to put on the home screen.
+        if (body && body.connected) {
+          el.linkedTitle.textContent = `This phone is linked to ${state.pc}`;
+          el.linked.hidden = false;
+          el.doneHint.textContent = 'This code was used. Next time, open FotoShare from your home screen.';
+        }
+
+        show('done');
+        if (navigator.vibrate) navigator.vibrate(14);
+        return;
+      }
+
+      if (xhr.status === 410) {
+        gone(
+          'This code expired',
+          'On the PC, create a new code in the Receive tab.',
+          'Nothing was sent.'
+        );
+        return;
+      }
+
+      if (xhr.status === 401) {
+        let body = null;
+        try { body = JSON.parse(xhr.responseText); } catch { body = null; }
+        if (body && body.security) {
+          if (body.blocked) blocked();
+          else showPIN(body.attempts_left);
+          return;
+        }
+        gone(
+          'This code is no longer valid',
+          'On the PC, create a new code in the Receive tab.',
+          'Nothing was sent.'
+        );
+        return;
+      }
+
+      if (xhr.status === 409) {
+        gone(
+          'This code was already used',
+          'On the PC, create a new code in the Receive tab.',
+          'Nothing new was sent.'
+        );
+        return;
+      }
+
+      if (xhr.status === 413) {
+        let body = null;
+        try { body = JSON.parse(xhr.responseText); } catch { body = null; }
+        if (body && Number(body.count) > 0) {
+          const count = Number(body.count) || 0;
+          el.doneSub.textContent = count === 1
+            ? 'The photo reached the PC. The rest of the batch was too large.'
+            : `${count} photos reached the PC. The rest of the batch was too large.`;
+          show('done');
+          return;
+        }
+      }
+
+      el.error.textContent = xhr.status === 413
+        ? 'That batch is too large. Try fewer or smaller photos.'
+        : 'The PC did not respond. Check the Wi-Fi and try again.';
+      el.error.hidden = false;
+      markRetry();
+      show('confirm');
+    });
+
+    xhr.addEventListener('error', () => {
+      state.sending = false;
+      el.error.textContent = 'Could not reach the PC. Check that both devices are on the same Wi-Fi.';
+      el.error.hidden = false;
+      markRetry();
+      show('confirm');
+    });
+
+    xhr.send(form);
+  };
+
+  const load = async () => {
+    let response;
+    try {
+      response = await fetch(`${base}/state`, { cache: 'no-store' });
+    } catch {
+      gone(
+        'The PC is not responding',
+        'Check that FotoShare is open on the PC and that this phone is on the same Wi-Fi.',
+        'Nothing was sent.'
+      );
+      return;
+    }
+
+    if (response.status === 410 || response.status === 404) {
+      gone(
+        'This code expired',
+        'On the PC, create a new code in the Receive tab.',
+        'Nothing was sent.'
+      );
+      return;
+    }
+    if (response.status === 401) {
+      const gate = await response.json().catch(() => ({}));
+      if (gate.blocked) blocked();
+      else showPIN(gate.attempts_left);
+      return;
+    }
+    if (response.status === 429) {
+      blocked();
+      return;
+    }
+    if (!response.ok) {
+      gone(
+        'The PC is not responding',
+        'Check that FotoShare is open on the PC and that this phone is on the same Wi-Fi.',
+        'Nothing was sent.'
+      );
+      return;
+    }
+
+    const data = await response.json();
+    if (data.state === 'done' || data.state === 'pending') {
+      gone(
+        'This code was already used',
+        'On the PC, create a new code in the Receive tab.',
+        'Nothing new was sent.'
+      );
+      return;
+    }
+
+    state.pc = data.pc || 'the PC';
+    el.pcName.textContent = state.pc;
+    el.toPc.textContent = state.pc;
+
+    show('pick');
+
+    // Browsers usually require a tap before opening a file picker. Try
+    // anyway, so Android can jump straight into the gallery; the big
+    // Choose button is the fallback on iOS.
+    setTimeout(openPicker, 350);
+  };
+
+  el.choose.addEventListener('click', openPicker);
+  el.more.addEventListener('click', openPicker);
+  el.send.addEventListener('click', send);
+
+  el.pinForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const pin = el.pinInput.value.replace(/\D/g, '');
+    if (pin.length !== 6) {
+      el.pinError.textContent = 'The PIN has six digits.';
+      el.pinError.hidden = false;
+      return;
+    }
+    el.pinError.hidden = true;
+    try {
+      const response = await fetch(`${base}/unlock`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin }),
+      });
+      if (response.status === 429) {
+        blocked();
+        return;
+      }
+      if (!response.ok) {
+        const gate = await response.json().catch(() => ({}));
+        const left = Number(gate.attempts_left);
+        el.pinError.textContent = Number.isFinite(left) && left > 0
+          ? `Wrong PIN. ${left} ${left === 1 ? 'attempt' : 'attempts'} left.`
+          : 'Wrong PIN. Check Settings → Security on the PC.';
+        el.pinError.hidden = false;
+        el.pinInput.select();
+        return;
+      }
+      el.pinInput.value = '';
+      await load();
+    } catch {
+      el.pinError.textContent = 'Could not reach the PC. Check the Wi-Fi.';
+      el.pinError.hidden = false;
+    }
+  });
+
+  el.pinInput.addEventListener('input', () => {
+    el.pinInput.value = el.pinInput.value.replace(/\D/g, '').slice(0, 6);
+  });
+
+  el.picker.addEventListener('change', () => {
+    // Copy the selection before clearing the input; some browsers empty
+    // the live FileList when the value is reset.
+    const files = Array.from(el.picker.files || []);
+    el.picker.value = '';
+    choose(files);
+  });
+
+  const announceScan = async () => {
+    try {
+      await fetch(`${base}/scan`, { method: 'POST' });
+    } catch {
+      // The state request below is the authoritative answer.
+    }
+  };
+
+  (async () => {
+    await announceScan();
+    await load();
+  })();
+})();

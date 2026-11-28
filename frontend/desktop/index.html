@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="theme-color" content="#EFEDE6" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#0E1310" media="(prefers-color-scheme: dark)" />
+<title>FotoShare — Local photo transfer</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml" />
+<link rel="stylesheet" href="style.css" />
+<link rel="stylesheet" href="/theme.css" />
+<script src="/theme.js"></script>
+</head>
+<body class="surface-desktop">
+
+<main class="shell">
+
+  <noscript class="noscript">FotoShare needs JavaScript enabled to receive and send photos.</noscript>
+
+  <header class="masthead">
+    <div class="brand">
+      <span class="mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+          <path d="M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15" />
+          <circle cx="12" cy="12" r="2.15" fill="currentColor" stroke="none" />
+        </svg>
+      </span>
+      <div class="brandText">
+        <strong>Foto<em>Share</em></strong>
+        <small>Local photo transfer</small>
+      </div>
+    </div>
+    <p class="edition" aria-hidden="true">
+      <span>Private by design</span>
+      <span>No cloud</span>
+    </p>
+    <div class="mastTools">
+      <span class="status" id="status" role="status" data-state="live">Starting</span>
+      <button class="themeToggle" data-theme-toggle type="button" aria-label="Switch to dark theme" title="Switch to dark theme">
+        <svg class="sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4" />
+        </svg>
+        <svg class="moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M20.4 14.2A8.5 8.5 0 0 1 9.8 3.6a8.5 8.5 0 1 0 10.6 10.6Z" />
+        </svg>
+      </button>
+      <button class="iconButton" id="settingsToggle" type="button" aria-label="Settings" aria-expanded="false" aria-controls="drawer">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+          <path d="M4 7h16M4 12h16M4 17h16" />
+          <circle cx="9" cy="7" r="1.6" fill="currentColor" stroke="none" />
+          <circle cx="15" cy="12" r="1.6" fill="currentColor" stroke="none" />
+          <circle cx="11" cy="17" r="1.6" fill="currentColor" stroke="none" />
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="FotoShare">
+    <button class="tab" id="tabSend" type="button" role="tab" aria-selected="true" aria-controls="paneSend" data-tab="send">
+      Send
+    </button>
+    <button class="tab" id="tabReceive" type="button" role="tab" aria-selected="false" aria-controls="paneReceive" data-tab="receive">
+      Receive
+    </button>
+  </nav>
+
+  <section class="pane" id="paneSend" role="tabpanel" aria-labelledby="tabSend" tabindex="0">
+
+    <div class="sendIdle" id="sendIdle">
+      <div class="drop" id="drop" tabindex="0" role="button" aria-label="Choose photos to send">
+        <div class="dropArt" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="5" width="18" height="14" />
+            <circle cx="8.5" cy="9.5" r="1.6" />
+            <path d="m3 16 5.5-5 4 3.5 3-2.5L21 16" />
+          </svg>
+        </div>
+        <p class="dropTitle" id="dropTitle">Drop <em>photos</em> here.</p>
+        <p class="dropHint" id="dropHint">or click to choose files</p>
+      </div>
+      <p class="hotkeyLine">In Explorer: select photos, then press <kbd id="sendKey">Ctrl+Shift+V</kbd></p>
+      <p class="sendMeta">
+        <span>Up to 1,000 photos or 2 GB per transfer</span>
+        <span>Originals unchanged</span>
+      </p>
+    </div>
+
+    <div class="sendReady" id="sendReady" hidden>
+      <div class="qrStage" id="sendQrStage">
+        <div class="qrPaper">
+          <img id="sendQr" alt="QR code to save the photos on your phone" width="260" height="260" />
+        </div>
+        <p class="scanLine"><span id="sendCount">1 photo</span> ready · scan with your phone</p>
+        <div class="scanStatus" id="sendScanStatus" role="status" aria-live="polite" hidden>
+          <span class="scanStatusDot" aria-hidden="true"></span>
+          <div class="scanStatusCopy">
+            <strong id="sendScanTitle">QR code scanned</strong>
+            <p id="sendScanText">Enter the PIN on your phone.</p>
+            <small id="sendScanHint">The PIN is set in Settings → Security.</small>
+            <small class="scanAttempts" id="sendScanAttempts" hidden></small>
+          </div>
+        </div>
+        <p class="expiry" id="sendExpiry">Expires in 5:00</p>
+        <button class="textButton" id="sendReset" type="button">Choose other photos</button>
+      </div>
+      <div class="connectedStage" id="sendConnected" hidden>
+        <div class="connectedMark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m5 12 5 5L20 6" />
+          </svg>
+        </div>
+        <p class="eyebrow">Phone connected</p>
+        <h2>PIN accepted.</h2>
+        <p class="sub" id="sendConnectedText">The photos are ready on your phone. Finish saving them there.</p>
+        <div class="joinAnother">
+          <img id="sendJoinQr" alt="QR code for another phone" width="128" height="128" />
+          <span>Another phone can scan to join.</span>
+        </div>
+        <p class="expiry" id="sendConnectedExpiry"></p>
+        <button class="textButton" id="sendConnectedReset" type="button">Choose other photos</button>
+      </div>
+    </div>
+
+    <aside class="sendAside" aria-label="How the transfer works">
+      <p class="asideKicker">How it works</p>
+      <h2 class="asideTitle">From this screen<br /><em>to your phone.</em></h2>
+      <ol class="handoffSteps">
+        <li>
+          <span class="stepNo">01</span>
+          <div>
+            <strong>Scan the QR code</strong>
+            <p>Point your phone camera at the code.</p>
+          </div>
+        </li>
+        <li>
+          <span class="stepNo">02</span>
+          <div>
+            <strong>Choose photos</strong>
+            <p>Choose one photo or the whole batch.</p>
+          </div>
+        </li>
+        <li>
+          <span class="stepNo">03</span>
+          <div>
+            <strong>Save to your phone</strong>
+            <p>Tap Save, then follow the prompt on your phone.</p>
+          </div>
+        </li>
+      </ol>
+      <p class="asideNote">Photos travel over your Wi-Fi. Nothing goes to the cloud.</p>
+    </aside>
+
+  </section>
+
+  <section class="pane" id="paneReceive" role="tabpanel" aria-labelledby="tabReceive" tabindex="0" hidden>
+
+    <div class="receiveHead">
+      <h1>Receive</h1>
+      <span class="receiveClock" id="receiveClock"></span>
+    </div>
+
+    <div class="receiveIdle" id="receiveIdle">
+      <div class="receiveIntro">
+        <p class="lead">Your phone,<br /><em>one scan away.</em></p>
+        <p class="receiveLead">Send photos straight to a folder on this PC. No app, no account, nothing in the cloud.</p>
+        <button class="button" id="receiveButton" type="button">Generate a code</button>
+        <p class="receiveStatus" id="receiveStatus" role="status"></p>
+      </div>
+      <div class="receiveIdleArt" aria-hidden="true">
+        <svg class="receiveGlyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.1">
+          <path d="M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15" />
+          <circle cx="12" cy="12" r="2.15" fill="currentColor" stroke="none" />
+        </svg>
+        <p>Your QR code appears here</p>
+      </div>
+    </div>
+
+    <div class="receiveReady" id="receiveReady" hidden>
+      <div class="qrStage" id="receiveQrStage">
+        <div class="qrPaper">
+          <img id="receiveQr" alt="QR code to send photos from your phone" width="260" height="260" />
+        </div>
+        <p class="scanLine" id="receiveReadyText">Scan with your phone to choose photos</p>
+        <div class="scanStatus" id="receiveScanStatus" role="status" aria-live="polite" hidden>
+          <span class="scanStatusDot" aria-hidden="true"></span>
+          <div class="scanStatusCopy">
+            <strong id="receiveScanTitle">QR code scanned</strong>
+            <p id="receiveScanText">Enter the PIN on your phone.</p>
+            <small id="receiveScanHint">The PIN is set in Settings → Security.</small>
+            <small class="scanAttempts" id="receiveScanAttempts" hidden></small>
+          </div>
+        </div>
+        <button class="textButton" id="receiveCancel" type="button">Cancel this code</button>
+      </div>
+      <div class="connectedStage" id="receiveConnected" hidden>
+        <div class="connectedMark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m5 12 5 5L20 6" />
+          </svg>
+        </div>
+        <p class="eyebrow">Phone connected</p>
+        <h2>PIN accepted.</h2>
+        <p class="sub" id="receiveConnectedText">Choose the photos on your phone.</p>
+        <div class="joinAnother">
+          <img id="receiveJoinQr" alt="QR code for another phone" width="128" height="128" />
+          <span>Another phone can scan to join.</span>
+        </div>
+        <button class="textButton" id="receiveConnectedCancel" type="button">Cancel this code</button>
+      </div>
+    </div>
+
+    <div class="receivePending" id="receivePending" hidden>
+      <p class="eyebrow">Ready to save</p>
+      <h1 id="pendingTitle">Photos from your phone</h1>
+      <p class="pendingLead" id="pendingLead">Save them where you want.</p>
+      <div class="pendingThumbs" id="pendingThumbs"></div>
+      <div class="pendingActions">
+        <button class="button" id="pendingSave" type="button">Save</button>
+        <button class="ghost" id="pendingDiscard" type="button">Discard</button>
+      </div>
+      <p class="fineprint" id="pendingHint">Nothing has been saved to this PC yet.</p>
+    </div>
+
+    <section class="arrivals">
+      <div class="arrivalsHead">
+        <h2>Received photos</h2>
+        <div class="arrivalsActions">
+          <button class="textButton" id="receivedMore" type="button" hidden>Show all</button>
+          <button class="textButton" id="receivedClear" type="button" hidden>Clear history</button>
+          <button class="textButton" id="openFolder" type="button" title="Open the folder on this PC where received photos are saved">Open received folder</button>
+        </div>
+      </div>
+      <p class="empty" id="receivedEmpty">No received photos yet. Photos you save from your phone will appear here.</p>
+      <ul class="receivedList" id="receivedList"></ul>
+    </section>
+
+  </section>
+
+  <footer class="foot">
+    <span>FotoShare</span>
+    <span>No app needed · nothing leaves your Wi-Fi</span>
+  </footer>
+
+</main>
+
+<div class="overlay" id="saveModal" hidden>
+  <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="saveTitle">
+    <div class="dialogHead">
+      <div>
+        <p class="eyebrow">Phone to PC</p>
+        <h2 id="saveTitle">Save photos</h2>
+      </div>
+      <button class="iconButton" id="saveClose" type="button" aria-label="Close save dialog">×</button>
+    </div>
+          <p class="dialogLead" id="saveLead">Choose where the photos should go.</p>
+
+    <button class="folderChoice" id="folderChoice" type="button">
+      <span class="folderIcon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 7.5h7l2 2h9v9.5H3z" />
+          <path d="M3 7.5V5h7l2 2h9v2.5" />
+        </svg>
+      </span>
+      <span class="folderText">
+        <small>Destination</small>
+        <strong id="saveFolderName">Default folder</strong>
+        <span id="saveFolderPath">–</span>
+      </span>
+      <span class="folderAction">Choose</span>
+    </button>
+
+    <label class="zipChoice" for="saveZip">
+      <input type="checkbox" id="saveZip" />
+      <span>
+        <strong>One ZIP file</strong>
+        <small>Bundle them into one archive.</small>
+      </span>
+    </label>
+
+    <p class="dialogNote" id="saveNote">The originals are not compressed or changed.</p>
+    <p class="error" id="saveError" role="alert" hidden></p>
+
+    <div class="dialogActions">
+      <button class="ghost" id="saveCancel" type="button">Cancel</button>
+      <button class="button" id="saveConfirm" type="button">Save photos</button>
+    </div>
+  </section>
+</div>
+
+<div class="overlay" id="pinModal" hidden>
+  <section class="dialog pinDialog" role="dialog" aria-modal="true" aria-labelledby="pinTitle">
+    <div class="dialogHead">
+      <div>
+        <p class="eyebrow">Security mode</p>
+        <h2 id="pinTitle">Enter the PIN</h2>
+      </div>
+      <button class="iconButton" id="pinClose" type="button" aria-label="Cancel PIN">×</button>
+    </div>
+    <p class="dialogLead">Enter the PIN set in Settings → Security. It is never shown on screen.</p>
+    <form id="pinForm" class="pinForm" autocomplete="off">
+      <input id="pinInput" class="pinInput" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="••••••" aria-label="Six digit Access PIN" autocomplete="one-time-code" />
+      <p class="error" id="pinError" role="alert" hidden></p>
+      <div class="dialogActions">
+        <button class="ghost" id="pinCancel" type="button">Cancel</button>
+        <button class="button" type="submit">Unlock</button>
+      </div>
+    </form>
+  </section>
+</div>
+
+<aside class="drawer" id="drawer" aria-label="Settings" aria-hidden="true" inert>
+  <div class="drawerHead">
+    <div>
+      <p class="drawerKicker">Preferences</p>
+      <h2>Settings</h2>
+    </div>
+    <button class="iconButton" id="settingsClose" type="button" aria-label="Close settings">×</button>
+  </div>
+
+  <div class="drawerBody">
+    <section class="drawerSection" aria-labelledby="settingsTransfers">
+      <div class="drawerSectionHead">
+        <h3 id="settingsTransfers">Transfers</h3>
+        <span aria-hidden="true">01</span>
+      </div>
+      <button class="settingRow" id="settingsFolder" type="button" title="Choose where received photos are saved">
+        <span class="settingCopy">
+          <span class="settingName">Saving to</span>
+          <span class="settingValue" id="setFolder">–</span>
+        </span>
+        <span class="settingAction">Change</span>
+      </button>
+      <p class="drawerNote">Up to <strong>1,000 photos</strong> or <strong>2 GB</strong> per transfer. Originals unchanged.</p>
+    </section>
+
+    <section class="drawerSection" aria-labelledby="settingsShortcuts">
+      <div class="drawerSectionHead">
+        <h3 id="settingsShortcuts">Shortcuts</h3>
+        <span aria-hidden="true">02</span>
+      </div>
+      <button class="shortcutRow" id="sendHotkeyRow" type="button" aria-pressed="false" aria-describedby="shortcutsHint">
+        <span class="shortcutName">Send</span>
+        <kbd class="shortcutKeys" id="setHotkey">Ctrl+Shift+V</kbd>
+      </button>
+      <button class="shortcutRow" id="receiveHotkeyRow" type="button" aria-pressed="false" aria-describedby="shortcutsHint">
+        <span class="shortcutName">Receive</span>
+        <kbd class="shortcutKeys" id="setReceiveHotkey">Ctrl+Shift+R</kbd>
+      </button>
+      <p class="drawerNote" id="shortcutsHint">Click a shortcut, then press the keys once. Esc cancels.</p>
+      <p class="settingFeedback" id="shortcutStatus" role="status" hidden></p>
+    </section>
+
+    <section class="drawerSection" aria-labelledby="settingsSecurity">
+      <div class="drawerSectionHead">
+        <h3 id="settingsSecurity">Security</h3>
+        <span aria-hidden="true">03</span>
+      </div>
+      <label class="securityToggle" for="securityMode">
+        <input type="checkbox" id="securityMode" />
+        <span>
+          <strong>Security mode</strong>
+          <small>Ask for an Access PIN before a phone can send or save.</small>
+        </span>
+      </label>
+      <div class="pinSetting" id="pinSetting">
+        <label for="securityPin">Access PIN</label>
+        <div class="pinEdit">
+          <input class="securityPinInput" id="securityPin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="New six-digit PIN" autocomplete="new-password" aria-describedby="pinSettingHint" />
+          <button class="pinSave" id="savePin" type="button">Save PIN</button>
+        </div>
+        <p class="drawerNote" id="pinSettingHint">Never shown on screen. Set a new PIN here if you forget it; changing it unlinks remembered phones.</p>
+        <p class="settingFeedback" id="pinSettingStatus" role="status" hidden></p>
+      </div>
+    </section>
+
+    <section class="drawerSection devices" aria-labelledby="settingsDevices">
+      <div class="drawerSectionHead">
+        <h3 id="settingsDevices">Linked phones</h3>
+        <span class="muted" id="pairCount">none</span>
+      </div>
+      <ul class="deviceList" id="pairList"></ul>
+      <p class="empty" id="pairEmpty">No phones linked yet. Scan a receive code with a phone once; after that it can send without a new code.</p>
+    </section>
+
+    <button class="ghost wide drawerFolder" id="drawerOpenFolder" type="button">Open received folder</button>
+    <button class="ghost wide drawerFolder" id="drawerOpenLog" type="button" title="Open fotoshare.log beside config.json">Open logs</button>
+
+    <footer class="drawerFoot">
+      <span>FotoShare <span id="setVersion">dev</span></span>
+      <span>Local photo transfer</span>
+    </footer>
+  </div>
+</aside>
+
+<input type="file" id="picker" multiple hidden />
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>

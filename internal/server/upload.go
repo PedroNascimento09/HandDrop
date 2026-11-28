@@ -1,0 +1,115 @@
+// Multipart streaming and the upload error vocabulary.
+
+package server
+
+import (
+	"errors"
+	"io"
+	"mime"
+	"mime/multipart"
+	"net/http"
+
+	"github.com/fotoshare/fotoshare/internal/config"
+	"github.com/fotoshare/fotoshare/internal/drops"
+	"github.com/fotoshare/fotoshare/internal/storage"
+)
+
+var (
+	errInvalidForm  = errors.New("invalid form")
+	errTooLarge     = errors.New("file too large")
+	errTooManyFiles = errors.New("too many photos")
+	errEmptyFile    = storage.ErrEmpty
+)
+
+// receiveParts streams a multipart body into dir and returns one entry per
+// file. Names are generated on the server, never taken from the client.
+func (s *Server) receiveParts(w http.ResponseWriter, r *http.Request, dir string) ([]drops.File, error) {
+	mediaType, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "multipart/form-data" || params["boundary"] == "" {
+		return nil, errInvalidForm
+	}
+
+	body := http.MaxBytesReader(w, r.Body, maxUpload)
+	reader := multipart.NewReader(body, params["boundary"])
+
+	var files []drops.File
+	for {
+		part, err := reader.NextPart()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				return nil, errTooLarge
+			}
+			return nil, errInvalidForm
+		}
+
+		name := part.FileName()
+		if name == "" {
+			part.Close()
+			continue
+		}
+		if len(files) >= config.MaxBatchFiles {
+			part.Close()
+			return nil, errTooManyFiles
+		}
+
+		saved, err := s.saveInto(dir, part, name)
+		part.Close()
+		if err != nil {
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				return nil, errTooLarge
+			}
+			return nil, err
+		}
+
+		files = append(files, drops.File{
+			ID:          saved.ID,
+			Name:        saved.Name,
+			Path:        saved.Path,
+			PreviewPath: saved.PreviewPath,
+			PreviewType: saved.PreviewType,
+			Type:        saved.Type,
+			Size:        saved.Size,
+		})
+	}
+
+	if len(files) == 0 {
+		return nil, errInvalidForm
+	}
+	return files, nil
+}
+
+func uploadStatus(err error) int {
+	switch {
+	case errors.Is(err, errTooLarge):
+		return http.StatusRequestEntityTooLarge
+	case errors.Is(err, errInvalidForm):
+		return http.StatusBadRequest
+	case errors.Is(err, errTooManyFiles):
+		return http.StatusBadRequest
+	case errors.Is(err, errEmptyFile):
+		return http.StatusBadRequest
+	default:
+		return http.StatusInternalServerError
+	}
+}
+
+// rejectBodyTooLarge is the cheap door in front of a multipart parser. A
+// browser sends Content-Length for FormData, so an obviously oversized batch
+// is refused before the server creates a temp directory or reads a byte.
+func rejectBodyTooLarge(w http.ResponseWriter, r *http.Request) bool {
+	if r.ContentLength > maxUpload {
+		w.Header().Set("Connection", "close")
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{
+			"ok":    false,
+			"error": "too large",
+			"limit": maxUpload,
+		})
+		return true
+	}
+	return false
+}

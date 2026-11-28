@@ -1,0 +1,409 @@
+// Placing, archiving and listing received files.
+
+package server
+
+import (
+	"archive/zip"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/fotoshare/fotoshare/internal/applog"
+	"github.com/fotoshare/fotoshare/internal/drops"
+	"github.com/fotoshare/fotoshare/internal/session"
+	"github.com/fotoshare/fotoshare/internal/storage"
+)
+
+// placeReceived applies the PC-side save choice after the bytes have landed.
+// The canonical files are never rewritten; they are either moved to the
+// chosen folder or copied into one stored archive. A failed archive falls
+// back to loose photos, which is safer than losing a completed transfer.
+func (s *Server) placeReceived(files []session.File, folder string, asZip bool, progress func([]session.File)) ([]session.File, []string, int, error) {
+	if len(files) == 0 {
+		return files, nil, 0, nil
+	}
+	if folder == "" {
+		folder = s.store.Root()
+	}
+	abs, err := filepath.Abs(folder)
+	if err != nil || os.MkdirAll(abs, 0o700) != nil {
+		return nil, nil, 0, errors.New("cannot use the save folder")
+	}
+
+	// The same photo often leaves the phone twice: once after a retry and
+	// once from a second phone. The destination folder is the source of
+	// truth, so compare before moving and never create "photo (1).jpg" for
+	// bytes that are already there.
+	cleanup := make([]string, 0, len(files))
+	unique := make([]session.File, 0, len(files))
+	skipped := 0
+	index := indexDestination(abs)
+	for _, file := range files {
+		if filepath.Dir(file.Path) != abs && index.contains(file.Path) {
+			skipped++
+			cleanup = append(cleanup, file.Path)
+			if file.PreviewPath != "" {
+				cleanup = append(cleanup, file.PreviewPath)
+			}
+			continue
+		}
+		unique = append(unique, file)
+	}
+	files = unique
+	if len(files) == 0 {
+		return nil, cleanup, skipped, nil
+	}
+
+	if asZip {
+		if placed, ok := zipReceived(files, abs); ok {
+			for _, file := range files {
+				cleanup = append(cleanup, file.Path)
+				if file.PreviewPath != "" {
+					cleanup = append(cleanup, file.PreviewPath)
+				}
+			}
+			return placed, cleanup, skipped, nil
+		}
+		log.Printf("received zip failed; keeping loose originals")
+	}
+
+	placed := make([]session.File, 0, len(files))
+	working := append([]session.File(nil), files...)
+	for index := range working {
+		file := &working[index]
+		target := file.Path
+		if filepath.Dir(file.Path) != abs {
+			target = uniquePath(abs, storage.SafeBase(file.Name))
+			if err := moveFile(file.Path, target); err != nil {
+				// Leave this original in staging and report the failure. The
+				// request stays pending with the successful files already
+				// updated, so the next Save continues instead of retrying a
+				// path that has already moved.
+				return placed, nil, skipped, fmt.Errorf("move %s: %w", file.Name, err)
+			}
+		}
+		file.Path = target
+		file.Name = filepath.Base(target)
+		file.ID = file.Name
+		placed = append(placed, *file)
+		if progress != nil {
+			progress(append([]session.File(nil), working...))
+		}
+	}
+	return placed, cleanup, skipped, nil
+}
+
+// destinationIndex answers "does this folder already contain these bytes?"
+// without reading the whole folder: files are grouped by size first, and only
+// a size match triggers a hash. A save into a folder with thousands of photos
+// costs one stat per file plus one read per candidate.
+type destinationIndex struct {
+	bySize map[int64][]string
+	hashes map[string][sha256.Size]byte
+}
+
+func indexDestination(folder string) *destinationIndex {
+	index := &destinationIndex{
+		bySize: make(map[int64][]string),
+		hashes: make(map[string][sha256.Size]byte),
+	}
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		return index
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || strings.HasPrefix(name, ".part-") || name == ".fotoshare.zip" {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+			continue
+		}
+		index.bySize[info.Size()] = append(index.bySize[info.Size()], filepath.Join(folder, name))
+	}
+	return index
+}
+
+func (index *destinationIndex) digest(path string) ([sha256.Size]byte, bool) {
+	if sum, ok := index.hashes[path]; ok {
+		return sum, true
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return [sha256.Size]byte{}, false
+	}
+	defer file.Close()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return [sha256.Size]byte{}, false
+	}
+	var sum [sha256.Size]byte
+	copy(sum[:], hash.Sum(nil))
+	index.hashes[path] = sum
+	return sum, true
+}
+
+// contains reports whether path holds the same bytes as a file already in the
+// destination folder.
+func (index *destinationIndex) contains(path string) bool {
+	info, err := os.Stat(path)
+	if err != nil || info.Size() == 0 {
+		return false
+	}
+	candidates := index.bySize[info.Size()]
+	if len(candidates) == 0 {
+		return false
+	}
+	want, ok := index.digest(path)
+	if !ok {
+		return false
+	}
+	for _, candidate := range candidates {
+		if have, ok := index.digest(candidate); ok && have == want {
+			return true
+		}
+	}
+	return false
+}
+
+func zipReceived(files []session.File, folder string) ([]session.File, bool) {
+	name := uniquePath(folder, "fotoshare-received-"+time.Now().Format("20060102-150405")+".zip")
+	tmp := name + ".part"
+	_ = os.Remove(tmp)
+	handle, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return nil, false
+	}
+	success := false
+	defer func() {
+		handle.Close()
+		if !success {
+			os.Remove(tmp)
+		}
+	}()
+
+	writer := zip.NewWriter(handle)
+	used := make(map[string]bool, len(files))
+	for index, file := range files {
+		entryName := storage.SafeBase(file.Name)
+		if used[entryName] {
+			ext := filepath.Ext(entryName)
+			entryName = strings.TrimSuffix(entryName, ext) + "-" + strconv.Itoa(index) + ext
+		}
+		used[entryName] = true
+
+		part, err := writer.CreateHeader(&zip.FileHeader{Name: entryName, Method: zip.Store, Modified: time.Now()})
+		if err != nil {
+			return nil, false
+		}
+		source, err := os.Open(file.Path)
+		if err != nil {
+			return nil, false
+		}
+		_, copyErr := io.Copy(part, source)
+		source.Close()
+		if copyErr != nil {
+			return nil, false
+		}
+	}
+	if err := writer.Close(); err != nil {
+		return nil, false
+	}
+	if err := handle.Sync(); err != nil {
+		return nil, false
+	}
+	if err := handle.Close(); err != nil {
+		return nil, false
+	}
+	if err := os.Rename(tmp, name); err != nil {
+		return nil, false
+	}
+	success = true
+
+	info, err := os.Stat(name)
+	if err != nil {
+		os.Remove(name)
+		return nil, false
+	}
+	return []session.File{{
+		ID: filepath.Base(name), Name: filepath.Base(name), Path: name,
+		Size: info.Size(), Type: "application/zip", At: time.Now(),
+	}}, true
+}
+
+func moveFile(source, target string) error {
+	if source == target {
+		return nil
+	}
+	if err := os.Rename(source, target); err == nil {
+		return nil
+	}
+
+	in, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		os.Remove(target)
+		return err
+	}
+	if err := out.Sync(); err != nil {
+		out.Close()
+		os.Remove(target)
+		return err
+	}
+	if err := out.Close(); err != nil {
+		os.Remove(target)
+		return err
+	}
+	return os.Remove(source)
+}
+
+func uniquePath(folder, name string) string {
+	candidate := filepath.Join(folder, storage.SafeBase(name))
+	if _, err := os.Stat(candidate); os.IsNotExist(err) {
+		return candidate
+	}
+	ext := filepath.Ext(candidate)
+	base := strings.TrimSuffix(candidate, ext)
+	for index := 1; ; index++ {
+		candidate = fmt.Sprintf("%s-%d%s", base, index, ext)
+		if _, err := os.Stat(candidate); os.IsNotExist(err) {
+			return candidate
+		}
+	}
+}
+
+func removeDropFiles(drop drops.Drop) {
+	if len(drop.Files) > 0 {
+		os.RemoveAll(filepath.Dir(drop.Files[0].Path))
+	}
+}
+
+func (s *Server) handleReceived(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "received": s.receivedPayload()})
+}
+
+func (s *Server) handleClearReceived(w http.ResponseWriter, r *http.Request) {
+	s.session.ClearReceived()
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleReceivedFile(w http.ResponseWriter, r *http.Request) {
+	id := path.Base(r.PathValue("id"))
+	for _, file := range s.session.Received() {
+		if file.ID == id {
+			if r.URL.Query().Get("preview") == "1" {
+				if preview, previewType, ok := s.store.PreviewFor(file.Path); ok {
+					serveInline(w, r, preview, filepath.Base(preview), previewType)
+					return
+				}
+			}
+			serveInline(w, r, file.Path, file.Name, file.Type)
+			return
+		}
+	}
+	writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "not found"})
+}
+
+func (s *Server) handleOpenFolder(w http.ResponseWriter, r *http.Request) {
+	target := s.receiveFolder()
+	if info, err := os.Stat(target); err != nil || !info.IsDir() {
+		target = s.store.Root()
+	}
+	if err := openWithSystem(target); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not open"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// handleOpenLog opens the log file, or its folder when the file was never
+// created (logging unavailable). It stays loopback-only like every other
+// action that touches this PC.
+func (s *Server) handleOpenLog(w http.ResponseWriter, r *http.Request) {
+	target := applog.Path()
+	if target == "" {
+		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "no log file"})
+		return
+	}
+	if _, err := os.Stat(target); err != nil {
+		target = filepath.Dir(target)
+	}
+	if err := openWithSystem(target); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not open"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "path": applog.Path()})
+}
+
+// openWithSystem hands a file or folder to the desktop's default handler.
+func openWithSystem(target string) error {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "windows":
+		cmd = exec.Command("explorer", target)
+	case "darwin":
+		cmd = exec.Command("open", target)
+	default:
+		cmd = exec.Command("xdg-open", target)
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go cmd.Wait()
+	return nil
+}
+
+func (s *Server) sharedPayload() []map[string]any {
+	files := s.session.Shared()
+	out := make([]map[string]any, 0, len(files))
+	for _, file := range files {
+		out = append(out, map[string]any{
+			"id":   file.ID,
+			"name": file.Name,
+			"size": file.Size,
+			"type": file.Type,
+		})
+	}
+	return out
+}
+
+func (s *Server) receivedPayload() []map[string]any {
+	files := s.session.Received()
+	out := make([]map[string]any, 0, len(files))
+	for _, file := range files {
+		entry := map[string]any{
+			"id":   file.ID,
+			"name": file.Name,
+			"size": file.Size,
+			"type": file.Type,
+			"at":   file.At,
+			"url":  "/received/" + url.PathEscape(file.ID),
+		}
+		if strings.HasPrefix(file.Type, "image/") {
+			entry["preview"] = "/received/" + url.PathEscape(file.ID) + "?preview=1"
+		}
+		out = append(out, entry)
+	}
+	return out
+}
