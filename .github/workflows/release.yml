@@ -56,18 +56,59 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Render packaging manifests
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          bash scripts/update-packaging.sh "$version" dist/checksums.txt
+  installer:
+    runs-on: windows-latest
+    needs: release
+    steps:
+      - uses: actions/checkout@v4
 
-      - name: Attach packaging manifests
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: true
+
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Download the release checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          gh release download "$GITHUB_REF_NAME" --pattern checksums.txt --dir dist
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build Windows installers
         shell: bash
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
+          for arch in amd64 arm64; do
+            bash scripts/build-installer.sh "$version" "$arch"
+          done
+
+      - name: Attach Windows installers
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release upload "$GITHUB_REF_NAME" dist/handdrop-setup_*.exe --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Render packaging manifests
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          ( cd dist && sha256sum handdrop-setup_*.exe > installer-checksums.txt )
+          cat dist/checksums.txt dist/installer-checksums.txt > dist/all-checksums.txt
+          bash scripts/update-packaging.sh "$version" dist/all-checksums.txt
           tar -czf "dist/handdrop-packaging_${version}.tar.gz" -C packaging .
-          gh release upload "$GITHUB_REF_NAME" "dist/handdrop-packaging_${version}.tar.gz" --clobber
+
+      - name: Attach packaging manifests
+        shell: bash
+        run: gh release upload "$GITHUB_REF_NAME" dist/handdrop-packaging_*.tar.gz --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

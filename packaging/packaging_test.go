@@ -751,6 +751,7 @@ func TestManifestsAgreeOnVersionBinariesAndHashes(t *testing.T) {
 	base := "https://github.com/PedroNascimento09/HandDrop/releases/download/v" + version + "/"
 
 	name := regexp.MustCompile(`^handdrop_` + regexp.QuoteMeta(version) + `_(windows|darwin|linux)_(amd64|arm64)\.(zip|tar\.gz)$`)
+	setup := regexp.MustCompile(`^handdrop-setup_` + regexp.QuoteMeta(version) + `_windows_(amd64|arm64)\.exe$`)
 
 	seen := map[string]string{}
 	byArtifact := map[string]string{}
@@ -762,6 +763,15 @@ func TestManifestsAgreeOnVersionBinariesAndHashes(t *testing.T) {
 			}
 
 			file := filepath.Base(item.url)
+			if setup.MatchString(file) {
+				byArtifact[file] = item.hash
+				if previous, ok := seen[file]; ok && previous != item.hash {
+					t.Errorf("%s has two different hashes: %s and %s", file, previous, item.hash)
+				}
+				seen[file] = item.hash
+				continue
+			}
+
 			match := name.FindStringSubmatch(file)
 			if match == nil {
 				t.Errorf("artifact %s does not follow handdrop_%s_<os>_<arch>.<ext>", item.url, version)
@@ -793,8 +803,8 @@ func TestManifestsAgreeOnVersionBinariesAndHashes(t *testing.T) {
 		"handdrop_" + version + "_darwin_arm64.tar.gz",
 		"handdrop_" + version + "_linux_amd64.tar.gz",
 		"handdrop_" + version + "_linux_arm64.tar.gz",
-		"handdrop_" + version + "_windows_amd64.zip",
-		"handdrop_" + version + "_windows_arm64.zip",
+		"handdrop-setup_" + version + "_windows_amd64.exe",
+		"handdrop-setup_" + version + "_windows_arm64.exe",
 	}
 
 	for _, file := range want {
@@ -816,11 +826,16 @@ func TestManifestsAgreeOnVersionBinariesAndHashes(t *testing.T) {
 	if !strings.Contains(installer, "PackageVersion: "+version) {
 		t.Errorf("winget installer does not declare PackageVersion %s", version)
 	}
-	if !regexp.MustCompile(`(?m)^\s*-\s*RelativeFilePath:\s*handdrop\.exe\s*$`).MatchString(installer) {
-		t.Errorf("winget nested installer does not point at handdrop.exe")
+	if !strings.Contains(installer, "InstallerType: inno") {
+		t.Errorf("winget installer is not an Inno Setup installer, so winget cannot uninstall it")
 	}
-	if !strings.Contains(installer, "NestedInstallerType: portable") {
-		t.Errorf("winget installer is not a portable nested installer")
+	if !strings.Contains(installer, "Scope: user") {
+		t.Errorf("winget installer does not declare the per-user scope")
+	}
+	for _, arch := range []string{"amd64", "arm64"} {
+		if !strings.Contains(installer, "handdrop-setup_"+version+"_windows_"+arch+".exe") {
+			t.Errorf("winget installer does not offer the %s setup", arch)
+		}
 	}
 
 	if checksums, err := os.ReadFile(filepath.Join(root, "dist", "checksums.txt")); err == nil {

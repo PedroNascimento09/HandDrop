@@ -186,7 +186,7 @@ func runServe(args []string) {
 	switch {
 	case *browser:
 		openInBrowser(desktopURL)
-	case *useWindow && !native.Available():
+	case *useWindow:
 		appwindow.HideConsoleIfOwned()
 		win, err := appwindow.Open(appwindow.Options{Title: "HandDrop", URL: desktopURL})
 		if err != nil {

@@ -18,14 +18,14 @@ hash_for() {
   awk -v suffix="$1" 'index($2, suffix) == length($2) - length(suffix) + 1 { print $1 }' "$checksums"
 }
 
-windows_amd64="$(hash_for windows_amd64.zip)"
-windows_arm64="$(hash_for windows_arm64.zip)"
+setup_amd64="$(hash_for _windows_amd64.exe)"
+setup_arm64="$(hash_for _windows_arm64.exe)"
 darwin_amd64="$(hash_for darwin_amd64.tar.gz)"
 darwin_arm64="$(hash_for darwin_arm64.tar.gz)"
 linux_amd64="$(hash_for linux_amd64.tar.gz)"
 linux_arm64="$(hash_for linux_arm64.tar.gz)"
 
-for value in "$windows_amd64" "$windows_arm64" "$darwin_amd64" "$darwin_arm64" "$linux_amd64" "$linux_arm64"; do
+for value in "$setup_amd64" "$setup_arm64" "$darwin_amd64" "$darwin_arm64" "$linux_amd64" "$linux_arm64"; do
   if [ -z "$value" ]; then
     echo "checksums are incomplete for version $version" >&2
     exit 1
@@ -89,19 +89,16 @@ PackageVersion: ${version}
 Platform:
   - Windows.Desktop
 MinimumOSVersion: 10.0.0.0
-InstallerType: zip
-NestedInstallerType: portable
-NestedInstallerFiles:
-  - RelativeFilePath: handdrop.exe
-    PortableCommandAlias: handdrop
+InstallerType: inno
+Scope: user
 ReleaseDate: 2026-11-28
 Installers:
   - Architecture: x64
-    InstallerUrl: ${base}/handdrop_${version}_windows_amd64.zip
-    InstallerSha256: ${windows_amd64}
+    InstallerUrl: ${base}/handdrop-setup_${version}_windows_amd64.exe
+    InstallerSha256: ${setup_amd64}
   - Architecture: arm64
-    InstallerUrl: ${base}/handdrop_${version}_windows_arm64.zip
-    InstallerSha256: ${windows_arm64}
+    InstallerUrl: ${base}/handdrop-setup_${version}_windows_arm64.exe
+    InstallerSha256: ${setup_arm64}
 ManifestType: installer
 ManifestVersion: 1.6.0
 EOF

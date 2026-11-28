@@ -62,9 +62,9 @@ Windows, one command in PowerShell:
 winget install HandDrop.HandDrop
 ```
 
-That puts `handdrop` on your PATH and drops the app in your user folder. Start it from the Start menu or by typing `handdrop`: it opens **its own window** — a normal window with a title bar and a taskbar button, no browser tab, no address bar. Closing the window quits.
+Either way — winget or the installer below — you get an entry in the **Start menu** and an entry in **Settings → Apps** that uninstalls it. No administrator rights, no browser tab: HandDrop opens **its own window**, with a title bar and a taskbar button. Closing the window quits.
 
-The package is in review in the winget repository ([microsoft/winget-pkgs#491946](https://github.com/microsoft/winget-pkgs/pull/491946)); the one-liner above starts working when it is merged. Until then the same build is on the [releases page](https://github.com/PedroNascimento09/HandDrop/releases/latest): unzip the Windows archive and run `handdrop.exe`, nothing to install.
+The winget package is in review ([microsoft/winget-pkgs#491946](https://github.com/microsoft/winget-pkgs/pull/491946)) and the one-liner above starts working when it is merged. Until then, install the same build from the [releases page](https://github.com/PedroNascimento09/HandDrop/releases/latest) by running `handdrop-setup_0.1.0_windows_amd64.exe` (or the `arm64` one). The plain zip is there too if you would rather not install anything.
 
 ## Quick start
 

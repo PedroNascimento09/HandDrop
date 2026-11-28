@@ -26,3 +26,6 @@ docs/release-checklist.md
 docs/alternativas.md
 scripts/watch-screenshots.sh
 scripts/watch-screenshots.ps1
+
+# Local screenshots used while checking the window
+.shot-tmp/
