@@ -10,7 +10,7 @@ func TestBannerShowsBothDoorsAndTheDestination(t *testing.T) {
 	text := banner("http://127.0.0.1:8778", "http://192.168.1.20:8778", "/photos", "0.0.0.0:8778", true, "heif-convert")
 
 	for _, want := range []string{
-		"http://127.0.0.1:8778/desktop/",
+		"http://127.0.0.1:8778/",
 		"http://192.168.1.20:8778",
 		"/photos",
 		"heif-convert",

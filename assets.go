@@ -5,9 +5,6 @@ import "embed"
 //go:embed all:frontend/mobile
 var MobileFS embed.FS
 
-//go:embed all:frontend/desktop
-var DesktopFS embed.FS
-
 //go:embed all:frontend/drop
 var DropFS embed.FS
 

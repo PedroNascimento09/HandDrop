@@ -2,7 +2,7 @@
 
 **Send photos from your phone to your PC over your own Wi-Fi. One QR code, no app, no account, no cloud.**
 
-![The PC window with a batch of three photos ready: one QR code to scan](docs/screenshots/desktop-send.png)
+![The HandDrop window on the PC: the Send tab, waiting for a batch](docs/screenshots/desktop-send.png)
 
 Your PC is the server. The phone is only a browser. Nothing is uploaded anywhere.
 
@@ -22,9 +22,9 @@ Your PC is the server. The phone is only a browser. Nothing is uploaded anywhere
 
 Phone to PC is the same three steps in the other direction: the PC shows a receive code, the phone opens the gallery picker and sends the photos back.
 
-| Phone to PC: the picker behind a code | Phone to PC: the save sheet | Settings, shortcuts and linked phones |
-|---|---|---|
-| ![The phone picker opened by a receive code](docs/screenshots/phone-receive.png) | ![The compact save sheet with three photos](docs/screenshots/phone-save-sheet.png) | ![The Settings drawer](docs/screenshots/desktop-settings.png) |
+| PC: a receive code, ready to scan | Phone: the picker behind that code | Phone: the save sheet | PC: Settings |
+|---|---|---|---|
+| ![The PC window showing a receive code and its countdown](docs/screenshots/desktop-receive.png) | ![The phone picker opened by a receive code](docs/screenshots/phone-receive.png) | ![The compact save sheet with three photos](docs/screenshots/phone-save-sheet.png) | ![Settings: folder, ZIP, PIN and linked phones](docs/screenshots/desktop-settings.png) |
 
 ---
 
@@ -198,8 +198,8 @@ file never leaves the PC unless you attach it to a bug report.
 3. **Someone at another laptop.** The owner tells them the Access PIN chosen in Settings; it is never displayed. They open the address, type it and download — no account, no install.
 4. **Sessions.** A session holds a token, a hashed Access PIN and a list of files. It slides forward while in use, expires when idle, and a new session invalidates the old link immediately.
 5. **One batch, one link.** The hotkey posts the whole selection to `/api/drop`; the server keeps the files in a temporary folder and answers with a 128-bit `/d/<token>` URL and a count. The tray draws the QR itself, deletes the link when the card goes away, and the phone can save every file in the batch.
-6. **A receive code for the PC.** The **Receive** tab's **Generate a code**, the tray icon, or `Ctrl+Shift+R` posts to `/api/receive` and gets a fresh 128-bit `/r/<token>` link. The QR is scanned within five minutes; opening the picker extends the already-open sheet to a quiet two-hour grace period with no visible countdown. The phone chooses photos and posts them to `/r/<token>/send`; each file is streamed into a staging folder under the app's temporary directory. The desktop listens to `/api/receive/<id>/events` (SSE) and falls back to polling `/api/receive/<id>`; either way it shows the pending thumbnails with **Save** / **Discard**. Save applies the remembered folder and the ZIP choice, moves the originals into place, and only then adds them to the arrivals list. Discard deletes the staged bytes. The code is one use: a second upload gets 409. With Security mode on, the desktop asks for the Access PIN before the Save dialog. The phone's page state never receives local paths.
-7. **The first visit.** Every phone flow starts with a QR shown by the PC: the hotkey card, the Receive tab, the receive card, or the terminal banner. After that, the browser keeps an HttpOnly session cookie while the app is running; a linked `/phone` browser keeps its separate pairing cookie for `remember_days`. The Access PIN itself is never stored on the phone.
+6. **A receive code for the PC.** The **Receive** tab's **Generate a code**, the tray icon, or `Ctrl+Shift+R` posts to `/api/receive` and gets a fresh 128-bit `/r/<token>` link. The QR is scanned within five minutes; opening the picker extends the already-open sheet to a quiet two-hour grace period with no visible countdown. The phone chooses photos and posts them to `/r/<token>/send`; each file is streamed into a staging folder under the app's temporary directory. The window follows `/api/receive/<id>` every second while the phone page keeps its own SSE stream; either way it shows the pending thumbnails with **Save** / **Discard**. Save applies the remembered folder and the ZIP choice, moves the originals into place, and only then adds them to the arrivals list. Discard deletes the staged bytes. The code is one use: a second upload gets 409. With Security mode on, the desktop asks for the Access PIN before the Save dialog. The phone's page state never receives local paths.
+7. **The first visit.** Every phone flow starts with a QR shown by the PC: the hotkey card, the Receive tab or the receive code itself. After that, the browser keeps an HttpOnly session cookie while the app is running; a linked `/phone` browser keeps its separate pairing cookie for `remember_days`. The Access PIN itself is never stored on the phone.
 8. **A phone that stays.** Completing a receive code also links that browser to the PC. The server keeps only a SHA-256 hash of a 32-byte token, and the phone gets an HttpOnly cookie for `remember_days`. The stable `/phone` page then uploads into the destination folder with no QR; Security mode still asks that phone for the Access PIN. The native tray polls the loopback-only inbox and asks the same clipboard question. The link slides with use, survives a session reset, is capped at 16 phones and can be revoked from the window or from the phone.
 
 ## Security
@@ -263,7 +263,6 @@ scripts/             update-packaging.sh, screenshot watchers (PS1/sh),
                      phone-over-HTTP smoke test
 testdata/            sample.heic and oriented.heic
 tools/heifedit       builds the oriented HEIC fixture
-frontend/desktop     the window on the PC
 frontend/mobile      the page on the phone
 frontend/drop        the compact save sheet behind a batch QR
 frontend/receive     the gallery picker behind a receive code
@@ -291,11 +290,14 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the details, [SECURITY.md](SECURITY.m
 
 ## Platform support
 
-Windows, macOS and Linux build from the same source. The tray, menu and two global hotkeys are Windows only and live behind the `native` build tag; on the other systems the same binary serves the app at `/desktop/` and the command line stays identical.
+Windows is where HandDrop is an app. `handdrop.exe` is one native window drawn
+with Win32/GDI — no WebView, no Chromium, no renderer process — and that window
+*is* Send, Receive and Settings. The tray icon and both global hotkeys are part
+of the same binary.
 
-The release workflow also builds and attaches `handdrop-tray_windows_amd64.exe`
-and `handdrop-tray_windows_arm64.exe` with the `native` tag, so Windows users
-can download the tray build directly instead of compiling it themselves.
+macOS and Linux build from the same source and run the same server and phone
+pages, but have no PC window yet: the command line prints the address and the
+phone page is the way in. `-browser` on Windows does the same, as a fallback.
 
 ## License
 

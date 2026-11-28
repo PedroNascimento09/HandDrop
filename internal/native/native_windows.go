@@ -1,4 +1,4 @@
-//go:build windows && native
+//go:build windows
 
 package native
 
@@ -794,11 +794,20 @@ func showMenu(handle syscall.Handle) {
 	}
 }
 
+// opener is set by main once the app window exists, so the tray's "Open
+// HandDrop" raises that window instead of starting a browser.
+var opener func() bool
+
+func SetOpener(open func() bool) { opener = open }
+
 func openWindow() {
+	if opener != nil && opener() {
+		return
+	}
 	// The window must talk to loopback: its state, uploads and receive codes
 	// are local-only by design. Opening the LAN address from the PC would
 	// arrive with a LAN RemoteAddr and be refused.
-	target, _ := syscall.UTF16PtrFromString(loopbackURL() + "/desktop/#receive")
+	target, _ := syscall.UTF16PtrFromString(loopbackURL() + "/")
 	verb, _ := syscall.UTF16PtrFromString("open")
 	procShellExecuteW.Call(0, uintptr(unsafe.Pointer(verb)), uintptr(unsafe.Pointer(target)), 0, 0, swShowNormal)
 }

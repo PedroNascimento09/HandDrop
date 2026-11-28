@@ -236,13 +236,6 @@ func New(cfg config.Config, sess *session.Session, store *storage.Store, trusted
 	mux.HandleFunc("GET /api/pairs", s.localOnly(s.handlePairs))
 	mux.HandleFunc("DELETE /api/pairs/{id}", s.localOnly(s.handlePairDelete))
 
-	if desktop, err := fs.Sub(handdrop.DesktopFS, "frontend/desktop"); err == nil {
-		mux.Handle("GET /desktop/", http.StripPrefix("/desktop/", http.FileServer(http.FS(desktop))))
-		mux.HandleFunc("GET /desktop", func(w http.ResponseWriter, r *http.Request) {
-			http.Redirect(w, r, "/desktop/", http.StatusFound)
-		})
-	}
-
 	if mobile, err := fs.Sub(handdrop.MobileFS, "frontend/mobile"); err == nil {
 		mux.Handle("GET /", http.FileServer(http.FS(mobile)))
 	}

@@ -8,7 +8,7 @@ encoder and an mDNS library.
    browser           │            handdrop.exe             │
   (this machine)     │                                      │
   ┌───────────┐      │  ┌──────────────┐   ┌─────────────┐  │
-  │ /desktop/ │◄─────┼─►│   server     │──►│   session   │  │
+  │  window   │◄─────┼─►│   server     │──►│   session   │  │
   └───────────┘      │  │  (net/http)  │   │ token, PIN  │  │
                      │  │              │   │ shared      │  │
   ┌───────────┐      │  │  middleware  │   │ received    │  │
@@ -70,7 +70,7 @@ requests, so a page from another origin cannot borrow the loopback address.
 it. `/api/state` feeds the compact arrivals strip and the settings drawer;
 `/api/received/open` reveals the folder and `/api/logs/open` opens
 `handdrop.log` beside `config.json`. A request from any other address gets
-403, which is why the tray opens `127.0.0.1/desktop/`, not the LAN URL.
+403, which is why the app window talks to `127.0.0.1`, not the LAN URL.
 
 **A returning phone.** After a correct Access PIN the server sets two HttpOnly
 cookies: `handdrop_session` for API authentication and `handdrop_device`, a

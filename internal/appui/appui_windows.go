@@ -8,7 +8,11 @@ import (
 	"errors"
 	"image"
 	"image/png"
+	"io"
+	"mime/multipart"
 	"net/http"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -18,17 +22,23 @@ import (
 )
 
 // The window paints itself with GDI: no WebView2, no Chromium, no renderer
-// process. Everything it shows comes from the same loopback endpoints the
-// browser UI uses.
+// process. Each pane does what the browser UI does, by calling the same
+// loopback endpoints: Send makes a drop, Receive makes a receive code, and
+// Settings writes the same preferences.
 
 const (
-	windowW = 980
-	windowH = 660
+	windowW = 1000
+	windowH = 680
 
 	wmDestroy    = 0x0002
 	wmClose      = 0x0010
 	wmPaint      = 0x000F
 	wmEraseBkgnd = 0x0014
+	wmKeyDown    = 0x0100
+	wmChar       = 0x0102
+	wmLButtonUp  = 0x0202
+	wmMouseMove  = 0x0200
+	wmDropFiles  = 0x0233
 	wmApp        = 0x8000
 
 	wmAppRefresh = wmApp + 1
@@ -40,113 +50,46 @@ const (
 	swRestore = 9
 
 	idcArrow = 32512
+	idcHand  = 32649
 
 	defaultCharSet = 1
 	clearType      = 5
 	fwNormal       = 400
 	fwSemibold     = 600
 
+	dtLeft        = 0x00000000
 	dtCenter      = 0x00000001
 	dtVCenter     = 0x00000004
 	dtSingleLine  = 0x00000020
+	dtRight       = 0x00000002
+	dtWordBreak   = 0x00000010
 	dtEndEllipse  = 0x00008000
 	dtNoPrefix    = 0x00080000
 	srccopy       = 0x00CC0020
-	qrSize        = 232
+	qrSize        = 240
 	contentMargin = 32
+	nullBrush     = 5
+	vkBack        = 0x08
 )
 
-var (
-	user32   = syscall.NewLazyDLL("user32.dll")
-	gdi32    = syscall.NewLazyDLL("gdi32.dll")
-	kernel32 = syscall.NewLazyDLL("kernel32.dll")
+// pane is the visible section of the window.
+type pane int
 
-	procRegisterClassExW    = user32.NewProc("RegisterClassExW")
-	procCreateWindowExW     = user32.NewProc("CreateWindowExW")
-	procDefWindowProcW      = user32.NewProc("DefWindowProcW")
-	procGetMessageW         = user32.NewProc("GetMessageW")
-	procTranslateMessage    = user32.NewProc("TranslateMessage")
-	procDispatchMessageW    = user32.NewProc("DispatchMessageW")
-	procPostQuitMessage     = user32.NewProc("PostQuitMessage")
-	procPostMessageW        = user32.NewProc("PostMessageW")
-	procDestroyWindow       = user32.NewProc("DestroyWindow")
-	procBeginPaint          = user32.NewProc("BeginPaint")
-	procEndPaint            = user32.NewProc("EndPaint")
-	procInvalidateRect      = user32.NewProc("InvalidateRect")
-	procGetClientRect       = user32.NewProc("GetClientRect")
-	procDrawTextW           = user32.NewProc("DrawTextW")
-	procFillRect            = user32.NewProc("FillRect")
-	procFrameRect           = user32.NewProc("FrameRect")
-	procLoadCursorW         = user32.NewProc("LoadCursorW")
-	procFindWindowW         = user32.NewProc("FindWindowW")
-	procShowWindow          = user32.NewProc("ShowWindow")
-	procSetForegroundWindow = user32.NewProc("SetForegroundWindow")
-	procGetConsoleWindow    = kernel32.NewProc("GetConsoleWindow")
-	procGetConsoleProcList  = kernel32.NewProc("GetConsoleProcessList")
-	procGetModuleHandleW    = kernel32.NewProc("GetModuleHandleW")
-
-	procCreateCompatibleDC     = gdi32.NewProc("CreateCompatibleDC")
-	procSetTextColor           = gdi32.NewProc("SetTextColor")
-	procSetBkMode              = gdi32.NewProc("SetBkMode")
-	procCreateFontW            = gdi32.NewProc("CreateFontW")
-	procCreateCompatibleBitmap = gdi32.NewProc("CreateCompatibleBitmap")
-	procSelectObject           = gdi32.NewProc("SelectObject")
-	procDeleteObject           = gdi32.NewProc("DeleteObject")
-	procDeleteDC               = gdi32.NewProc("DeleteDC")
-	procBitBlt                 = gdi32.NewProc("BitBlt")
-	procStretchDIBits          = gdi32.NewProc("StretchDIBits")
-	procCreateSolidBrush       = gdi32.NewProc("CreateSolidBrush")
+const (
+	paneSend pane = iota
+	paneReceive
+	paneSettings
 )
 
-type rect struct {
-	left, top, right, bottom int32
-}
-
-type paintStruct struct {
-	hdc       syscall.Handle
-	erase     int32
-	rect      rect
-	restore   int32
-	incUpdate int32
-	reserved  [32]byte
-}
-
-type bitmapInfo struct {
-	size          uint32
-	width         int32
-	height        int32
-	planes        uint16
-	bitCount      uint16
-	compression   uint32
-	sizeImage     uint32
-	xPelsPerMeter int32
-	yPelsPerMeter int32
-	clrUsed       uint32
-	clrImportant  uint32
-}
-
-type wndClassEx struct {
-	size       uint32
-	style      uint32
-	wndProc    uintptr
-	clsExtra   int32
-	wndExtra   int32
-	instance   syscall.Handle
-	icon       syscall.Handle
-	cursor     syscall.Handle
-	background syscall.Handle
-	menuName   *uint16
-	className  *uint16
-	iconSmall  syscall.Handle
-}
-
-type msg struct {
-	window  syscall.Handle
-	message uint32
-	wParam  uintptr
-	lParam  uintptr
-	time    uint32
-	pt      struct{ x, y int32 }
+func (p pane) name() string {
+	switch p {
+	case paneReceive:
+		return "Receive"
+	case paneSettings:
+		return "Settings"
+	default:
+		return "Send"
+	}
 }
 
 // Options describe the window to open. BaseURL is the running server, e.g.
@@ -163,27 +106,43 @@ var ErrUnsupported = errors.New("a native window is not available on this system
 
 // Window is the app's own window.
 type Window struct {
-	mu     sync.Mutex
-	state  snapshot
+	mu    sync.Mutex
+	state snapshot
+
+	send    *drop
+	receive *request
+
 	qr     *frame
-	qrSeen string
+	qrFor  string
+	recvQR *frame
+	recvID string
+
 	base   string
+	pane   pane
+	pin    string
+	notice string
+	busy   string
 
 	hwnd  syscall.Handle
 	once  sync.Once
 	done  chan struct{}
 	stop  chan struct{}
 	fonts windowFonts
+	hits  []hotspot
+	hover string
 }
 
-// snapshot is the part of /api/state the window shows.
+// snapshot is what /api/state reports, narrowed to the fields the window uses.
 type snapshot struct {
 	PC            string    `json:"pc"`
 	Version       string    `json:"version"`
 	PinSet        bool      `json:"pin_set"`
+	SecurityMode  bool      `json:"security_mode"`
+	ReceiveZip    bool      `json:"receive_zip"`
 	Address       string    `json:"address"`
 	URL           string    `json:"url"`
 	Folder        string    `json:"folder"`
+	ReceiveFolder string    `json:"receive_folder"`
 	Hotkey        string    `json:"hotkey"`
 	ReceiveHotkey string    `json:"receive_hotkey"`
 	Shared        []file    `json:"shared"`
@@ -200,14 +159,39 @@ type file struct {
 }
 
 type pair struct {
+	ID       string `json:"id"`
 	Label    string `json:"label"`
 	LastSeen string `json:"lastSeen"`
+}
+
+// drop is the current PC→phone batch.
+type drop struct {
+	id       string
+	expires  time.Time
+	count    int
+	scanned  bool
+	unlocked bool
+	devices  int
+}
+
+// request is the current phone→PC code.
+type request struct {
+	id      string
+	expires time.Time
+	files   []string
+	state   string
 }
 
 // frame is a square of BGRA pixels ready for StretchDIBits.
 type frame struct {
 	pix  []byte
 	size int
+}
+
+// hotspot is a clickable rectangle built while painting.
+type hotspot struct {
+	id  string
+	box rect
 }
 
 var (
@@ -239,7 +223,7 @@ func Open(opts Options) (*Window, error) {
 
 	ready := make(chan error, 1)
 	go func() {
-		// WebView2 is gone, but Win32 still wants one thread per message loop.
+		// Win32 wants all of a window's messages on one thread.
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
 
@@ -265,6 +249,7 @@ func Open(opts Options) (*Window, error) {
 			return
 		}
 		w.hwnd = syscall.Handle(handle)
+		procDragAcceptFiles.Call(handle, 1)
 
 		activeMu.Lock()
 		active = w
@@ -395,6 +380,33 @@ func windowProc(handle syscall.Handle, message uint32, wParam, lParam uintptr) u
 		// paintWindow fills the whole client itself; letting Windows erase
 		// first only produces a white flash and stray white corners.
 		return 1
+	case wmMouseMove:
+		if w := current(); w != nil {
+			w.point(int32(int16(lParam&0xFFFF)), int32(int16((lParam>>16)&0xFFFF)))
+		}
+		return 0
+	case wmDropFiles:
+		if w := current(); w != nil && wParam != 0 {
+			w.dropped(syscall.Handle(wParam))
+		}
+		return 0
+	case wmLButtonUp:
+		if w := current(); w != nil {
+			w.click(int32(int16(lParam&0xFFFF)), int32(int16((lParam>>16)&0xFFFF)))
+		}
+		return 0
+	case wmChar:
+		if w := current(); w != nil {
+			w.typed(rune(wParam))
+		}
+		return 0
+	case wmKeyDown:
+		if wParam == vkBack {
+			if w := current(); w != nil {
+				w.typed(0)
+			}
+		}
+		return 0
 	case wmClose:
 		procDestroyWindow.Call(uintptr(handle))
 		return 0
@@ -416,12 +428,19 @@ func windowProc(handle syscall.Handle, message uint32, wParam, lParam uintptr) u
 func (w *Window) poll() {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
+	since := time.Now()
 	for {
 		select {
 		case <-w.stop:
 			return
 		case <-ticker.C:
 			w.fetch()
+			if time.Since(since) > 45*time.Second {
+				since = time.Now()
+				// The desktop session expires unless the UI asks it not to,
+				// exactly as the browser tab does while it is visible.
+				go w.post("/api/keepalive", nil)
+			}
 			if w.hwnd != 0 {
 				procPostMessageW.Call(uintptr(w.hwnd), wmAppRefresh, 0, 0)
 			}
@@ -429,9 +448,9 @@ func (w *Window) poll() {
 	}
 }
 
-// fetch reads /api/state and, when the share link changed, the QR image.
+// fetch reads /api/state plus the status of whatever code is on screen.
 func (w *Window) fetch() {
-	client := &http.Client{Timeout: 900 * time.Millisecond}
+	client := &http.Client{Timeout: 1200 * time.Millisecond}
 	var next snapshot
 
 	response, err := client.Get(w.base + "/api/state")
@@ -447,14 +466,55 @@ func (w *Window) fetch() {
 	next.At = time.Now()
 
 	w.mu.Lock()
-	changed := next.URL != "" && next.URL != w.qrSeen
+	sendID, receiveID := "", ""
+	if w.send != nil {
+		sendID = w.send.id
+	}
+	if w.receive != nil {
+		receiveID = w.receive.id
+	}
 	w.mu.Unlock()
 
-	if changed {
-		if code := w.fetchQR(client, next.URL); code != nil {
+	if sendID != "" {
+		if status, ok := w.dropStatus(client, sendID); ok {
 			w.mu.Lock()
-			w.qr = code
-			w.qrSeen = next.URL
+			if w.send != nil && w.send.id == sendID {
+				w.send.scanned = status.Scanned
+				w.send.unlocked = status.Unlocked
+				w.send.devices = status.Devices
+				if status.Expired {
+					w.send = nil
+				}
+			}
+			w.mu.Unlock()
+		}
+	}
+
+	if receiveID != "" {
+		w.pollReceive(client, receiveID)
+	}
+
+	sendQR := next.URL != "" && next.URL != w.qrFor
+	receiveQR := false
+	w.mu.Lock()
+	if w.receive != nil && w.receive.id != w.recvID {
+		receiveQR = true
+	}
+	w.mu.Unlock()
+
+	if sendQR {
+		if picture := w.image(client, "/qr.png"); picture != nil {
+			w.mu.Lock()
+			w.qr = picture
+			w.qrFor = next.URL
+			w.mu.Unlock()
+		}
+	}
+	if receiveQR {
+		if picture := w.image(client, "/api/receive/"+receiveID+"/qr.png"); picture != nil {
+			w.mu.Lock()
+			w.recvQR = picture
+			w.recvID = receiveID
 			w.mu.Unlock()
 		}
 	}
@@ -464,8 +524,70 @@ func (w *Window) fetch() {
 	w.mu.Unlock()
 }
 
-func (w *Window) fetchQR(client *http.Client, link string) *frame {
-	response, err := client.Get(w.base + "/qr.png")
+type dropStatus struct {
+	Scanned  bool
+	Unlocked bool
+	Devices  int
+	Expired  bool
+}
+
+func (w *Window) dropStatus(client *http.Client, id string) (dropStatus, bool) {
+	var body struct {
+		Scanned  bool `json:"scanned"`
+		Unlocked bool `json:"unlocked"`
+		Devices  int  `json:"devices"`
+		Ok       bool `json:"ok"`
+	}
+	response, err := client.Get(w.base + "/api/drop/" + id + "/status")
+	if err != nil {
+		return dropStatus{}, false
+	}
+	defer response.Body.Close()
+	if response.StatusCode == http.StatusGone {
+		return dropStatus{Expired: true}, true
+	}
+	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+		return dropStatus{}, false
+	}
+	return dropStatus{Scanned: body.Scanned, Unlocked: body.Unlocked, Devices: body.Devices}, true
+}
+
+// pollReceive keeps the receive code's state in the window.
+func (w *Window) pollReceive(client *http.Client, id string) {
+	response, err := client.Get(w.base + "/api/receive/" + id)
+	if err != nil {
+		return
+	}
+	defer response.Body.Close()
+
+	var body struct {
+		State   string   `json:"state"`
+		Files   []string `json:"files"`
+		Expired bool     `json:"expired"`
+		Scanned bool     `json:"scanned"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+		return
+	}
+
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.receive == nil || w.receive.id != id {
+		return
+	}
+	if response.StatusCode == http.StatusGone || body.Expired {
+		w.receive = nil
+		w.recvQR = nil
+		w.recvID = ""
+		w.notice = "That receive code expired."
+		return
+	}
+	w.receive.state = body.State
+	w.receive.files = body.Files
+}
+
+func (w *Window) image(client *http.Client, path string) *frame {
+	response, err := client.Get(w.base + path)
 	if err != nil {
 		return nil
 	}
@@ -502,4 +624,107 @@ func toBGRA(src image.Image, size int) *frame {
 		}
 	}
 	return &frame{pix: pix, size: size}
+}
+
+// post sends JSON to the server and returns the decoded reply.
+func (w *Window) post(path string, payload any) (map[string]any, error) {
+	var body *bytes.Reader
+	if payload == nil {
+		body = bytes.NewReader(nil)
+	} else {
+		encoded, err := json.Marshal(payload)
+		if err != nil {
+			return nil, err
+		}
+		body = bytes.NewReader(encoded)
+	}
+	request, err := http.NewRequest(http.MethodPost, w.base+path, body)
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("Content-Type", "application/json")
+	client := &http.Client{Timeout: 30 * time.Second}
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+
+	var reply map[string]any
+	_ = json.NewDecoder(response.Body).Decode(&reply)
+	if response.StatusCode >= 300 {
+		message, _ := reply["error"].(string)
+		if message == "" {
+			message = "HandDrop could not do that."
+		}
+		return reply, errors.New(message)
+	}
+	return reply, nil
+}
+
+// delete calls a DELETE endpoint and ignores its body.
+func (w *Window) delete(path string) {
+	request, err := http.NewRequest(http.MethodDelete, w.base+path, nil)
+	if err != nil {
+		return
+	}
+	response, err := (&http.Client{Timeout: 10 * time.Second}).Do(request)
+	if err != nil {
+		return
+	}
+	response.Body.Close()
+}
+
+// upload sends the chosen files as one drop and returns its id.
+func (w *Window) upload(paths []string) (string, error) {
+	buffer := new(bytes.Buffer)
+	form := multipart.NewWriter(buffer)
+	for _, path := range paths {
+		file, err := os.Open(path)
+		if err != nil {
+			continue
+		}
+		part, err := form.CreateFormFile("file", filepath.Base(path))
+		if err != nil {
+			file.Close()
+			return "", err
+		}
+		if _, err := io.Copy(part, file); err != nil {
+			file.Close()
+			return "", err
+		}
+		file.Close()
+	}
+	if err := form.Close(); err != nil {
+		return "", err
+	}
+
+	request, err := http.NewRequest(http.MethodPost, w.base+"/api/drop", buffer)
+	if err != nil {
+		return "", err
+	}
+	request.Header.Set("Content-Type", form.FormDataContentType())
+	client := &http.Client{Timeout: 10 * time.Minute}
+	response, err := client.Do(request)
+	if err != nil {
+		return "", err
+	}
+	defer response.Body.Close()
+
+	var reply struct {
+		ID      string `json:"id"`
+		Count   int    `json:"count"`
+		Expires string `json:"expiresAt"`
+		Error   string `json:"error"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&reply); err != nil {
+		return "", err
+	}
+	if response.StatusCode >= 300 {
+		if reply.Error == "" {
+			reply.Error = "HandDrop could not take those photos."
+		}
+		return "", errors.New(reply.Error)
+	}
+	return reply.ID, nil
 }

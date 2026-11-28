@@ -1,6 +1,8 @@
-//go:build !windows || !native
+//go:build !windows
 
 package native
+
+func SetOpener(func() bool) {}
 
 func Available() bool {
 	return false

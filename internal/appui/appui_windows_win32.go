@@ -1,0 +1,114 @@
+//go:build windows
+
+package appui
+
+import "syscall"
+
+// The Win32 surface this window needs: one window class, one message loop and
+// the handful of GDI calls that paint it. Everything is declared here so the
+// rest of the package reads like layout instead of syscalls.
+
+var (
+	user32   = syscall.NewLazyDLL("user32.dll")
+	gdi32    = syscall.NewLazyDLL("gdi32.dll")
+	kernel32 = syscall.NewLazyDLL("kernel32.dll")
+	shell32  = syscall.NewLazyDLL("shell32.dll")
+	comdlg32 = syscall.NewLazyDLL("comdlg32.dll")
+
+	procRegisterClassExW    = user32.NewProc("RegisterClassExW")
+	procCreateWindowExW     = user32.NewProc("CreateWindowExW")
+	procDefWindowProcW      = user32.NewProc("DefWindowProcW")
+	procGetMessageW         = user32.NewProc("GetMessageW")
+	procTranslateMessage    = user32.NewProc("TranslateMessage")
+	procDispatchMessageW    = user32.NewProc("DispatchMessageW")
+	procPostQuitMessage     = user32.NewProc("PostQuitMessage")
+	procPostMessageW        = user32.NewProc("PostMessageW")
+	procDestroyWindow       = user32.NewProc("DestroyWindow")
+	procBeginPaint          = user32.NewProc("BeginPaint")
+	procEndPaint            = user32.NewProc("EndPaint")
+	procInvalidateRect      = user32.NewProc("InvalidateRect")
+	procGetClientRect       = user32.NewProc("GetClientRect")
+	procDrawTextW           = user32.NewProc("DrawTextW")
+	procFillRect            = user32.NewProc("FillRect")
+	procFrameRect           = user32.NewProc("FrameRect")
+	procLoadCursorW         = user32.NewProc("LoadCursorW")
+	procFindWindowW         = user32.NewProc("FindWindowW")
+	procShowWindow          = user32.NewProc("ShowWindow")
+	procSetForegroundWindow = user32.NewProc("SetForegroundWindow")
+
+	procGetConsoleWindow   = kernel32.NewProc("GetConsoleWindow")
+	procGetConsoleProcList = kernel32.NewProc("GetConsoleProcessList")
+	procGetModuleHandleW   = kernel32.NewProc("GetModuleHandleW")
+
+	procGetOpenFileNameW = comdlg32.NewProc("GetOpenFileNameW")
+
+	procCreateCompatibleDC     = gdi32.NewProc("CreateCompatibleDC")
+	procCreateCompatibleBitmap = gdi32.NewProc("CreateCompatibleBitmap")
+	procSelectObject           = gdi32.NewProc("SelectObject")
+	procDeleteObject           = gdi32.NewProc("DeleteObject")
+	procDeleteDC               = gdi32.NewProc("DeleteDC")
+	procBitBlt                 = gdi32.NewProc("BitBlt")
+	procStretchDIBits          = gdi32.NewProc("StretchDIBits")
+	procCreateSolidBrush       = gdi32.NewProc("CreateSolidBrush")
+	procCreateFontW            = gdi32.NewProc("CreateFontW")
+	procSetTextColor           = gdi32.NewProc("SetTextColor")
+	procSetBkMode              = gdi32.NewProc("SetBkMode")
+	procRoundRect              = gdi32.NewProc("RoundRect")
+	procCreatePen              = gdi32.NewProc("CreatePen")
+	procGetStockObject         = gdi32.NewProc("GetStockObject")
+	procEllipse                = gdi32.NewProc("Ellipse")
+	procMoveToEx               = gdi32.NewProc("MoveToEx")
+	procLineTo                 = gdi32.NewProc("LineTo")
+	procGetTextExtentPoint32W  = gdi32.NewProc("GetTextExtentPoint32W")
+)
+
+type rect struct {
+	left, top, right, bottom int32
+}
+
+type paintStruct struct {
+	hdc       syscall.Handle
+	erase     int32
+	rect      rect
+	restore   int32
+	incUpdate int32
+	reserved  [32]byte
+}
+
+type bitmapInfo struct {
+	size          uint32
+	width         int32
+	height        int32
+	planes        uint16
+	bitCount      uint16
+	compression   uint32
+	sizeImage     uint32
+	xPelsPerMeter int32
+	yPelsPerMeter int32
+	clrUsed       uint32
+	clrImportant  uint32
+}
+
+type wndClassEx struct {
+	size       uint32
+	style      uint32
+	wndProc    uintptr
+	clsExtra   int32
+	wndExtra   int32
+	instance   syscall.Handle
+	icon       syscall.Handle
+	cursor     syscall.Handle
+	background syscall.Handle
+	menuName   *uint16
+	className  *uint16
+	iconSmall  syscall.Handle
+}
+
+type msg struct {
+	window  syscall.Handle
+	message uint32
+	wParam  uintptr
+	lParam  uintptr
+	time    uint32
+	pt      struct{ x, y int32 }
+}

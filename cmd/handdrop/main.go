@@ -121,9 +121,9 @@ func runServe(args []string) {
 	for offset := 0; offset < 10; offset++ {
 		port := cfg.Port + offset
 		if existingInstance(port) {
-			url := fmt.Sprintf("http://127.0.0.1:%d/desktop/", port)
+			url := fmt.Sprintf("http://127.0.0.1:%d/", port)
 			if tellTheTerminal {
-				fmt.Printf("\n  HandDrop is already running.\n  App window: %s\n\n", url)
+				fmt.Printf("\n  HandDrop is already running.\n  Phone link: %s\n\n", url)
 			}
 			// Launching the icon twice should still show the app: open a window
 			// onto the running instance instead of a second server.
@@ -199,20 +199,21 @@ func runServe(args []string) {
 	// On Windows the app is its own window. Elsewhere, and on request, the
 	// address is opened in the browser instead. The tray build already has a
 	// home in the notification area, so it does not open a window too.
-	desktopURL := windowURL + "/desktop/"
+	homeURL := windowURL + "/"
 	var windowClosed <-chan struct{}
 	switch {
 	case *browser:
-		openInBrowser(desktopURL)
+		openInBrowser(homeURL)
 	case windowsApp:
 		win, err := appui.Open(appui.Options{Title: "HandDrop", BaseURL: windowURL})
 		if err != nil {
 			log.Printf("window: %v; opening the browser instead", err)
-			openInBrowser(desktopURL)
+			openInBrowser(homeURL)
 			break
 		}
 		windowClosed = win.Closed()
 		defer win.Close()
+		native.SetOpener(appui.Activate)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -410,7 +411,7 @@ func banner(windowURL, phoneURL, destination, listener string, announced bool, c
 	}
 
 	return fmt.Sprintf(
-		"\n  HandDrop %s\n\n  App window:     %s/desktop/\n  Phone link:     %s\n  Saving to:      %s\n  Listening on:   %s\n  HEIC preview:   %s\n  Discovery:      %s\n  Access PIN:     set in Settings → Security\n\n  The QR code is in the window, not here. Press Ctrl+C to stop.\n\n",
+		"\n  HandDrop %s\n\n  App window:     %s/\n  Phone link:     %s\n  Saving to:      %s\n  Listening on:   %s\n  HEIC preview:   %s\n  Discovery:      %s\n  Access PIN:     set in Settings → Security\n\n  The QR code is in the window, not here. Press Ctrl+C to stop.\n\n",
 		server.Version, windowURL, phoneURL, destination, listener, conversion, detection,
 	)
 }

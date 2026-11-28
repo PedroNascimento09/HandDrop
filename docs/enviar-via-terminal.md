@@ -12,7 +12,7 @@ extra install.
 # HandDrop  http://192.168.1.99:8778  version 0.1.0
 ```
 
-The address is also shown at `http://127.0.0.1:8778/desktop/` (local route). The
+The address the window is talking to is `http://127.0.0.1:8778/` (local route). The
 Access PIN is never advertised; its owner chooses it in **Settings → Security
 mode**.
 

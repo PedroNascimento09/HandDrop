@@ -1743,11 +1743,8 @@ func TestStaticFrontendsAreServed(t *testing.T) {
 	}
 
 	desktop := h.request(http.MethodGet, "/desktop/", nil, nil)
-	if desktop.Code != http.StatusOK || !strings.Contains(desktop.Body.String(), "Drop <em>photos</em> here.") {
-		t.Fatalf("desktop page missing: %d", desktop.Code)
-	}
-	if !strings.Contains(desktop.Body.String(), "Generate a code") {
-		t.Fatal("desktop page lost the separate receive tab")
+	if desktop.Code != http.StatusNotFound {
+		t.Fatalf("the PC app has its own window; the browser page must be gone: %d", desktop.Code)
 	}
 }
 
