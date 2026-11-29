@@ -3,7 +3,6 @@
 package appui
 
 import (
-	"errors"
 	"fmt"
 	"net/url"
 	"path/filepath"
@@ -19,7 +18,6 @@ func (w *Window) click(x, y int32) {
 	w.mu.Lock()
 	prompt := w.updatePrompt
 	hotspotPrompt := w.hotspotPrompt
-	confirming := w.confirm != nil
 	w.mu.Unlock()
 	id := w.hotspotAt(x, y)
 	if prompt {
@@ -32,12 +30,6 @@ func (w *Window) click(x, y int32) {
 	}
 	if hotspotPrompt {
 		if strings.HasPrefix(id, "hotspot:") || strings.HasPrefix(id, "win:") || strings.HasPrefix(id, "theme:") {
-			w.run(id)
-		}
-		return
-	}
-	if confirming {
-		if strings.HasPrefix(id, "confirm:") || strings.HasPrefix(id, "win:") || strings.HasPrefix(id, "theme:") {
 			w.run(id)
 		}
 		return
@@ -76,7 +68,7 @@ func inside(box rect, x, y int32) bool {
 func (w *Window) typed(value rune) {
 	w.mu.Lock()
 	changed := false
-	if w.pane == paneSettings && w.pinEditing && w.confirm == nil {
+	if w.pane == paneSettings && w.pinEditing {
 		switch {
 		case value == 0:
 			if len(w.pin) > 0 {
@@ -101,7 +93,7 @@ func (w *Window) typed(value rune) {
 // pressed is Enter: it saves the PIN while the editor is open.
 func (w *Window) pressed() {
 	w.mu.Lock()
-	editing := w.pinEditing && w.confirm == nil
+	editing := w.pinEditing
 	w.mu.Unlock()
 	if editing {
 		w.savePin()
@@ -113,7 +105,6 @@ func (w *Window) cancelled() {
 	w.mu.Lock()
 	prompt := w.updatePrompt
 	hotspotPrompt := w.hotspotPrompt
-	confirming := w.confirm != nil
 	w.mu.Unlock()
 	if prompt {
 		w.dismissUpdate()
@@ -124,10 +115,6 @@ func (w *Window) cancelled() {
 		w.hotspotPrompt = false
 		w.mu.Unlock()
 		w.repaint()
-		return
-	}
-	if confirming {
-		w.cancelConfirm()
 		return
 	}
 	w.mu.Lock()
@@ -144,10 +131,6 @@ func (w *Window) cancelled() {
 // run performs the action behind a button.
 func (w *Window) run(id string) {
 	switch {
-	case id == "confirm:yes":
-		w.confirmYes()
-	case id == "confirm:no":
-		w.cancelConfirm()
 	case id == "tab:send" || id == "tab:receive" || id == "tab:settings":
 		wasRecording := false
 		w.mu.Lock()
@@ -189,40 +172,50 @@ func (w *Window) run(id string) {
 			w.resumeHotkeys()
 		}
 		w.repaint()
-	case id == "pair:new":
-		w.pairNewPhone()
 	case strings.HasPrefix(id, "pair:"):
-		w.askForgetPair(strings.TrimPrefix(id, "pair:"))
+		w.delete("/api/pairs/" + strings.TrimPrefix(id, "pair:"))
+		w.fetch()
+		w.repaint()
 	case id == "send:choose":
 		w.choosePhotos()
 	case id == "send:reset":
-		w.askDiscardSend()
+		w.mu.Lock()
+		drop := w.send
+		w.send = nil
+		w.mu.Unlock()
+		if drop != nil {
+			w.delete("/api/drop/" + drop.id)
+		}
+		w.fetch()
+		w.repaint()
 	case id == "receive:start":
 		w.startReceive()
 	case id == "receive:cancel":
-		w.askCancelReceive()
+		w.mu.Lock()
+		request := w.receive
+		w.receive = nil
+		w.recvQR = nil
+		w.recvID = ""
+		w.mu.Unlock()
+		if request != nil {
+			w.delete("/api/receive/" + request.id)
+		}
+		w.repaint()
 	case id == "receive:save":
-		w.finishReceive()
-	case id == "receive:folder":
-		w.chooseReceiveFolder()
-	case id == "receive:receipt-close":
-		w.dismissReceiveReceipt(0)
+		w.finishReceive("/save", "Saved to your PC.")
 	case id == "receive:discard":
-		w.askDiscardReceive()
+		w.finishReceive("/discard", "Those photos were discarded.")
 	case id == "receive:zip":
 		w.mu.Lock()
-		if w.receive != nil && w.busy == "" {
+		if w.receive != nil {
 			w.receive.zip = !w.receive.zip
 		}
 		w.mu.Unlock()
 		w.repaint()
 	case id == "received:open":
-		w.mu.Lock()
 		w.notice = ""
-		w.noticeBad = false
-		w.mu.Unlock()
 		if _, err := w.post("/api/received/open", nil); err != nil {
-			w.setError(err.Error())
+			w.setNotice(err.Error())
 		}
 		w.repaint()
 	case strings.HasPrefix(id, "received:select:"):
@@ -232,7 +225,22 @@ func (w *Window) run(id string) {
 	case strings.HasPrefix(id, "received:reveal:"):
 		w.receivedAction(strings.TrimPrefix(id, "received:reveal:"), true)
 	case id == "received:clear":
-		w.askClearReceived()
+		w.mu.Lock()
+		w.receivedThumbs = nil
+		w.receivedPreview = nil
+		w.receivedInflight = nil
+		w.receivedIndex = nil
+		w.receivedIndexLen = 0
+		w.receivedPruneAt = 0
+		w.receivedPruneFor = 0
+		w.receivedScroll = 0
+		w.receivedSel = ""
+		w.mu.Unlock()
+		if _, err := w.post("/api/received/clear", nil); err != nil {
+			w.setNotice(err.Error())
+		}
+		w.fetch()
+		w.repaint()
 	case id == "settings:security":
 		current := w.snapshot().SecurityMode
 		if !current && !w.snapshot().PinSet {
@@ -275,7 +283,11 @@ func (w *Window) run(id string) {
 	case id == "settings:folder":
 		w.chooseFolder()
 	case id == "settings:log":
-		w.openLog()
+		w.notice = ""
+		if _, err := w.post("/api/logs/open", nil); err != nil {
+			w.setNotice(err.Error())
+		}
+		w.repaint()
 	case id == "settings:update":
 		w.checkForUpdates()
 	case id == "hotspot:open":
@@ -312,292 +324,6 @@ func (w *Window) run(id string) {
 	}
 }
 
-// requestConfirm opens the one destructive-action dialog. The action that
-// opened it has not run yet; confirmYes is the only path that changes data.
-func (w *Window) requestConfirm(c confirmation) {
-	if c.Kind == "" || c.Title == "" {
-		return
-	}
-	w.mu.Lock()
-	w.confirm = &c
-	w.notice = ""
-	w.noticeBad = false
-	w.mu.Unlock()
-	w.repaint()
-}
-
-func (w *Window) cancelConfirm() {
-	w.mu.Lock()
-	had := w.confirm != nil
-	w.confirm = nil
-	w.mu.Unlock()
-	if had {
-		w.repaint()
-	}
-}
-
-func (w *Window) confirmYes() {
-	w.mu.Lock()
-	c := w.confirm
-	w.confirm = nil
-	w.mu.Unlock()
-	if c == nil {
-		return
-	}
-	switch c.Kind {
-	case "pair":
-		w.forgetPhone(c.Target)
-	case "send-reset":
-		w.discardSend(c.Target)
-	case "receive-discard":
-		w.discardReceive(c.Target, "Photos discarded. Nothing was saved to this PC.")
-	case "receive-cancel":
-		w.discardReceive(c.Target, "Receive cancelled. Nothing was saved to this PC.")
-	case "received-clear":
-		w.clearArrivals()
-	case "pin":
-		w.savePinNow(c.Target)
-	}
-}
-
-func (w *Window) askForgetPair(id string) {
-	if id == "" {
-		return
-	}
-	label := "this phone"
-	for _, device := range w.snapshot().Pairs {
-		if device.ID == id {
-			if device.Label != "" {
-				label = device.Label
-			}
-			break
-		}
-	}
-	w.requestConfirm(confirmation{
-		Kind: "pair", Target: id,
-		Title:   "Forget " + label + "?",
-		Body:    "It will need a new receive code before it can send to this PC again. Photos already saved here stay untouched.",
-		Confirm: "Forget phone", Cancel: "Keep phone",
-	})
-}
-
-func (w *Window) askDiscardSend() {
-	w.mu.Lock()
-	drop := w.send
-	w.mu.Unlock()
-	if drop == nil {
-		return
-	}
-	w.requestConfirm(confirmation{
-		Kind: "send-reset", Target: drop.id,
-		Title:   "Discard this drop?",
-		Body:    "The phone link stops working and HandDrop removes the staged copies. Your original files stay untouched.",
-		Confirm: "Discard drop", Cancel: "Keep it",
-	})
-}
-
-func (w *Window) askDiscardReceive() {
-	if w.receiveBusy() {
-		return
-	}
-	w.mu.Lock()
-	request := w.receive
-	w.mu.Unlock()
-	if request == nil {
-		return
-	}
-	w.requestConfirm(confirmation{
-		Kind: "receive-discard", Target: request.id,
-		Title:   "Discard these photos?",
-		Body:    "They stay on your phone. Nothing has been written to this PC yet, so this only removes the staging copy.",
-		Confirm: "Discard photos", Cancel: "Keep them",
-	})
-}
-
-func (w *Window) askCancelReceive() {
-	if w.receiveBusy() {
-		return
-	}
-	w.mu.Lock()
-	request := w.receive
-	hasFiles := request != nil && len(request.files) > 0
-	w.mu.Unlock()
-	if request == nil {
-		return
-	}
-	if !hasFiles {
-		w.discardReceive(request.id, "Receive code cancelled.")
-		return
-	}
-	w.requestConfirm(confirmation{
-		Kind: "receive-cancel", Target: request.id,
-		Title:   "Cancel this receive code?",
-		Body:    "The photos already sent are removed from staging. Nothing is saved to this PC.",
-		Confirm: "Cancel code", Cancel: "Keep waiting",
-	})
-}
-
-func (w *Window) askClearReceived() {
-	if len(w.snapshot().Received) == 0 {
-		return
-	}
-	w.requestConfirm(confirmation{
-		Kind:    "received-clear",
-		Title:   "Clear arrivals?",
-		Body:    "Only this list is cleared. Every file stays in its folder on this PC.",
-		Confirm: "Clear list", Cancel: "Keep list",
-	})
-}
-
-func (w *Window) forgetPhone(id string) {
-	if err := w.deleteRequest("/api/pairs/" + url.PathEscape(id)); err != nil {
-		w.setError("Could not forget this phone. Try again.")
-	} else {
-		w.flashNotice("Phone forgotten. Scan a new receive code to link it again.")
-	}
-	w.fetch()
-	w.repaint()
-}
-
-func (w *Window) discardSend(id string) {
-	w.mu.Lock()
-	if w.send == nil || w.send.id != id {
-		w.mu.Unlock()
-		return
-	}
-	w.mu.Unlock()
-	if err := w.deleteRequest("/api/drop/" + url.PathEscape(id)); err != nil {
-		// Keep the card. A failed discard is not a discard; the person can
-		// press the X again instead of being left with a dead screen.
-		w.setError("Could not discard this drop. It is still open.")
-		w.fetch()
-		w.repaint()
-		return
-	}
-	w.mu.Lock()
-	if w.send != nil && w.send.id == id {
-		w.send = nil
-		w.qr = nil
-		w.qrFor = ""
-	}
-	w.mu.Unlock()
-	w.flashNotice("Drop discarded. Your originals are untouched.")
-	w.fetch()
-	w.repaint()
-}
-
-// discardReceive removes a receive code and its staging copy. It is used for
-// both Cancel and Discard after the confirmation, so there is one cleanup path.
-func (w *Window) discardReceive(id, message string) {
-	w.mu.Lock()
-	if w.receive == nil || w.receive.id != id {
-		w.mu.Unlock()
-		return
-	}
-	w.mu.Unlock()
-	if err := w.deleteRequest("/api/receive/" + url.PathEscape(id)); err != nil {
-		// The staged copy may still be there. Leave the ready card up so the
-		// person can retry or save instead of silently losing the batch.
-		w.setError("Could not cancel this receive. Try again.")
-		w.fetch()
-		w.repaint()
-		return
-	}
-	w.mu.Lock()
-	if w.receive != nil && w.receive.id == id {
-		w.receive = nil
-		w.recvQR = nil
-		w.recvID = ""
-		w.receiveReceipt = nil
-		w.receiveReceiptSeq++
-	}
-	w.mu.Unlock()
-	w.flashNotice(message)
-	w.fetch()
-	w.repaint()
-}
-
-func (w *Window) clearArrivals() {
-	w.mu.Lock()
-	w.receivedThumbs = nil
-	w.receivedPreview = nil
-	w.receivedInflight = nil
-	w.receivedIndex = nil
-	w.receivedIndexLen = 0
-	w.receivedPruneAt = 0
-	w.receivedPruneFor = 0
-	w.receivedScroll = 0
-	w.receivedSel = ""
-	w.mu.Unlock()
-	if _, err := w.post("/api/received/clear", nil); err != nil {
-		w.setError("Could not clear the arrivals list. Try again.")
-	} else {
-		w.flashNotice("Arrivals cleared. Files stay in your folder.")
-	}
-	w.fetch()
-	w.repaint()
-}
-
-// receiveBusy reports whether a copy owns the current request. The ready card
-// still paints its controls, so each one checks this before mutating the batch.
-func (w *Window) receiveBusy() bool {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.busy != ""
-}
-
-// pairNewPhone is the missing door in Settings: it goes to Receive and creates
-// the code, instead of making the person find the other tab and press Generate.
-func (w *Window) pairNewPhone() {
-	w.mu.Lock()
-	w.pane = paneReceive
-	active := w.receive != nil
-	w.notice = ""
-	w.noticeBad = false
-	w.mu.Unlock()
-	w.repaint()
-	if !active {
-		w.startReceive()
-	}
-}
-
-func (w *Window) openLog() {
-	if _, err := w.post("/api/logs/open", nil); err != nil {
-		w.setError(err.Error())
-	} else {
-		w.flashNotice("Log opened.")
-	}
-	w.repaint()
-}
-
-// flashNotice is a short result receipt: it says what just happened and clears
-// itself without the person having to dismiss a footer message. A newer notice
-// gets a new sequence, so the old timer cannot erase it.
-func (w *Window) flashNotice(message string) {
-	w.flashNoticeFor(message, 4*time.Second)
-}
-
-func (w *Window) flashNoticeFor(message string, after time.Duration) {
-	if message == "" {
-		return
-	}
-	w.mu.Lock()
-	w.noticeSeq++
-	seq := w.noticeSeq
-	w.notice = message
-	w.noticeBad = false
-	w.mu.Unlock()
-	w.repaint()
-	time.AfterFunc(after, func() {
-		w.mu.Lock()
-		if w.noticeSeq == seq && w.notice == message {
-			w.notice = ""
-		}
-		w.mu.Unlock()
-		w.repaint()
-	})
-}
-
 // startHotspot creates the direct Wi-Fi network. It runs off the paint
 // thread because Windows may take several seconds to bring the adapter up;
 // the footer says what is happening instead of freezing the window.
@@ -614,7 +340,7 @@ func (w *Window) startHotspot() {
 			w.repaint()
 			return
 		}
-		w.flashNotice("Direct link ready. Join it, then scan the HandDrop code.")
+		w.setNotice("Direct link ready. Join it, then scan the HandDrop code.")
 		w.fetch()
 		w.repaint()
 	}()
@@ -632,7 +358,7 @@ func (w *Window) stopHotspot() {
 		if err != nil {
 			w.setError(err.Error())
 		} else {
-			w.flashNotice("Direct link off. The normal Wi-Fi code still works.")
+			w.setNotice("Direct link off. The normal Wi-Fi code still works.")
 		}
 		w.fetch()
 		w.repaint()
@@ -655,9 +381,9 @@ func (w *Window) receivedAction(id string, reveal bool) {
 	w.setNotice("")
 	go func() {
 		if _, err := w.post("/api/received/"+url.PathEscape(id)+"/"+action, nil); err != nil {
-			w.setError(err.Error())
+			w.setNotice(err.Error())
 		} else {
-			w.flashNotice(message)
+			w.setNotice(message)
 		}
 		w.repaint()
 	}()
@@ -671,7 +397,6 @@ func (w *Window) snapshot() snapshot {
 
 func (w *Window) setNotice(message string) {
 	w.mu.Lock()
-	w.noticeSeq++
 	w.notice = message
 	w.noticeBad = false
 	w.mu.Unlock()
@@ -680,7 +405,6 @@ func (w *Window) setNotice(message string) {
 // setError is a notice the footer paints in the error colour.
 func (w *Window) setError(message string) {
 	w.mu.Lock()
-	w.noticeSeq++
 	w.notice = message
 	w.noticeBad = true
 	w.mu.Unlock()
@@ -690,12 +414,6 @@ func (w *Window) setError(message string) {
 // check the background watcher uses, then lets the normal state poll open the
 // card when the server found an actionable release.
 func (w *Window) checkForUpdates() {
-	w.mu.Lock()
-	if w.busy != "" {
-		w.mu.Unlock()
-		return
-	}
-	w.mu.Unlock()
 	w.setBusy("Checking for updates…")
 	go func() {
 		reply, err := w.postTimeout("/api/update/check", nil, 25*time.Second)
@@ -718,9 +436,9 @@ func (w *Window) checkForUpdates() {
 		}
 		w.mu.Unlock()
 		if available {
-			w.flashNotice("A new build is ready to install.")
+			w.setNotice("A new build is ready to install.")
 		} else {
-			w.flashNotice("HandDrop is up to date.")
+			w.setNotice("HandDrop is up to date.")
 		}
 		w.fetch()
 		w.repaint()
@@ -731,15 +449,11 @@ func (w *Window) checkForUpdates() {
 // version is a new prompt; the same version does not nag on every poll.
 func (w *Window) dismissUpdate() {
 	w.mu.Lock()
-	active := w.updatePrompt
 	if w.state.Update != nil {
 		w.updateDismissed = w.state.Update.Version
 	}
 	w.updatePrompt = false
 	w.mu.Unlock()
-	if active {
-		w.flashNotice("Update hidden. Settings → Check for updates reopens it.")
-	}
 	w.repaint()
 }
 
@@ -781,7 +495,6 @@ func (w *Window) installUpdate() {
 func (w *Window) downloadUpdate() {
 	reply, err := w.postTimeout("/api/update/apply", nil, 10*time.Minute)
 	w.mu.Lock()
-	hidden := !w.updatePrompt
 	if err != nil {
 		w.updateState.Stage = "failed"
 		w.updateState.Error = err.Error()
@@ -800,13 +513,6 @@ func (w *Window) downloadUpdate() {
 		w.busy = ""
 	}
 	w.mu.Unlock()
-	if hidden {
-		if err != nil {
-			w.flashNotice("Update failed. Settings → Check for updates retries it.")
-		} else {
-			w.flashNotice("Update ready. Settings → Check for updates restarts it.")
-		}
-	}
 	w.repaint()
 }
 
@@ -920,15 +626,13 @@ func (w *Window) toggle(field string, current bool, hint string) {
 		if hint != "" {
 			message = hint
 		}
-		w.setError(message)
+		w.setNotice(message)
 	}
 	w.fetch()
 	w.repaint()
 }
 
-// savePin validates the six digits and, when a PIN or a remembered phone
-// already exists, asks before the destructive part: a PIN change revokes every
-// remembered phone. A first PIN with no phones is saved immediately.
+// savePin stores the six digits typed into the Settings pane.
 func (w *Window) savePin() {
 	w.mu.Lock()
 	pin := w.pin
@@ -942,22 +646,8 @@ func (w *Window) savePin() {
 		w.repaint()
 		return
 	}
-	state := w.snapshot()
-	if state.PinSet || len(state.Pairs) > 0 {
-		w.requestConfirm(confirmation{
-			Kind: "pin", Target: pin,
-			Title:   "Change the Access PIN?",
-			Body:    "Every remembered phone is unlinked and will need a new receive code. Photos already saved here stay untouched.",
-			Confirm: "Change PIN", Cancel: "Keep current PIN",
-		})
-		return
-	}
-	w.savePinNow(pin)
-}
-
-func (w *Window) savePinNow(pin string) {
 	if _, err := w.post("/api/settings", map[string]any{"pin": pin}); err != nil {
-		w.setError(err.Error())
+		w.setNotice(err.Error())
 		w.repaint()
 		return
 	}
@@ -965,8 +655,9 @@ func (w *Window) savePinNow(pin string) {
 	w.pin = ""
 	w.pinEditing = false
 	w.pinInvalid = false
+	w.notice = "PIN saved. Phones that were remembered are unlinked."
+	w.noticeBad = false
 	w.mu.Unlock()
-	w.flashNotice("PIN saved. Remembered phones were unlinked.")
 	w.fetch()
 	w.repaint()
 }
@@ -1106,7 +797,7 @@ func (w *Window) hotkeyKeyWith(vk uint32, ctrl, alt, shift, win bool) {
 		w.repaint()
 		return
 	}
-	w.flashNotice(label + " shortcut is now " + spec + ".")
+	w.setNotice(label + " shortcut is now " + spec + ".")
 	w.fetch()
 	w.repaint()
 }
@@ -1190,7 +881,7 @@ func (w *Window) chooseFolder() {
 	w.busy = ""
 	w.mu.Unlock()
 	if err != nil {
-		w.setError(err.Error())
+		w.setNotice(err.Error())
 		w.repaint()
 		return
 	}
@@ -1198,87 +889,65 @@ func (w *Window) chooseFolder() {
 		w.repaint()
 		return
 	}
-	w.flashNotice("Saving to " + folder)
+	w.setNotice("Saving to " + folder)
 	w.fetch()
 	w.repaint()
 }
 
 // startReceive asks the server for a receive code.
 func (w *Window) startReceive() {
+	w.setBusy("Creating a code…")
+	reply, err := w.post("/api/receive", nil)
 	w.mu.Lock()
-	if w.receive != nil || w.busy != "" {
-		w.mu.Unlock()
+	w.busy = ""
+	w.mu.Unlock()
+	if err != nil {
+		w.setNotice(err.Error())
+		w.repaint()
 		return
 	}
-	w.busy = "Creating a code…"
-	w.mu.Unlock()
-	w.repaint()
-
-	// Creating a code is local and quick, but it is still a request: keep the
-	// paint thread free so a slow or wedged server cannot freeze the window.
-	go func() {
-		reply, err := w.post("/api/receive", nil)
-		var id, folder string
-		var zip bool
-		if err == nil {
-			id, _ = reply["id"].(string)
-			if id == "" {
-				err = errors.New("HandDrop could not create a code.")
-			} else {
-				folder, _ = reply["folder"].(string)
-				zip, _ = reply["zip"].(bool)
-			}
-		}
-		w.mu.Lock()
-		w.busy = ""
-		if err == nil {
-			w.receive = &request{id: id, expires: time.Now().Add(5 * time.Minute), folder: folder, zip: zip}
-			w.receiveReceipt = nil
-			w.receiveReceiptSeq++
-			w.recvQR = nil
-			w.recvID = ""
-			w.notice = ""
-			w.noticeBad = false
-		}
-		w.mu.Unlock()
-		if err != nil {
-			w.setError(err.Error())
-		} else {
-			w.fetch()
-		}
+	id, _ := reply["id"].(string)
+	if id == "" {
+		w.setNotice("HandDrop could not create a code.")
 		w.repaint()
-	}()
+		return
+	}
+	folder, _ := reply["folder"].(string)
+	zip, _ := reply["zip"].(bool)
+	w.mu.Lock()
+	w.receive = &request{id: id, expires: time.Now().Add(5 * time.Minute), folder: folder, zip: zip}
+	w.recvQR = nil
+	w.recvID = ""
+	w.notice = ""
+	w.mu.Unlock()
+	w.fetch()
+	w.repaint()
 }
 
-// finishReceive saves what the phone sent. The ready card already shows the
-// destination, and Change edits it there; Save therefore does not open a second
-// folder dialog. The copy runs off the paint thread: a large batch must not
-// freeze the window, and the footer can keep saying it is saving. A successful
-// save replaces the card with a short receipt that returns to the menu alone.
-func (w *Window) finishReceive() {
+// finishReceive saves or discards what the phone sent. Save asks for the
+// destination first: the staged batch must never land in a folder the person
+// did not see and confirm.
+func (w *Window) finishReceive(what, done string) {
 	w.mu.Lock()
 	request := w.receive
-	busy := w.busy
 	w.mu.Unlock()
-	if request == nil || busy != "" {
+	if request == nil {
 		return
 	}
 
-	folder := request.folder
-	if folder == "" {
-		folder = w.snapshot().ReceiveFolder
-	}
-	if folder == "" {
-		folder = w.snapshot().Folder
-	}
-	if folder == "" {
+	var payload any
+	if what == "/save" {
 		w.setBusy("Choosing a folder…")
-		chosen, cancelled, err := w.pickFolder("")
+		start := request.folder
+		if start == "" {
+			start = w.snapshot().ReceiveFolder
+		}
+		folder, cancelled, err := w.pickFolder(start)
 		w.mu.Lock()
 		w.busy = ""
 		w.mu.Unlock()
 		if err != nil {
-			w.setError(err.Error())
+			w.setNotice(err.Error())
 			w.repaint()
 			return
 		}
@@ -1286,115 +955,24 @@ func (w *Window) finishReceive() {
 			w.repaint()
 			return
 		}
-		folder = chosen
+		payload = map[string]any{"folder": folder, "zip": request.zip}
 	}
 
-	w.mu.Lock()
-	if w.receive == nil || w.receive.id != request.id || w.busy != "" {
-		w.mu.Unlock()
-		return
-	}
-	w.busy = "Saving…"
-	w.mu.Unlock()
-	w.repaint()
-
-	go w.saveReceived(request, folder)
-}
-
-// saveReceived is the background half of Save. It keeps the ready card on a
-// failure so the batch is not lost, and turns a success into the receipt that
-// names the folder and the real saved/duplicate counts.
-func (w *Window) saveReceived(request *request, folder string) {
-	reply, err := w.postTimeout("/api/receive/"+url.PathEscape(request.id)+"/save",
-		map[string]any{"folder": folder, "zip": request.zip}, 10*time.Minute)
-
-	var receipt *receiveReceipt
+	w.setBusy("Finishing…")
+	_, err := w.post("/api/receive/"+request.id+what, payload)
 	w.mu.Lock()
 	w.busy = ""
 	if err == nil {
-		saved := intJSON(reply["saved"])
-		duplicates := intJSON(reply["duplicates"])
-		landed, _ := reply["folder"].(string)
-		if landed == "" {
-			landed = folder
-		}
-		if w.receive != nil && w.receive.id == request.id {
-			w.receive = nil
-			w.recvQR = nil
-			w.recvID = ""
-		}
-		w.receiveReceiptSeq++
-		w.receiveReceipt = &receiveReceipt{
-			Folder: landed, Saved: saved, Count: intJSON(reply["count"]),
-			Duplicates: duplicates, Zip: request.zip, Seq: w.receiveReceiptSeq,
-		}
-		receipt = w.receiveReceipt
-		w.notice = ""
-		w.noticeBad = false
+		w.receive = nil
+		w.recvQR = nil
+		w.recvID = ""
+		w.notice = done
 	} else {
 		w.notice = err.Error()
-		w.noticeBad = true
 	}
 	w.mu.Unlock()
-	if receipt != nil {
-		w.armReceiveReceipt(receipt.Seq)
-	}
 	w.fetch()
 	w.repaint()
-}
-
-// chooseReceiveFolder lets the ready card change the destination in place.
-// The choice belongs to this hand-off; saving it also becomes the remembered
-// Receive folder on the PC, which keeps the next batch one click away.
-func (w *Window) chooseReceiveFolder() {
-	if w.receiveBusy() {
-		return
-	}
-	w.mu.Lock()
-	request := w.receive
-	w.mu.Unlock()
-	if request == nil {
-		return
-	}
-	start := request.folder
-	if start == "" {
-		start = w.snapshot().ReceiveFolder
-	}
-	w.setBusy("Choosing a folder…")
-	folder, cancelled, err := w.pickFolder(start)
-	w.mu.Lock()
-	w.busy = ""
-	if err != nil {
-		w.notice = err.Error()
-		w.noticeBad = true
-	} else if !cancelled && w.receive != nil && w.receive.id == request.id {
-		w.receive.folder = folder
-		w.notice = ""
-	}
-	w.mu.Unlock()
-	w.repaint()
-}
-
-func (w *Window) armReceiveReceipt(seq uint64) {
-	time.AfterFunc(3*time.Second, func() {
-		w.dismissReceiveReceipt(seq)
-	})
-}
-
-func (w *Window) dismissReceiveReceipt(seq uint64) {
-	w.mu.Lock()
-	if w.receiveReceipt != nil && (seq == 0 || w.receiveReceipt.Seq == seq) {
-		w.receiveReceipt = nil
-	}
-	w.mu.Unlock()
-	w.repaint()
-}
-
-func intJSON(value any) int {
-	if number, ok := value.(float64); ok {
-		return int(number)
-	}
-	return 0
 }
 
 // choosePhotos opens the Windows file dialog and sends what is chosen as one
@@ -1411,46 +989,27 @@ func (w *Window) choosePhotos() {
 // dialog or from Explorer by drag and drop.
 func (w *Window) deliver(paths []string) {
 	w.mu.Lock()
-	if w.busy != "" {
-		w.mu.Unlock()
-		return
-	}
-	if w.send != nil {
-		w.mu.Unlock()
-		// Replacing a live drop would strand its phone link with no card and
-		// no way to discard it. Make the old batch a deliberate choice.
-		w.setError("Finish or discard this drop before starting another one.")
-		w.repaint()
-		return
-	}
 	w.pane = paneSend
-	w.busy = fmt.Sprintf("Sending %d %s…", len(paths), plural(len(paths), "photo", "photos"))
 	w.mu.Unlock()
-	w.repaint()
 
-	// A 2 GB batch must not hold the paint thread while it streams. The footer
-	// says what is happening and the card appears when the server has the drop.
-	go func() {
-		id, err := w.upload(paths)
-		w.mu.Lock()
-		w.busy = ""
-		if err != nil {
-			w.notice = err.Error()
-			w.noticeBad = true
-		} else {
-			w.send = &drop{
-				id:      id,
-				expires: time.Now().Add(5 * time.Minute),
-				count:   len(paths),
-			}
-			w.qrFor = ""
-			w.notice = ""
-			w.noticeBad = false
+	w.setBusy(fmt.Sprintf("Sending %d %s…", len(paths), plural(len(paths), "photo", "photos")))
+	id, err := w.upload(paths)
+	w.mu.Lock()
+	w.busy = ""
+	if err != nil {
+		w.notice = err.Error()
+	} else {
+		w.send = &drop{
+			id:      id,
+			expires: time.Now().Add(5 * time.Minute),
+			count:   len(paths),
 		}
-		w.mu.Unlock()
-		w.fetch()
-		w.repaint()
-	}()
+		w.qrFor = ""
+		w.notice = ""
+	}
+	w.mu.Unlock()
+	w.fetch()
+	w.repaint()
 }
 
 type openFileName struct {

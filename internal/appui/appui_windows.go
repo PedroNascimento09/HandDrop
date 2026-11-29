@@ -181,10 +181,8 @@ type Window struct {
 	mu    sync.Mutex
 	state snapshot
 
-	send              *drop
-	receive           *request
-	receiveReceipt    *receiveReceipt
-	receiveReceiptSeq uint64
+	send    *drop
+	receive *request
 
 	qr *frame
 
@@ -240,12 +238,9 @@ type Window struct {
 	updateFor       string
 	updateState     downloadState
 	hotspotPrompt   bool
-	confirm         *confirmation
 	noticeBad       bool
 	notice          string
-	// noticeSeq lets a short receipt expire without erasing a newer message.
-	noticeSeq uint64
-	busy      string
+	busy            string
 
 	hwnd  syscall.Handle
 	once  sync.Once
@@ -446,36 +441,11 @@ type request struct {
 	connection connectionInfo
 }
 
-// receiveReceipt is the short confirmation shown after Save. It deliberately
-// lives outside request: the staged code is already gone, but the person still
-// needs to see where the files landed before the Receive menu returns.
-type receiveReceipt struct {
-	Folder     string
-	Saved      int
-	Count      int
-	Duplicates int
-	Zip        bool
-	Seq        uint64
-}
-
 // connectionInfo is the transport-independent phase the server publishes. The
 // window only uses it for copy and a colour; it never opens a socket itself.
 type connectionInfo struct {
 	Phase     string `json:"phase"`
 	Transport string `json:"transport"`
-}
-
-// confirmation is the one modal used for destructive actions. It names the
-// exact consequence and always keeps a way back: Keep, the corner ×, or Escape.
-// The action runs only after the confirmation, so a stray click cannot delete a
-// staged batch or revoke a phone link.
-type confirmation struct {
-	Kind    string
-	Target  string
-	Title   string
-	Body    string
-	Confirm string
-	Cancel  string
 }
 
 // frame is a square of BGRA pixels ready for StretchDIBits.
@@ -974,9 +944,6 @@ func (w *Window) live() bool {
 // reports whether anything the window draws has changed.
 func (w *Window) fetch() bool {
 	client := w.fast
-	if client == nil {
-		client = &http.Client{Timeout: 5 * time.Second}
-	}
 	changed := false
 	var next snapshot
 
@@ -1730,26 +1697,15 @@ func (w *Window) getJSON(path string, timeout time.Duration) (map[string]any, er
 
 // delete calls a DELETE endpoint and ignores its body.
 func (w *Window) delete(path string) {
-	_ = w.deleteRequest(path)
-}
-
-// deleteRequest is delete with a visible result. Destructive actions use it so
-// a refused forget/discard can leave a real error on screen instead of looking
-// as if the thing was removed.
-func (w *Window) deleteRequest(path string) error {
 	request, err := http.NewRequest(http.MethodDelete, w.base+path, nil)
 	if err != nil {
-		return err
+		return
 	}
 	response, err := (&http.Client{Timeout: 10 * time.Second}).Do(request)
 	if err != nil {
-		return err
+		return
 	}
-	defer response.Body.Close()
-	if response.StatusCode >= 300 {
-		return errors.New("the PC refused that action")
-	}
-	return nil
+	response.Body.Close()
 }
 
 // upload sends the chosen files as one drop and returns its id. The body is

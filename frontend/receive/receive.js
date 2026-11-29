@@ -216,12 +216,15 @@
       if (xhr.status === 200) {
         let body = null;
         try { body = JSON.parse(xhr.responseText); } catch { body = null; }
+        const count = body && body.count ? body.count : state.files.length;
 
         state.over = true;
         clearThumbs();
 
         const failed = body && body.failed ? Number(body.failed) : 0;
-        el.doneSub.textContent = 'On the PC, open Receive, check the folder and press Save here.' +
+        el.doneSub.textContent = (count === 1
+          ? 'On the PC, choose where to save it.'
+          : `On the PC, choose where to save these ${count} photos.`) +
           (failed ? ` ${failed} did not go through.` : '') +
           (body && body.too_many ? ' Only the first 1,000 were sent.' : '');
 

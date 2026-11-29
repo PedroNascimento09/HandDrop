@@ -142,12 +142,9 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		s.receiveZip.Store(next.ReceiveZip)
 		if body.Pin != nil {
 			// A changed PIN must invalidate old links and remembered browsers.
-			// The pair store is the phone's long-lived cookie; without this, a
-			// phone remembered before the change could keep sending after it.
 			s.session.SetPin(pin)
 			s.session.RotateToken()
 			s.trust.Clear()
-			s.pairs.RevokeAll()
 		}
 		if body.SecurityMode != nil && *body.SecurityMode {
 			// An old remembered cookie must not turn the new protection off.

@@ -20,7 +20,7 @@ func TestUpdateDialogShowsProgressThenRestart(t *testing.T) {
 	for _, draw := range frame.audit.texts {
 		seen[draw.text] = true
 	}
-	for _, want := range []string{"DOWNLOADING UPDATE", "HandDrop 0.1.3", "1.0 MB of 5.0 MB", "DOWNLOADING…", "HIDE"} {
+	for _, want := range []string{"DOWNLOADING UPDATE", "HandDrop 0.1.3", "1.0 MB of 5.0 MB", "DOWNLOADING…"} {
 		if !seen[want] {
 			t.Fatalf("the downloading dialog never drew %q", want)
 		}
@@ -32,23 +32,6 @@ func TestUpdateDialogShowsProgressThenRestart(t *testing.T) {
 	if ids["update:now"] || ids["update:restart"] {
 		t.Fatalf("a download in flight still offered a button: %v", ids)
 	}
-	if !ids["update:later"] {
-		t.Fatalf("a download in flight cannot be hidden: %v", ids)
-	}
-
-	// Hide is not a cancel: it closes the card, remembers this release, and
-	// says how to come back, while the download keeps running.
-	w.run("update:later")
-	if w.updatePrompt {
-		t.Fatal("Hide left the update card open")
-	}
-	if w.updateDismissed != "0.1.3" {
-		t.Fatalf("Hide forgot which release it put off: %q", w.updateDismissed)
-	}
-	if w.notice == "" {
-		t.Fatal("Hide left no receipt telling the person how to reopen it")
-	}
-	w.updatePrompt = true // the following stage frames test the dialog again
 
 	w.updateState = downloadState{Stage: "ready", Ready: true, Downloaded: 5 << 20, Total: 5 << 20}
 	frame = proofFrame(t, w, 1000, 680, 1)

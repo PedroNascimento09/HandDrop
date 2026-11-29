@@ -27,10 +27,6 @@
     savedTitle: $('savedTitle'),
     savedSub: $('savedSub'),
     savedPreview: $('savedPreview'),
-    postSaveActions: $('postSaveActions'),
-    openGallery: $('openGallery'),
-    openFiles: $('openFiles'),
-    openHint: $('openHint'),
     retryDownload: $('retryDownload'),
     backToAsk: $('backToAsk'),
     galleryNotice: $('galleryNotice'),
@@ -168,65 +164,7 @@
   const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const isAndroid = /Android/i.test(navigator.userAgent);
-  const canOpenPhoneApp = isIOS || isAndroid;
   const totalBytes = () => state.files.reduce((sum, file) => sum + (Number(file.size) || 0), 0);
-
-  const mimeForName = (name) => {
-    const ext = String(name || '').toLowerCase().split('.').pop();
-    return {
-      jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif',
-      webp: 'image/webp', heic: 'image/heic', heif: 'image/heif', avif: 'image/avif',
-      mp4: 'video/mp4', mov: 'video/quicktime', pdf: 'application/pdf',
-      zip: 'application/zip',
-    }[ext] || 'application/octet-stream';
-  };
-
-  // These open the phone's own apps from a tap. They are best-effort: Safari
-  // and Chrome intentionally keep some custom schemes behind a chooser or
-  // ignore them. The hint below says so instead of pretending the hand-off is
-  // guaranteed.
-  const showPostSave = (gallery, files) => {
-    const any = canOpenPhoneApp && (gallery || files);
-    el.postSaveActions.hidden = !any;
-    el.openGallery.hidden = !(any && gallery);
-    el.openFiles.hidden = !(any && files);
-    el.openHint.hidden = !any;
-    if (!any) return;
-    el.openHint.textContent = gallery && files
-      ? 'Opens Photos or Files. If the browser stays here, use your app switcher.'
-      : gallery
-        ? 'Opens Photos. If the browser stays here, switch to your gallery app.'
-        : 'Opens Files in Downloads. If the browser stays here, open your file manager.';
-  };
-
-  const openGalleryApp = () => {
-    if (isIOS) {
-      window.location.href = 'photos-redirect://';
-      return;
-    }
-    if (isAndroid) {
-      const fallback = encodeURIComponent(window.location.href);
-      window.location.href = `intent://media/internal/images/media#Intent;scheme=content;action=android.intent.action.VIEW;type=image/*;S.browser_fallback_url=${fallback};end`;
-    }
-  };
-
-  const openFilesApp = (name = '') => {
-    if (isIOS) {
-      // Files has no public per-file URL. This opens the app at its last
-      // location; the hint points at Downloads when the file is not visible.
-      window.location.href = 'shareddocuments://';
-      return;
-    }
-    if (!isAndroid) return;
-    const fallback = encodeURIComponent(window.location.href);
-    const type = name
-      ? encodeURIComponent(mimeForName(name))
-      : encodeURIComponent('vnd.android.document/directory');
-    const doc = name
-      ? `primary%3ADownload%2F${encodeURIComponent(name)}`
-      : 'primary%3ADownload';
-    window.location.href = `intent://com.android.externalstorage.documents/document/${doc}#Intent;scheme=content;action=android.intent.action.VIEW;type=${type};S.browser_fallback_url=${fallback};end`;
-  };
   const imagesOnly = () => state.files.every(isImage);
   // HEIC is converted on the PC to a full-resolution JPEG: phones cannot
   // display or reliably save HEIC, and an embedded thumbnail is what made
@@ -585,9 +523,6 @@
     el.downloadAll.hidden = true;
     el.savedError.hidden = true;
     clearGuide();
-    // A downloaded photo belongs in Photos; only files need Files. A ZIP
-    // stays a file even when it contains photos, so it still opens Downloads.
-    showPostSave(imagesOnly() && kind !== 'zip', !imagesOnly() || kind === 'zip');
     if (showGuide) {
       el.savedGuide.hidden = false;
       el.guideTitle.textContent = `Save ${count} photos on ${isIOS ? 'iPhone' : 'Android'}`;
@@ -636,9 +571,6 @@
     el.downloadAll.hidden = true;
     el.savedError.hidden = true;
     clearGuide();
-    // The share sheet chose the destination; a Files button would point at
-    // Downloads even when the file went somewhere else, so do not show one.
-    showPostSave(imagesOnly(), false);
     show('saved');
     markDone();
     if (navigator.vibrate) navigator.vibrate(14);
@@ -671,7 +603,6 @@
     el.downloadAll.disabled = false;
     el.downloadAll.hidden = false;
     el.savedError.hidden = true;
-    showPostSave(true, false);
     renderSavedPreview();
     show('saved');
     markDoneWhenGalleryReady();
@@ -875,8 +806,6 @@
     el.galleryNav.hidden = true;
     el.downloadAll.hidden = true;
     el.backToAsk.hidden = true;
-    el.postSaveActions.hidden = true;
-    el.openHint.hidden = true;
     clearGuide();
 
     el.pcName.textContent = pc;
@@ -1083,8 +1012,6 @@
     state.saving = false;
     el.save.disabled = false;
     el.backToAsk.hidden = true;
-    el.postSaveActions.hidden = true;
-    el.openHint.hidden = true;
     clearSavedImages();
     syncFormat();
     show('ask');
@@ -1092,8 +1019,6 @@
   el.save.addEventListener('click', save);
   el.discard.addEventListener('click', discard);
   el.downloadAll.addEventListener('click', downloadGallery);
-  el.openGallery.addEventListener('click', openGalleryApp);
-  el.openFiles.addEventListener('click', () => openFilesApp(state.download && state.download.name));
   el.galleryPrev.addEventListener('click', () => {
     if (state.galleryIndex > 0) {
       state.galleryIndex--;

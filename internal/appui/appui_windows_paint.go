@@ -19,21 +19,17 @@ var (
 	ink         = rgb(0x13, 0x22, 0x1a)
 	inkSoft     = rgb(0x34, 0x45, 0x3b)
 	muted       = rgb(0x5c, 0x68, 0x5d)
-	paper       = rgb(0xf2, 0xed, 0xe1)
-	paper2      = rgb(0xfe, 0xfc, 0xf7)
-	paper3      = rgb(0xe8, 0xe1, 0xd2)
-	rule        = rgb(0xdc, 0xd5, 0xc6)
-	ruleStrong  = rgb(0xb6, 0xad, 0x9a)
-	accent      = rgb(0x0e, 0x4d, 0x36)
-	accentPress = rgb(0x08, 0x39, 0x27)
-	accentWash  = rgb(0xe1, 0xeb, 0xe3)
-	accentSoft  = rgb(0xb1, 0xc7, 0xb8)
-	brass       = rgb(0xb4, 0x86, 0x55)
-	forest      = rgb(0x0d, 0x2b, 0x20)
-	forestInk   = rgb(0xfc, 0xfa, 0xf3)
-	forestMuted = rgb(0xb9, 0xc9, 0xbd)
-	ok          = rgb(0x2f, 0x7a, 0x53)
-	bad         = rgb(0x96, 0x3c, 0x35)
+	paper       = rgb(0xf2, 0xee, 0xe3)
+	paper2      = rgb(0xfc, 0xfa, 0xf3)
+	paper3      = rgb(0xe8, 0xe2, 0xd3)
+	rule        = rgb(0xdd, 0xd7, 0xc8)
+	ruleStrong  = rgb(0xb8, 0xb2, 0xa1)
+	accent      = rgb(0x1f, 0x5e, 0x43)
+	accentPress = rgb(0x15, 0x45, 0x33)
+	accentWash  = rgb(0xe3, 0xed, 0xe4)
+	accentSoft  = rgb(0xb7, 0xcd, 0xbd)
+	ok          = rgb(0x2c, 0x7a, 0x52)
+	bad         = rgb(0x9b, 0x3a, 0x32)
 	white       = rgb(0xff, 0xff, 0xff)
 	// shadow is drawn under every raised card. It is a real shadow in both
 	// rooms; blending toward ink in the dark palette used to turn it into a
@@ -43,7 +39,7 @@ var (
 	// backdropTop and backdropBottom give the page a soft paper fall without
 	// a flat wall of one colour behind the cards.
 	backdropTop    = rgb(0xf5, 0xf1, 0xe7)
-	backdropBottom = rgb(0xed, 0xe6, 0xd9)
+	backdropBottom = rgb(0xee, 0xe8, 0xdb)
 )
 
 const (
@@ -356,7 +352,6 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 	state := w.state
 	send := w.send
 	request := w.receive
-	receipt := w.receiveReceipt
 	sendQR := w.qr
 	receiveQR := w.recvQR
 	view := w.pane
@@ -368,7 +363,6 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 	updateState := w.updateState
 	hotspotPrompt := w.hotspotPrompt
 	hotspotQR := w.hotspotQR
-	confirmation := w.confirm
 	w.hits = w.hits[:0]
 	w.mu.Unlock()
 
@@ -387,7 +381,7 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 	if box.right > box.left && box.bottom > box.top {
 		switch view {
 		case paneReceive:
-			w.receivePane(dc, box, state, request, receipt, receiveQR, busy)
+			w.receivePane(dc, box, state, request, receiveQR, busy)
 		case paneSettings:
 			w.settingsPane(dc, box, state, pin)
 		default:
@@ -400,9 +394,6 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 		message = busy
 	}
 	w.footer(dc, designW, designH, margin, message, noticeBad && busy == "")
-	if confirmation != nil {
-		w.confirmationDialog(dc, designW, designH, confirmation)
-	}
 	if hotspotPrompt {
 		w.hotspotDialog(dc, designW, designH, state, hotspotQR, busy)
 	}
@@ -507,7 +498,7 @@ func (w *Window) updateDialog(hdc uintptr, width, height int32, info updateInfo,
 	case stage == "restarting":
 		body = "HandDrop is restarting into the new build. This window will close in a moment."
 	case showBar:
-		body = "Keep HandDrop open. Downloading continues if you hide this card; you choose when to restart."
+		body = "Keep HandDrop open. The installer is verified before it runs; you choose when to restart."
 	}
 	drawText(hdc, body, rect{card.left + 26, card.top + 108, card.right - 26, card.top + 158},
 		w.fonts.body, inkSoft, dtWordBreak|dtNoPrefix)
@@ -564,20 +555,18 @@ func (w *Window) updateDialog(hdc uintptr, width, height int32, info updateInfo,
 		panel(hdc, button, accentWash, accentSoft, buttonRadius)
 		drawText(hdc, "DOWNLOADING…", rect{button.left, button.top, button.right, button.bottom},
 			w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
-		w.textButton(hdc, "update:later", rect{button.right + 24, button.top, button.right + 126, button.bottom}, "Hide")
 	default:
 		w.button(hdc, "update:now", button, "Update now", true)
 		w.textButton(hdc, "update:later", rect{button.right + 24, button.top, button.right + 126, button.bottom}, "Not now")
 	}
 }
 
-// confirmationDialog is the one destructive-action slip. It is deliberately
-// explicit: the title names the thing, the body names what survives, and both
-// Keep and the corner × return without changing anything. The dangerous action
-// is a red button, not the same green primary used for saving.
-func (w *Window) confirmationDialog(hdc uintptr, width, height int32, c *confirmation) {
-	w.mark("confirmation", 1)
-	const dialogW, dialogH = int32(456), int32(264)
+// hotspotDialog is the direct-network join card. It owns the one second QR a
+// phone needs when there is no shared router: join the private network first,
+// then scan the ordinary HandDrop code. Keeping it modal avoids putting two
+// legends and two codes on the send card at the same time.
+func (w *Window) hotspotDialog(hdc uintptr, width, height int32, state snapshot, qr *frame, busy string) {
+	const dialogW, dialogH = int32(536), int32(438)
 	left := (width - dialogW) / 2
 	top := (height - dialogH) / 2
 	if left < 16 {
@@ -588,61 +577,18 @@ func (w *Window) confirmationDialog(hdc uintptr, width, height int32, c *confirm
 	}
 	card := rect{left, top, left + dialogW, top + dialogH}
 	raisedPanel(hdc, card, paper2, ruleStrong, 18)
-	fill(hdc, rect{card.left + 18, card.top, card.right - 18, card.top + 3}, bad)
-
-	drawText(hdc, "PLEASE CONFIRM", rect{card.left + 28, card.top + 20, card.right - 92, card.top + 38},
-		w.fonts.monoBold, bad, dtSingleLine|dtVCenter|dtNoPrefix)
-	closeBox := rect{card.right - 48, card.top + 14, card.right - 16, card.top + 46}
-	if w.hover == "confirm:no" {
-		panel(hdc, closeBox, paper3, paper3, 8)
-	}
-	drawText(hdc, "×", closeBox, w.fonts.mid, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
-	w.hit("confirm:no", closeBox)
-
-	drawText(hdc, c.Title, rect{card.left + 28, card.top + 48, card.right - 28, card.top + 88},
-		w.fonts.display, ink, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-	drawText(hdc, c.Body, rect{card.left + 28, card.top + 98, card.right - 28, card.top + 172},
-		w.fonts.body, inkSoft, dtWordBreak|dtNoPrefix)
-	fill(hdc, rect{card.left + 28, card.top + 184, card.right - 28, card.top + 185}, rule)
-
-	cancel := c.Cancel
-	if cancel == "" {
-		cancel = "Keep"
-	}
-	safe := rect{card.left + 28, card.bottom - 58, card.left + 168, card.bottom - 20}
-	w.button(hdc, "confirm:no", safe, cancel, false)
-	danger := rect{card.right - 196, card.bottom - 58, card.right - 28, card.bottom - 20}
-	w.dangerButton(hdc, "confirm:yes", danger, c.Confirm)
-}
-
-// hotspotDialog is the direct-network join card. It owns the one second QR a
-// phone needs when there is no shared router: join the private network first,
-// then scan the ordinary HandDrop code. Keeping it modal avoids putting two
-// legends and two codes on the send card at the same time.
-func (w *Window) hotspotDialog(hdc uintptr, width, height int32, state snapshot, qr *frame, busy string) {
-	const dialogW, dialogH = int32(536), int32(458)
-	left := (width - dialogW) / 2
-	top := (height - dialogH) / 2
-	if left < 16 {
-		left = 16
-	}
-	if top < 16 {
-		top = 16
-	}
-	card := rect{left, top, left + dialogW, top + dialogH}
-	raisedPanel(hdc, card, forest, forest, 18)
-	fill(hdc, rect{card.left + 18, card.top, card.right - 18, card.top + 3}, brass)
+	fill(hdc, rect{card.left + 18, card.top, card.right - 18, card.top + 3}, accent)
 
 	drawText(hdc, "DIRECT LINK", rect{card.left + 28, card.top + 20, card.right - 96, card.top + 38},
-		w.fonts.monoBold, brass, dtSingleLine|dtVCenter|dtNoPrefix)
+		w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
 	drawText(hdc, "Share without a router.", rect{card.left + 28, card.top + 44, card.right - 98, card.top + 80},
-		w.fonts.display, forestInk, dtSingleLine|dtVCenter|dtNoPrefix)
+		w.fonts.display, ink, dtSingleLine|dtVCenter|dtNoPrefix)
 
 	shut := rect{card.right - 44, card.top + 14, card.right - 12, card.top + 46}
 	if w.hover == "hotspot:close" {
-		panel(hdc, shut, blendColors(forest, paper2, 0.12), blendColors(forest, paper2, 0.12), 16)
+		panel(hdc, shut, paper3, paper3, 16)
 	}
-	crossMark(hdc, rect{shut.left + 11, shut.top + 11, shut.right - 11, shut.bottom - 11}, forestInk,
+	crossMark(hdc, rect{shut.left + 11, shut.top + 11, shut.right - 11, shut.bottom - 11}, ink,
 		max32(1, devicePixels(2, gdiZoom)))
 	w.hit("hotspot:close", shut)
 
@@ -685,10 +631,10 @@ func (w *Window) hotspotDialog(hdc uintptr, width, height int32, state snapshot,
 		}
 	} else {
 		drawText(hdc, "HandDrop can create a private WPA2 Wi-Fi network on this PC. Your phone joins it, then scans the same HandDrop code.",
-			rect{card.left + 28, card.top + 104, card.right - 28, card.top + 164}, w.fonts.body, forestInk,
+			rect{card.left + 28, card.top + 104, card.right - 28, card.top + 164}, w.fonts.body, inkSoft,
 			dtWordBreak|dtNoPrefix)
 		drawText(hdc, "It is for the moment when the phone is not on your router's Wi-Fi: guest network, a different room, or a router the phone cannot join. HandDrop stops the network when you turn it off or quit.",
-			rect{card.left + 28, card.top + 172, card.right - 28, card.top + 250}, w.fonts.body, forestMuted,
+			rect{card.left + 28, card.top + 172, card.right - 28, card.top + 250}, w.fonts.body, muted,
 			dtWordBreak|dtNoPrefix)
 
 		note := status.Note
@@ -699,10 +645,9 @@ func (w *Window) hotspotDialog(hdc uintptr, width, height int32, state snapshot,
 			note = "Windows is taking the private network down…"
 		}
 		if note != "" {
-			panel(hdc, rect{card.left + 28, card.top + 264, card.right - 28, card.top + 300},
-				blendColors(forest, paper2, 0.10), blendColors(forest, paper2, 0.18), 8)
+			panel(hdc, rect{card.left + 28, card.top + 264, card.right - 28, card.top + 300}, paper3, rule, 8)
 			drawText(hdc, shortenMiddle(note, 82), rect{card.left + 40, card.top + 268, card.right - 40, card.top + 296},
-				w.fonts.small, forestMuted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+				w.fonts.small, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 		}
 	}
 
@@ -710,34 +655,32 @@ func (w *Window) hotspotDialog(hdc uintptr, width, height int32, state snapshot,
 	y := card.bottom - 52
 	if status.State == "on" {
 		if !status.Owned && !status.Stale {
-			panel(hdc, rect{card.left + 28, y, card.left + 206, y + 38}, blendColors(forest, paper2, 0.10),
-				blendColors(forest, paper2, 0.18), buttonRadius)
-			drawText(hdc, "TURN IT OFF FIRST", rect{card.left + 28, y, card.left + 206, y + 38}, w.fonts.monoBold, forestMuted,
+			panel(hdc, rect{card.left + 28, y, card.left + 206, y + 38}, paper3, rule, buttonRadius)
+			drawText(hdc, "TURN IT OFF FIRST", rect{card.left + 28, y, card.left + 206, y + 38}, w.fonts.monoBold, muted,
 				dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 		} else if busy != "" {
-			panel(hdc, rect{card.left + 28, y, card.left + 196, y + 38}, blendColors(forest, brass, 0.18), brass, buttonRadius)
-			drawText(hdc, "WORKING…", rect{card.left + 28, y, card.left + 196, y + 38}, w.fonts.monoBold, brass,
+			panel(hdc, rect{card.left + 28, y, card.left + 196, y + 38}, accentWash, accentSoft, buttonRadius)
+			drawText(hdc, "WORKING…", rect{card.left + 28, y, card.left + 196, y + 38}, w.fonts.monoBold, accent,
 				dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 		} else {
 			w.button(hdc, "hotspot:stop", rect{card.left + 28, y, card.left + 196, y + 38}, "Stop direct link", false)
 		}
-		w.brassButton(hdc, "hotspot:close", rect{card.left + 208, y, card.left + 332, y + 38}, "Done")
+		w.button(hdc, "hotspot:close", rect{card.left + 208, y, card.left + 332, y + 38}, "Done", true)
 		return
 	}
 	switch {
 	case !status.Available:
-		panel(hdc, rect{card.left + 28, y, card.left + 206, y + 38}, blendColors(forest, paper2, 0.10),
-			blendColors(forest, paper2, 0.18), buttonRadius)
-		drawText(hdc, "UNAVAILABLE", rect{card.left + 28, y, card.left + 206, y + 38}, w.fonts.monoBold, forestMuted,
+		panel(hdc, rect{card.left + 28, y, card.left + 206, y + 38}, paper3, rule, buttonRadius)
+		drawText(hdc, "UNAVAILABLE", rect{card.left + 28, y, card.left + 206, y + 38}, w.fonts.monoBold, muted,
 			dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 	case busy == "" && status.State != "starting" && status.State != "stopping":
-		w.brassButton(hdc, "hotspot:start", rect{card.left + 28, y, card.left + 206, y + 38}, "Create direct link")
+		w.button(hdc, "hotspot:start", rect{card.left + 28, y, card.left + 206, y + 38}, "Create direct link", true)
 	default:
-		panel(hdc, rect{card.left + 28, y, card.left + 206, y + 38}, blendColors(forest, brass, 0.18), brass, buttonRadius)
-		drawText(hdc, "WORKING…", rect{card.left + 28, y, card.left + 206, y + 38}, w.fonts.monoBold, brass,
+		panel(hdc, rect{card.left + 28, y, card.left + 206, y + 38}, accentWash, accentSoft, buttonRadius)
+		drawText(hdc, "WORKING…", rect{card.left + 28, y, card.left + 206, y + 38}, w.fonts.monoBold, accent,
 			dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 	}
-	w.textButtonTone(hdc, "hotspot:close", rect{card.left + 222, y, card.left + 326, y + 38}, "Not now", forestMuted, brass)
+	w.textButton(hdc, "hotspot:close", rect{card.left + 222, y, card.left + 326, y + 38}, "Not now")
 }
 
 // masthead is the brand line: the mark, the name, the edition and the status.
@@ -825,7 +768,7 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, drop *drop, cod
 			dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 
 		if showAside {
-			w.offlineAside(hdc, rect{card.right + 40, box.top + 4, card.right + 380, card.bottom}, state)
+			w.howItWorks(hdc, rect{card.right + 40, box.top + 4, card.right + 380, card.bottom}, state)
 		}
 		w.arrivals(hdc, rect{box.left, card.bottom + 58, box.right, box.bottom}, state)
 		return
@@ -899,12 +842,11 @@ func crossMark(hdc uintptr, box rect, color uintptr, width int32) {
 // dropCard is the big white sheet that invites a drop, as on the page.
 func (w *Window) dropCard(hdc uintptr, box rect) {
 	raisedPanel(hdc, box, paper2, rule, cardRadius)
-	fill(hdc, rect{box.left + 24, box.top + 22, box.left + 58, box.top + 24}, brass)
 
 	center := box.centerX()
 	badge := rect{center - 34, box.top + 34, center + 34, box.top + 102}
-	panel(hdc, badge, forest, forest, 34)
-	drawGlyph(hdc, rect{center - 17, box.top + 51, center + 17, box.top + 85}, brass)
+	panel(hdc, badge, accentWash, accentSoft, 34)
+	drawGlyph(hdc, rect{center - 17, box.top + 51, center + 17, box.top + 85}, accent)
 
 	title := rect{box.left + 24, box.top + 110, box.right - 24, box.top + 158}
 	drawMixed(hdc, title, w.fonts.display, []piece{
@@ -913,10 +855,7 @@ func (w *Window) dropCard(hdc uintptr, box rect) {
 		{" here.", w.fonts.display, ink},
 	})
 
-	drawText(hdc, "NO INTERNET NEEDED · ORIGINAL QUALITY",
-		rect{box.left + 20, box.top + 162, box.right - 20, box.top + 180},
-		w.fonts.monoBold, brass, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
-	drawText(hdc, "CLICK ANYWHERE TO CHOOSE FILES", rect{box.left + 20, box.top + 184, box.right - 20, box.top + 202},
+	drawText(hdc, "CLICK ANYWHERE TO CHOOSE FILES", rect{box.left + 20, box.top + 166, box.right - 20, box.top + 184},
 		w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 
 	drawText(hdc, "JPG · PNG · HEIC · GIF      UP TO 2 GB",
@@ -934,76 +873,36 @@ func (w *Window) dropCard(hdc uintptr, box rect) {
 	}
 }
 
-// offlineAside is the dark editorial panel beside the drop card. It gives the
-// no-internet promise the weight it deserves: a private network is the product,
-// not a preference buried in Settings.
-func (w *Window) offlineAside(hdc uintptr, box rect, state snapshot) {
-	w.mark("offline-aside", 1)
-	raisedPanel(hdc, box, forest, forest, 20)
-	fill(hdc, rect{box.left + 24, box.top + 22, box.left + 62, box.top + 24}, brass)
-	drawText(hdc, "PRIVATE BY DESIGN", rect{box.left + 24, box.top + 32, box.right - 24, box.top + 48},
-		w.fonts.monoBold, brass, dtSingleLine|dtVCenter|dtNoPrefix)
-
-	drawText(hdc, "Works\noffline.", rect{box.left + 24, box.top + 54, box.right - 24, box.top + 124},
-		w.fonts.lead, forestInk, dtWordBreak|dtNoPrefix)
-	drawText(hdc, "Same Wi-Fi, or a private link\nwhen there is no router.",
-		rect{box.left + 24, box.top + 132, box.right - 24, box.top + 168}, w.fonts.small, forestMuted,
-		dtWordBreak|dtNoPrefix)
-
-	fill(hdc, rect{box.left + 24, box.top + 180, box.right - 24, box.top + 181}, blendColors(forest, brass, 0.38))
-
-	w.offlineStatusRow(hdc, box.left+24, box.top+192, box.right-24, "SAME WI-FI", "READY", ok)
-	direct := "OFF"
-	directColor := forestMuted
-	if state.Hotspot.State == "on" {
-		direct = "ON"
-		directColor = brass
-	}
-	w.offlineStatusRow(hdc, box.left+24, box.top+218, box.right-24, "DIRECT LINK", direct, directColor)
-
-	label := "Set up direct link"
-	if state.Hotspot.State == "on" {
-		label = "Manage direct link"
-	}
-	w.button(hdc, "hotspot:open", rect{box.left + 24, box.top + 242, box.right - 24, box.top + 282}, label, false)
-	drawText(hdc, "NO CLOUD · NO ACCOUNT", rect{box.left + 24, box.bottom - 20, box.right - 24, box.bottom - 4},
-		w.fonts.monoBold, forestMuted, dtSingleLine|dtVCenter|dtNoPrefix)
-}
-
-func (w *Window) offlineStatusRow(hdc uintptr, left, top, right int32, label, value string, color uintptr) {
-	circle(hdc, left+3, top+7, 2, color)
-	drawText(hdc, label, rect{left + 12, top, right - 80, top + 14}, w.fonts.monoBold, forestMuted,
+// howItWorks is the aside: kicker, a two-line serif line and three steps.
+func (w *Window) howItWorks(hdc uintptr, box rect, state snapshot) {
+	fill(hdc, rect{box.left, box.top + 6, box.left + 22, box.top + 8}, accent)
+	drawText(hdc, "HOW IT WORKS", rect{box.left + 30, box.top, box.right, box.top + 18}, w.fonts.monoBold, accent,
 		dtSingleLine|dtVCenter|dtNoPrefix)
-	drawText(hdc, value, rect{right - 78, top, right, top + 14}, w.fonts.monoBold, color,
-		dtSingleLine|dtVCenter|dtRight|dtNoPrefix)
-}
+	drawText(hdc, "From this screen\nto your phone.", rect{box.left, box.top + 30, box.right, box.top + 92},
+		w.fonts.mid, ink, dtWordBreak|dtNoPrefix)
 
-// offlinePill is the compact version of the same promise on the Receive pane:
-// a visible door to the direct network, not a footnote under the hotkey.
-func (w *Window) offlinePill(hdc uintptr, box rect, state snapshot) {
-	background := forest
-	if w.hover == "hotspot:open" {
-		background = blendColors(forest, brass, 0.16)
+	y := box.top + 112
+	steps := [][2]string{
+		{"01", "Choose the photos here, or press the send shortcut in Explorer."},
+		{"02", "Scan the code with your phone camera."},
+		{"03", "Save them on the phone. The originals stay untouched."},
 	}
-	panel(hdc, box, background, background, 12)
-	circle(hdc, box.left+16, box.centerY(), 3, brass)
-	drawText(hdc, "OFFLINE READY", rect{box.left + 28, box.top, box.left + 156, box.bottom}, w.fonts.monoBold,
-		forestInk, dtSingleLine|dtVCenter|dtNoPrefix)
-	label := "DIRECT LINK  ›"
-	if state.Hotspot.State == "on" {
-		label = "DIRECT LINK ON"
+	for _, step := range steps {
+		badge := rect{box.left, y, box.left + 22, y + 22}
+		panel(hdc, badge, accentWash, accentWash, 11)
+		drawText(hdc, step[0], badge, w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+		drawText(hdc, step[1], rect{box.left + 34, y, box.right, y + 48}, w.fonts.small, inkSoft,
+			dtWordBreak|dtNoPrefix)
+		y += 52
 	}
-	drawText(hdc, label, rect{box.right - 160, box.top, box.right - 16, box.bottom}, w.fonts.monoBold,
-		brass, dtSingleLine|dtVCenter|dtRight|dtNoPrefix)
-	w.hit("hotspot:open", box)
+
+	fill(hdc, rect{box.left, box.bottom - 48, box.right, box.bottom - 47}, rule)
+	drawText(hdc, "PHOTOS TRAVEL OVER YOUR WI-FI.\nNOTHING GOES TO THE CLOUD.",
+		rect{box.left, box.bottom - 40, box.right, box.bottom}, w.fonts.monoBold, muted, dtNoPrefix|dtWordBreak)
 }
 
 // statusColumn shows the live side of an open drop.
-func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, request *request, receipt *receiveReceipt, code *frame, busy string) {
-	if request == nil && receipt != nil {
-		w.receiveReceiptPane(hdc, box, state, receipt)
-		return
-	}
+func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, request *request, code *frame, busy string) {
 	if request == nil {
 		total := box.right - box.left
 		showArt := receiveArtFits(total)
@@ -1033,7 +932,8 @@ func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, request *req
 		drawText(hdc, "OR PRESS "+strings.ToUpper(state.ReceiveHotkey)+" ANYWHERE",
 			rect{box.left, box.top + 206, box.left + 380, box.top + 224},
 			w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtNoPrefix)
-		w.offlinePill(hdc, rect{box.left, box.top + 234, box.left + 320, box.top + 274}, state)
+		w.textButton(hdc, "hotspot:open", rect{box.left, box.top + 234, box.left + 300, box.top + 256},
+			"No shared Wi-Fi? Direct link")
 
 		if showArt {
 			art := rect{box.right - artWidth, box.top + 4, box.right, box.top + 320}
@@ -1100,13 +1000,7 @@ func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, request *req
 		thumbSide := int32(84)
 		thumbGap := int32(10)
 		thumbTop := column.top + 78
-		// Only real files reserve a tile. The old fixed three-tile sheet left
-		// two empty "PHOTO" boxes beside a single incoming photo.
-		tiles := len(request.files)
-		if tiles > 3 {
-			tiles = 3
-		}
-		for i := 0; i < tiles; i++ {
+		for i := 0; i < 3; i++ {
 			tile := rect{column.left + int32(i)*(thumbSide+thumbGap), thumbTop,
 				column.left + int32(i)*(thumbSide+thumbGap) + thumbSide, thumbTop + thumbSide}
 			panel(hdc, tile, paper, rule, 10)
@@ -1140,18 +1034,14 @@ func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, request *req
 		if start == "" {
 			start = state.Folder
 		}
-		if start != "" {
-			drawText(hdc, "SAVE TO", rect{column.left, y + 2, column.left + 64, y + 20}, w.fonts.monoBold, muted,
-				dtSingleLine|dtVCenter|dtNoPrefix)
-			drawText(hdc, shortenMiddle(start, 44), rect{column.left + 72, y + 2, column.right - 92, y + 20}, w.fonts.monoBold, inkSoft,
-				dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-		} else {
-			drawText(hdc, "CHOOSE A FOLDER", rect{column.left, y + 2, column.right - 92, y + 20}, w.fonts.monoBold, muted,
-				dtSingleLine|dtVCenter|dtNoPrefix)
+		startLine := "START IN  " + shortenMiddle(start, 52)
+		if start == "" {
+			startLine = "CHOOSE A FOLDER WHEN YOU SAVE"
 		}
-		w.textButton(hdc, "receive:folder", rect{column.right - 86, y, column.right, y + 22}, "Change")
+		drawText(hdc, startLine, rect{column.left, y + 2, column.right, y + 20}, w.fonts.monoBold, muted,
+			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 
-		w.button(hdc, "receive:save", rect{column.left, y + 26, column.left + 132, y + 70}, "Save here", true)
+		w.button(hdc, "receive:save", rect{column.left, y + 26, column.left + 132, y + 70}, "Save", true)
 		w.button(hdc, "receive:discard", rect{column.left + 146, y + 26, column.left + 274, y + 70}, "Discard", false)
 		drawText(hdc, "One ZIP file", rect{column.left, y + 80, column.left + 104, y + 102}, w.fonts.body, inkSoft,
 			dtSingleLine|dtVCenter|dtNoPrefix)
@@ -1169,64 +1059,6 @@ func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, request *req
 		rect{column.left, column.top + 110, column.right - 30, column.top + 148}, w.fonts.body, muted, dtWordBreak|dtNoPrefix)
 
 	w.arrivals(hdc, rect{column.left, column.top + 180, column.right, box.bottom}, state)
-}
-
-// receiveReceiptPane is the short, self-dismissing confirmation after Save.
-// It replaces the Receive menu for three seconds, so the person sees where the
-// files went without having to read the footer; X returns immediately.
-func (w *Window) receiveReceiptPane(hdc uintptr, box rect, state snapshot, receipt *receiveReceipt) {
-	w.mark("receive-receipt", 1)
-	width := box.right - box.left
-	if width > 560 {
-		width = 560
-	}
-	if width < 300 {
-		width = box.right - box.left
-	}
-	height := int32(258)
-	if height > box.bottom-box.top {
-		height = box.bottom - box.top
-	}
-	card := rect{box.left + (box.right-box.left-width)/2, box.top + (box.bottom-box.top-height)/2,
-		0, 0}
-	card.right = card.left + width
-	card.bottom = card.top + height
-	raisedPanel(hdc, card, paper2, ruleStrong, 18)
-	fill(hdc, rect{card.left + 18, card.top, card.right - 18, card.top + 3}, accent)
-
-	closeBox := rect{card.right - 48, card.top + 14, card.right - 16, card.top + 46}
-	if w.hover == "receive:receipt-close" {
-		panel(hdc, closeBox, accentWash, accentSoft, 8)
-	}
-	drawText(hdc, "×", closeBox, w.fonts.mid, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
-	w.hit("receive:receipt-close", closeBox)
-
-	drawText(hdc, "SAVED", rect{card.left + 30, card.top + 26, card.right - 60, card.top + 44},
-		w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
-	drawText(hdc, "Saved to your PC", rect{card.left + 30, card.top + 50, card.right - 30, card.top + 94},
-		w.fonts.display, ink, dtSingleLine|dtVCenter|dtNoPrefix)
-
-	detail := fmt.Sprintf("%d %s saved", receipt.Saved, plural(receipt.Saved, "photo", "photos"))
-	if receipt.Zip {
-		detail = fmt.Sprintf("%d %s saved as one ZIP", receipt.Count, plural(receipt.Count, "photo", "photos"))
-	} else if receipt.Saved == 0 && receipt.Duplicates > 0 {
-		detail = fmt.Sprintf("%d %s already here", receipt.Duplicates, plural(receipt.Duplicates, "photo was", "photos were"))
-	} else if receipt.Duplicates > 0 {
-		detail += fmt.Sprintf(" · %d already there", receipt.Duplicates)
-	}
-	drawText(hdc, detail, rect{card.left + 30, card.top + 100, card.right - 30, card.top + 124},
-		w.fonts.body, inkSoft, dtSingleLine|dtVCenter|dtNoPrefix)
-
-	drawText(hdc, "SAVE TO", rect{card.left + 30, card.top + 140, card.right - 30, card.top + 158},
-		w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtNoPrefix)
-	drawText(hdc, shortenMiddle(receipt.Folder, 62), rect{card.left + 30, card.top + 162, card.right - 30, card.top + 184},
-		w.fonts.mono, inkSoft, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-	drawText(hdc, "This message closes in 3 seconds — or press ×.", rect{card.left + 30, card.top + 202, card.right - 30, card.top + 222},
-		w.fonts.small, muted, dtSingleLine|dtVCenter|dtNoPrefix)
-
-	// The receipt never changes the arrival list; it just gives the save a
-	// visible end. The footer keeps its normal idle message.
-	_ = state
 }
 
 // arrivals is the "Received photos" card. Every row reserves its thumbnail,
@@ -1258,17 +1090,12 @@ func (w *Window) arrivals(hdc uintptr, box rect, state snapshot) {
 	titleWidth := textWidth(hdc, "Received photos"+count, w.fonts.mid)
 
 	right := box.right - 18
-	actions := []struct {
+	for _, action := range []struct {
 		id, label string
 	}{
+		{"received:clear", "Clear"},
 		{"received:open", "Open folder"},
-	}
-	// Clear is only a live control when there is something to clear. An empty
-	// list previously still drew it, and clicking it did nothing.
-	if len(state.Received) > 0 {
-		actions = append(actions, struct{ id, label string }{"received:clear", "Clear"})
-	}
-	for _, action := range actions {
+	} {
 		label := strings.ToUpper(action.label)
 		wide := textWidth(hdc, label, w.fonts.monoBold)
 		rectBox := rect{right - wide, box.top + 9, right, box.top + 31}
@@ -1552,7 +1379,7 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pin string)
 	w.textButton(hdc, "hotspot:open", rect{right - directActionWide, y, right, y + 24}, directAction)
 	drawText(hdc, shortenMiddle(directState, 40), rect{left + 116, y, right - directActionWide - 16, y + 26},
 		w.fonts.body, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-	drawText(hdc, "Works offline. No router needed.", rect{left, y + 30, right, y + 52},
+	drawText(hdc, "A private Wi-Fi for a phone without your router.", rect{left, y + 30, right, y + 52},
 		w.fonts.body, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 	y += 68
 	y = w.section(hdc, left, y, right, "SECURITY", "02")
@@ -1637,10 +1464,6 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pin string)
 			y += boxHeight + 10
 		}
 		y += boxHeight + 8
-		if state.PinSet {
-			drawText(hdc, "Saving a new PIN unlinks remembered phones.", rect{left, y, right, y + 18},
-				w.fonts.small, muted, dtSingleLine|dtVCenter|dtNoPrefix)
-		}
 	}
 
 	y2 := w.section(hdc, column, sheetTop+16, colRight, "SHORTCUTS", "03")
@@ -1651,8 +1474,7 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pin string)
 	if len(state.Pairs) == 0 {
 		drawText(hdc, "No phones remembered yet.", rect{column, y2, colRight, y2 + 22}, w.fonts.body, muted,
 			dtSingleLine|dtVCenter|dtNoPrefix)
-		w.textButton(hdc, "pair:new", rect{column, y2 + 24, colRight, y2 + 46}, "Pair a phone")
-		y2 += 52
+		y2 += 24
 	} else {
 		for i, device := range state.Pairs {
 			if i == 4 {
@@ -1673,7 +1495,7 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pin string)
 
 	y2 = w.section(hdc, column, y2+26, colRight, "ABOUT", "05")
 	drawText(hdc, "HandDrop "+state.Version, rect{column, y2, colRight, y2 + 22}, w.fonts.body, ink, dtSingleLine|dtVCenter|dtNoPrefix)
-	drawText(hdc, "No internet required. No account, no cloud.", rect{column, y2 + 24, colRight, y2 + 46},
+	drawText(hdc, "No app on the phone. Nothing in the cloud.", rect{column, y2 + 24, colRight, y2 + 46},
 		w.fonts.body, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 	w.textButton(hdc, "settings:log", rect{column, y2 + 54, column + 130, y2 + 86}, "Open log")
 	w.textButton(hdc, "settings:update", rect{column + 150, y2 + 54, column + 338, y2 + 86}, "Check for updates")
@@ -1707,8 +1529,8 @@ func (w *Window) section(hdc uintptr, left, y, right int32, title, number string
 	drawText(hdc, title, rect{left, y, left + 260, y + 20}, w.fonts.monoBold, ink, dtSingleLine|dtVCenter|dtNoPrefix)
 	if number != "" {
 		chip := rect{right - 28, y + 2, right, y + 18}
-		panel(hdc, chip, accentWash, accentWash, 8)
-		drawText(hdc, number, chip, w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+		panel(hdc, chip, paper3, paper3, 8)
+		drawText(hdc, number, chip, w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 	}
 	fill(hdc, rect{left, y + 24, right, y + 25}, rule)
 	return y + 38
@@ -1733,47 +1555,17 @@ func (w *Window) button(hdc uintptr, id string, box rect, label string, primary 
 	w.hit(id, box)
 }
 
-// dangerButton is the filled red action used only after a confirmation. It has
-// the same geometry as every other 44px button so the two choices line up.
-func (w *Window) dangerButton(hdc uintptr, id string, box rect, label string) {
-	background := bad
-	if w.hover == id {
-		background = blendColors(bad, ink, 0.18)
-	}
-	panel(hdc, box, background, background, buttonRadius)
-	drawText(hdc, label, rect{box.left + 10, box.top, box.right - 10, box.bottom}, w.fonts.bodyBold, white,
-		dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
-	w.hit(id, box)
-}
-
 // textButton is the underlined tracked action the page uses for secondary paths.
 func (w *Window) textButton(hdc uintptr, id string, box rect, label string) {
-	w.textButtonTone(hdc, id, box, label, muted, accent)
-}
-
-func (w *Window) textButtonTone(hdc uintptr, id string, box rect, label string, base, hover uintptr) {
-	color := base
+	color := muted
 	if w.hover == id {
-		color = hover
+		color = accent
 	}
 	text := strings.ToUpper(label)
 	drawText(hdc, text, rect{box.left, box.top, box.right, box.bottom - 3}, w.fonts.monoBold, color,
 		dtSingleLine|dtVCenter|dtNoPrefix)
 	wide := textWidth(hdc, text, w.fonts.monoBold)
 	fill(hdc, rect{box.left, box.bottom - 6, box.left + wide, box.bottom - 5}, color)
-	w.hit(id, box)
-}
-
-// brassButton is the one warm action used on the direct-link card. It keeps
-// the dark modal from repeating the same forest button on top of itself.
-func (w *Window) brassButton(hdc uintptr, id string, box rect, label string) {
-	background := brass
-	if w.hover == id {
-		background = blendColors(brass, paper2, 0.22)
-	}
-	panel(hdc, box, background, background, buttonRadius)
-	drawText(hdc, label, rect{box.left + 10, box.top, box.right - 10, box.bottom}, w.fonts.bodyBold, forest,
-		dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 	w.hit(id, box)
 }
 

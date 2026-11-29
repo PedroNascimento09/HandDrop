@@ -219,41 +219,6 @@ func TestPhoneCanBeRevokedAndForgetItself(t *testing.T) {
 	}
 }
 
-// TestChangingPINUnlinksRememberedPhones: the UI promises that a new PIN
-// unlinks remembered phones. The server has to make that true, not just clear
-// the browser trust cookie.
-func TestChangingPINUnlinksRememberedPhones(t *testing.T) {
-	h := newHarness(t)
-	cookie := phoneSend(t, h)
-
-	before := h.local(http.MethodGet, "/api/pairs", nil, nil)
-	if before.Code != http.StatusOK || !strings.Contains(before.Body.String(), `"count":1`) {
-		t.Fatalf("pair was not remembered: %d %s", before.Code, before.Body.String())
-	}
-
-	pin, _ := json.Marshal(map[string]string{"pin": "864209"})
-	if saved := h.local(http.MethodPost, "/api/settings", pin, jsonHeader()); saved.Code != http.StatusOK {
-		t.Fatalf("change PIN: %d %s", saved.Code, saved.Body.String())
-	}
-
-	after := h.local(http.MethodGet, "/api/pairs", nil, nil)
-	if after.Code != http.StatusOK || !strings.Contains(after.Body.String(), `"count":0`) {
-		t.Fatalf("a PIN change kept remembered phones: %d %s", after.Code, after.Body.String())
-	}
-
-	info := h.requestWithCookie(http.MethodGet, "/api/phone", nil, nil, cookie)
-	if info.Code != http.StatusOK || !strings.Contains(info.Body.String(), `"paired":false`) {
-		t.Fatalf("the old phone still looked paired after the PIN change: %s", info.Body.String())
-	}
-	body, contentType := multipartBody(t, "after-pin.png", append(append([]byte{}, pngBytes...), 3))
-	upload := h.requestWithCookie(http.MethodPost, "/api/phone/upload", body, map[string]string{
-		"Content-Type": contentType,
-	}, cookie)
-	if upload.Code != http.StatusUnauthorized {
-		t.Fatalf("the old phone cookie still uploaded after the PIN change: %d", upload.Code)
-	}
-}
-
 func TestPhoneRoutesRejectUnknownAndNonLocalCallers(t *testing.T) {
 	h := newHarness(t)
 
