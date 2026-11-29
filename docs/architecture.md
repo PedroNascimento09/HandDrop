@@ -30,11 +30,13 @@ encoder and an mDNS library.
 | `cmd/handdrop` | Flags, interface selection, listener, graceful shutdown |
 | `internal/server` | Routes, headers, authorization, rate limiting, multipart streaming |
 | `internal/session` | Token, salted Access PIN hash, sliding expiry, shared and received file lists |
-| `internal/drops` | One 128-bit link per photo batch, five minute TTL, claim and discard |
+| `internal/drops` | One 128-bit link per photo batch, five minute TTL, claim, delivery acknowledgement and byte progress |
 | `internal/inbox` | One-use receive codes the PC shows to ask a phone for photos |
 | `internal/pair` | Linked phones: hashed 32-byte tokens, sliding expiry, revocation |
 | `internal/storage` | Streaming writes, preview thumbnails, magic byte detection, duplicate hashing |
 | `internal/netif` | Chooses a private IPv4 address and ignores virtual adapters |
+| `internal/hotspot` | Windows Mobile Hotspot lifecycle, random WPA2 credentials and the Wi-Fi QR payload |
+| `internal/connection` | Transport-independent phases (`waiting`, `connected`, `transferring`, `ready`, `handoff`, `done`) |
 | `internal/qr` | PNG encoding and the terminal ASCII code |
 | `internal/imageconv` | HEIC to JPEG, container and EXIF orientation |
 | `internal/trust` | Remembered devices, bound to the current session token |
@@ -86,8 +88,9 @@ selection to `POST /api/drop` over loopback. The server streams every part into
 a count and `/d/<id>/qr.png`. The tray renders that URL as a QR with the
 in-process encoder, so no link is ever shared between two batches. The phone
 sees a compact save sheet: `/d/<id>/state` for the files and deadline,
-`/d/<id>/photo?i=N` for each image, `/d/<id>/claim` when Save is tapped and
-`/d/<id>/discard` when it is refused. Closing the card calls
+`/d/<id>/photo?i=N` for each image (originals count towards progress; previews
+do not), `/d/<id>/claim` when Save is tapped, `/d/<id>/done` when the page reaches
+its save point, and `/d/<id>/discard` when it is refused. Closing the card calls
 `DELETE /api/drop/<id>`, which drops the entry and removes the folder.
 
 **The PIN gate.** With Security mode on, a drop or receive code is not enough by
@@ -103,6 +106,18 @@ code's device set: any number of phones that know the PIN can join the same
 drop or receive code, and one phone's failures never invalidate the PIN, lock
 the code, or stop another phone. The PIN is never included in API responses,
 logs, the QR, or the desktop DOM.
+
+**A direct network.** On Windows, `POST /api/hotspot/start` asks
+`internal/hotspot` to create a Mobile Hotspot through WinRT (via a hidden
+PowerShell sidecar, because the WinRT async bridge is not part of Go). HandDrop
+generates a fresh `HandDrop-XXXXXX` SSID and a 16-character password, waits for
+Windows to expose the adapter, then pins the server's QR base URL to
+`http://192.168.137.1:<port>`. `/api/state` carries the SSID/password for the
+local join card and `GET /api/hotspot/wifi.png` draws the `WIFI:` QR; neither is
+reachable from a phone page. `POST /api/hotspot/stop`, app shutdown, or a
+detected external stop restores the last LAN URL. Requests from the hotspot
+subnet are tagged `hotspot` in their drop/receive state, so the window says
+**CONNECTED · HANDDROP HOTSPOT** instead of mislabelling them as LAN. Start does not answer until the direct address accepts a TCP connection, so a QR is never painted for an interface that is still coming up. A `HandDrop-*` network from a previous run is reported as stale: `Start` stops it before creating a fresh one, and `Stop` can take it down even though the current process does not own it.
 
 **A receive code for the PC.** The Receive tab's **Generate a code**, the tray icon
 and `Ctrl+Shift+R` post to `POST /api/receive` over loopback. The server

@@ -1,8 +1,9 @@
 # Security
 
 HandDrop moves files between devices on the same local network. There is no
-server to trust and no telemetry. This document says exactly what is protected
-and what is not.
+server to trust and no telemetry. On Windows, a phone without the shared Wi-Fi
+can join a temporary direct network created by the PC. This document says
+exactly what is protected and what is not.
 
 ## Reporting a problem
 
@@ -24,7 +25,9 @@ can manage.
 | Someone who tries Access PINs | A few attempts | Five attempts per phone attempt-cookie (or source address when cookies are unavailable), then a two minute block for that identity only; the PIN itself does not change |
 | A linked phone | Upload photos into the destination folder | A revocable 32-byte cookie, upload-only, with a sliding expiry |
 | A malicious website open on the PC | Nothing useful | State, sharing, folder and QR routes require a loopback peer, a loopback/known `Host`, a same-origin `Origin` when the browser sends one, and no proxy-forwarded headers |
-| Someone sniffing the WiFi | Read the traffic | Nothing. Traffic is plain HTTP; do not use HandDrop on a network you do not trust |
+| Someone sniffing the WiFi | Read the traffic | Nothing on a normal LAN. On a direct link, WPA2 protects the radio between the phone and the PC; the HTTP traffic inside that private network is not additionally encrypted |
+| A nearby device without the direct-link password | Join the private network or read its traffic | WPA2 with a random 16-character password generated for that session. The password is shown only in the PC's loopback-only state/dialog |
+| A phone that knows the direct-link password | Reach the same HandDrop pages as a LAN phone | The same 128-bit code tokens, optional Access PIN and local-only PC routes apply; the direct link adds a network boundary, it does not bypass the application checks |
 
 ## Plain HTTP is a deliberate trade
 
@@ -32,8 +35,15 @@ The QR must be readable by any phone camera without installing a certificate,
 so the default is HTTP. On a home network this is the same trust you already
 give the router. On shared or public networks it is not enough.
 
-If you need encryption on the wire, use a private overlay network so the traffic
-never touches the WiFi. HandDrop does not trust reverse-proxy forwarding
+The **Direct link** is different at the Wi-Fi layer: Windows Mobile Hotspot uses
+WPA2, so a device that is not on that private network cannot read the radio
+traffic without the random password. That is link encryption, not end-to-end
+encryption: the PC is the access point and terminates the HTTP connection. Turn
+the direct link off when the hand-off is finished; HandDrop does that itself
+when you quit.
+
+If you need encryption on the wire on a normal LAN, use a private overlay network
+so the traffic never touches the WiFi. HandDrop does not trust reverse-proxy forwarding
 headers: any `Forwarded`, `X-Forwarded-For` or `X-Real-IP` header makes the
 request look remote, and the local-only routes reject it. Running it behind a
 proxy is therefore unsupported rather than quietly insecure.
@@ -54,6 +64,11 @@ proxy is therefore unsupported rather than quietly insecure.
   header.
 - The mDNS announcement deliberately omits the Access PIN and the session URL.
   Discovering the service name never hands anyone a credential.
+- The direct-link password and Wi-Fi QR are served only by loopback routes.
+  A phone page never receives the password, and the QR URL itself carries only
+  the usual 128-bit code token.
+- A direct hotspot is created only by an explicit PC action. HandDrop refuses to
+  stop a Mobile Hotspot it did not start, and stops its own on normal shutdown.
 - A QR token or session cookie alone does not open shared files, uploads or a
   drop/receive code while Security mode is on: each also needs a trusted-device
   cookie obtained with the Access PIN (and each code needs its own PIN proof).
@@ -71,6 +86,17 @@ load and cleared. Linked-phone hashes live in `paired.json` under the user
 config directory: one SHA-256 hash per phone, sliding with use and revocable,
 with the token itself never written there. Received files stay in the
 destination folder until you delete them.
+
+## What is not implemented
+
+- There is no cloud rendezvous, TURN server, relay or internet P2P fallback.
+  A QR works when both devices are on the same LAN, or when the Windows direct
+  link is carrying the phone. HandDrop does not silently route a failed LAN
+  transfer through a third party.
+- There is no application-layer end-to-end encryption. On a normal LAN the
+  files travel as plain HTTP. The Windows direct link adds WPA2 on the radio;
+  the PC is the access point and terminates the HTTP connection, so this is
+  link encryption, not E2E.
 
 ## Supported versions
 

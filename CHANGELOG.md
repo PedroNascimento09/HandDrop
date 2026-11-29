@@ -3,6 +3,23 @@
 All notable changes to this project are documented here. This project follows
 semantic versioning.
 
+## [Unreleased]
+
+### Added
+
+- **Direct link on Windows.** **Settings → Direct link** creates a temporary Windows Mobile Hotspot with a random WPA2 SSID and password, draws a Wi-Fi QR, and pins every new Send/Receive code to `192.168.137.1` until the link is stopped or the app quits. It is an explicit action, never a background hotspot; stopping restores the LAN address.
+- **Honest transport in the connection strip.** A code opened over the direct network says **CONNECTED · HANDDROP HOTSPOT** (and **READY · DIRECT LINK** before the scan), while the existing LAN flow keeps saying **READY TO CONNECT** and **CONNECTED**. `internal/connection` holds the shared phases and both directions use it.
+- **Visible delivery progress and completion.** The phone's save page now sends a page acknowledgement after the download starts, the share sheet finishes, or the gallery loads its full-size image. The PC card shows byte progress while originals are served, then **READY ON PHONE** and **HAND-OFF COMPLETE**. This is deliberately not a claim that the phone's OS indexed the file in Photos or Downloads.
+
+### Fixed
+
+- **Direct link readiness.** `POST /api/hotspot/start` now waits until the new address accepts a connection before it reports the network as ready, so the first QR scan cannot open a page that times out.
+- **A direct link left behind by a crash.** A `HandDrop-*` hotspot from a previous run is now recognised as stale: **Create direct link** stops it and creates a fresh network with a new password, and **Stop direct link** can take it down instead of telling the user to use Windows Settings.
+
+### Security
+
+- The direct link is WPA2 on the radio, with a per-session password served only by loopback routes. It is not additional end-to-end encryption: the files remain plain HTTP inside that private network, and the PC is the access point.
+
 ## [0.1.0] - 2026-11-28
 
 First public release. Everything below ships in it.
