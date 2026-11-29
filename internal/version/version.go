@@ -5,4 +5,4 @@
 package version
 
 // Version is the current HandDrop release.
-var Version = "0.1.1"
+var Version = "0.1.2"

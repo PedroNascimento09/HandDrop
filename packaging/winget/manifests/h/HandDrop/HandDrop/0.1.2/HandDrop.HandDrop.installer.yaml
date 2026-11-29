@@ -1,0 +1,17 @@
+PackageIdentifier: HandDrop.HandDrop
+PackageVersion: 0.1.2
+Platform:
+  - Windows.Desktop
+MinimumOSVersion: 10.0.0.0
+InstallerType: inno
+Scope: user
+ReleaseDate: 2026-11-29
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.2/handdrop-setup_0.1.2_windows_amd64.exe
+    InstallerSha256: 0000000000000000000000000000000000000000000000000000000000000007
+  - Architecture: arm64
+    InstallerUrl: https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.2/handdrop-setup_0.1.2_windows_arm64.exe
+    InstallerSha256: 0000000000000000000000000000000000000000000000000000000000000008
+ManifestType: installer
+ManifestVersion: 1.6.0

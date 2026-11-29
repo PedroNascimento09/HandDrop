@@ -5,6 +5,21 @@ semantic versioning.
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-11-29
+
+### Added
+
+- **Visible update progress.** The update card now shows the release being downloaded, the bytes received against the installer size (for example **1.0 MB of 5.2 MB**) and a progress bar that advances with the download. The installer is checked against the release's `installer-checksums.txt` before the card offers a restart.
+- **Restart into the new build.** A verified installer leaves the card at **READY TO RESTART**; **Restart now** starts the silent installer, closes the old window and relaunches the new build. A failed download shows the error and a **Try again** action instead of closing the app.
+
+### Changed
+
+- **The updater waits for the user.** Downloading no longer launches the installer in the same request. The server prepares and verifies the file, the window mirrors its progress, and only the restart action launches it.
+
+### Fixed
+
+- **The clone note now matches the repository.** A fresh checkout is small because the generated visual-audit frames are untracked, but the full history still contains them; a shallow clone avoids downloading that history.
+
 ## [0.1.1] - 2026-11-29
 
 ### Added
