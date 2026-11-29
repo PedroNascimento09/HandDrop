@@ -36,7 +36,7 @@ The phone's save page acknowledges the download, the share sheet, or the gallery
 - A TCP readiness probe before the direct link is announced as ready.
 - Visible delivery progress and completion on the PC card.
 - A redesigned README led by the HandDrop mark, new desktop and phone screenshots, and the detailed configuration and limits moved into `docs/`.
-- The generated visual-audit frames are no longer tracked, so a clone stays small.
+- The generated visual-audit frames are no longer tracked, so a fresh checkout stays small; the full history still contains them, and a shallow clone avoids downloading that history.
 
 ## Install
 

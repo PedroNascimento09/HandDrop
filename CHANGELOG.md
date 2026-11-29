@@ -21,7 +21,7 @@ semantic versioning.
 ### Changed
 
 - **A README built around the product.** It now opens with the HandDrop mark and wordmark, a short explanation, the two directions and the direct link, then install, privacy, screenshots and build notes. The long configuration and limits sections moved to `docs/configuration.md` and `docs/limits.md`.
-- **A smaller repository.** The generated visual-audit frames (263 PNGs, about 22 MB) are no longer tracked; the curated README screenshots are.
+- **A smaller working tree.** The generated visual-audit frames (263 PNGs, about 22 MB) are no longer tracked, so a fresh checkout stays small; the full history still contains them, and a shallow clone avoids downloading that history. The curated README screenshots are still tracked.
 - **New screenshots.** The desktop window, the direct-link card and both phone pages were recaptured from the 0.1.1 build.
 
 ### Security
