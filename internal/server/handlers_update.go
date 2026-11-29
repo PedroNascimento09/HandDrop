@@ -38,8 +38,22 @@ func (s *Server) refreshUpdate(parent context.Context) {
 	info, err := update.Check(ctx, &http.Client{Timeout: 20 * time.Second}, Version)
 	s.updateMu.Lock()
 	if err == nil {
+		// A new release invalidates any installer prepared for the old one.
+		if s.updateRelease == nil || s.updateRelease.Version != info.Version {
+			s.updateProgress = update.Progress{}
+			s.updateInstaller = ""
+			s.updateInstallerVersion = ""
+			s.updateError = ""
+		}
 		s.updateRelease = info
 	}
+	s.updateMu.Unlock()
+}
+
+func (s *Server) setUpdateProgress(progress update.Progress, message string) {
+	s.updateMu.Lock()
+	s.updateProgress = progress
+	s.updateError = message
 	s.updateMu.Unlock()
 }
 
@@ -85,11 +99,95 @@ func (s *Server) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
 
 	s.updateApplyMu.Lock()
 	defer s.updateApplyMu.Unlock()
+
+	// Downloading twice for the same release is pointless. If the verified
+	// installer is already on disk, report ready without touching the network.
+	s.updateMu.RLock()
+	prepared := s.updateInstaller
+	preparedVersion := s.updateInstallerVersion
+	s.updateMu.RUnlock()
+	if prepared != "" && preparedVersion == info.Version {
+		if stat, statErr := os.Stat(prepared); statErr == nil && stat.Mode().IsRegular() {
+			s.setUpdateProgress(update.Progress{Stage: update.StageReady, Downloaded: stat.Size(), Total: stat.Size()}, "")
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "stage": update.StageReady, "version": info.Version, "downloaded": stat.Size(), "total": stat.Size()})
+			return
+		}
+	}
+
+	s.updateMu.Lock()
+	s.updateInstaller = ""
+	s.updateInstallerVersion = ""
+	s.updateError = ""
+	s.updateProgress = update.Progress{Stage: update.StageChecking}
+	s.updateMu.Unlock()
+
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
-	if err := update.Apply(ctx, &http.Client{Timeout: 10 * time.Minute}, info, directory); err != nil {
+	installer, err := update.Prepare(ctx, &http.Client{Timeout: 10 * time.Minute}, info, directory, func(progress update.Progress) {
+		s.setUpdateProgress(progress, "")
+	})
+	if err != nil {
+		s.setUpdateProgress(update.Progress{Stage: update.StageFailed}, err.Error())
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
+
+	size := int64(0)
+	if stat, statErr := os.Stat(installer); statErr == nil {
+		size = stat.Size()
+	}
+	s.updateMu.Lock()
+	s.updateInstaller = installer
+	s.updateInstallerVersion = info.Version
+	s.updateProgress = update.Progress{Stage: update.StageReady, Downloaded: size, Total: size}
+	s.updateError = ""
+	s.updateMu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "stage": update.StageReady, "version": info.Version, "downloaded": size, "total": size})
+}
+
+func (s *Server) handleUpdateProgress(w http.ResponseWriter, r *http.Request) {
+	s.updateMu.RLock()
+	progress := s.updateProgress
+	message := s.updateError
+	version := s.updateInstallerVersion
+	ready := s.updateInstaller != "" && version != "" && s.updateRelease != nil && version == s.updateRelease.Version
+	s.updateMu.RUnlock()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":         true,
+		"stage":      progress.Stage,
+		"downloaded": progress.Downloaded,
+		"total":      progress.Total,
+		"error":      message,
+		"ready":      ready,
+		"version":    version,
+	})
+}
+
+func (s *Server) handleUpdateRestart(w http.ResponseWriter, r *http.Request) {
+	s.updateApplyMu.Lock()
+	defer s.updateApplyMu.Unlock()
+
+	s.updateMu.RLock()
+	installer := s.updateInstaller
+	version := s.updateInstallerVersion
+	info := s.updateRelease
+	s.updateMu.RUnlock()
+	if installer == "" || version == "" || info == nil || version != info.Version {
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"ok": false, "error": "The update is not downloaded yet.",
+		})
+		return
+	}
+	if _, err := os.Stat(installer); err != nil {
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"ok": false, "error": "The downloaded installer is missing. Download it again.",
+		})
+		return
+	}
+	if err := update.Launch(installer); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	s.setUpdateProgress(update.Progress{Stage: update.StageRestarting}, "")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

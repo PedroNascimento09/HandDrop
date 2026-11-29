@@ -270,6 +270,8 @@ func (w *Window) run(id string) {
 		w.cancelShortcutRecording()
 	case id == "update:now":
 		w.installUpdate()
+	case id == "update:restart":
+		w.restartUpdate()
 	case id == "update:later":
 		w.dismissUpdate()
 	case id == "settings:pin-cancel":
@@ -455,30 +457,149 @@ func (w *Window) dismissUpdate() {
 	w.repaint()
 }
 
-// installUpdate downloads and launches the verified installer. The app closes
-// as soon as it is started; the installer uses /RELAUNCH to open the new build.
+// installUpdate downloads and verifies the installer, then leaves the card in
+// a ready-to-restart state. It never closes the app on its own: the user wins
+// the race with the installer.
 func (w *Window) installUpdate() {
 	w.mu.Lock()
 	info := w.state.Update
+	ready := w.updateState.Ready
+	stage := w.updateState.Stage
 	w.mu.Unlock()
+	if ready {
+		w.restartUpdate()
+		return
+	}
+	if stage != "" && stage != "failed" {
+		return
+	}
 	if info == nil || !info.Available || !info.CanInstall {
 		w.setError("There is no installer ready for this update yet.")
 		w.repaint()
 		return
 	}
 
-	w.setBusy("Downloading update…")
+	w.mu.Lock()
+	w.updateState = downloadState{Stage: "starting"}
+	w.updatePrompt = true
+	w.busy = "Downloading update…"
+	w.mu.Unlock()
+	w.repaint()
+
+	go w.downloadUpdate()
+	go w.pollUpdateProgress()
+}
+
+// downloadUpdate runs the server-side download. The HTTP request stays open
+// while it works; the poll goroutine mirrors its progress into the modal.
+func (w *Window) downloadUpdate() {
+	reply, err := w.postTimeout("/api/update/apply", nil, 10*time.Minute)
+	w.mu.Lock()
+	if err != nil {
+		w.updateState.Stage = "failed"
+		w.updateState.Error = err.Error()
+		w.updateState.Ready = false
+		w.busy = ""
+	} else {
+		w.updateState.Stage = "ready"
+		w.updateState.Ready = true
+		w.updateState.Error = ""
+		if total, ok := reply["total"].(float64); ok && total >= 0 {
+			w.updateState.Total = int64(total)
+			w.updateState.Downloaded = int64(total)
+		} else if w.updateState.Total > 0 {
+			w.updateState.Downloaded = w.updateState.Total
+		}
+		w.busy = ""
+	}
+	w.mu.Unlock()
+	w.repaint()
+}
+
+// pollUpdateProgress turns the server's byte counters into the bar in the
+// modal. It stops as soon as the download is ready, failed, or the card is
+// gone; there is no background polling afterwards.
+func (w *Window) pollUpdateProgress() {
+	for {
+		w.mu.Lock()
+		active := w.updatePrompt && w.updateState.Stage != "" &&
+			w.updateState.Stage != "ready" && w.updateState.Stage != "failed" &&
+			w.updateState.Stage != "restarting"
+		w.mu.Unlock()
+		if !active {
+			return
+		}
+		if reply, err := w.getJSON("/api/update/progress", 2*time.Second); err == nil {
+			w.applyUpdateProgress(reply)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+func (w *Window) applyUpdateProgress(reply map[string]any) {
+	stage, _ := reply["stage"].(string)
+	if stage == "" {
+		return
+	}
+	downloaded, _ := reply["downloaded"].(float64)
+	total, _ := reply["total"].(float64)
+	message, _ := reply["error"].(string)
+	ready, _ := reply["ready"].(bool)
+
+	w.mu.Lock()
+	w.updateState.Stage = stage
+	w.updateState.Downloaded = int64(downloaded)
+	w.updateState.Total = int64(total)
+	if message != "" {
+		w.updateState.Error = message
+	}
+	switch {
+	case ready || stage == "ready":
+		w.updateState.Stage = "ready"
+		w.updateState.Ready = true
+		w.updateState.Error = ""
+		if w.updateState.Total > 0 {
+			w.updateState.Downloaded = w.updateState.Total
+		}
+		w.busy = ""
+	case stage == "failed":
+		w.updateState.Ready = false
+		w.busy = ""
+	case stage == "restarting":
+		w.updateState.Ready = true
+	}
+	w.mu.Unlock()
+	w.repaint()
+}
+
+// restartUpdate starts the verified installer. The installer closes this
+// window and relaunches the new build, so the app goes down only after the
+// server confirms the process started.
+func (w *Window) restartUpdate() {
+	w.mu.Lock()
+	ready := w.updateState.Ready
+	w.mu.Unlock()
+	if !ready {
+		w.setError("The update is not downloaded yet.")
+		w.repaint()
+		return
+	}
+	w.setBusy("Restarting HandDrop…")
 	go func() {
-		if _, err := w.postTimeout("/api/update/apply", nil, 10*time.Minute); err != nil {
+		if _, err := w.postTimeout("/api/update/restart", nil, 30*time.Second); err != nil {
 			w.mu.Lock()
+			w.updateState.Stage = "failed"
+			w.updateState.Error = err.Error()
+			w.updateState.Ready = false
 			w.busy = ""
 			w.mu.Unlock()
-			w.setError(err.Error())
 			w.repaint()
 			return
 		}
-		w.setBusy("Installing HandDrop…")
-		time.AfterFunc(1200*time.Millisecond, w.Close)
+		// The installer has started; step out of its way before /RELAUNCH
+		// opens the new build, so the new instance does not just activate this
+		// old window and exit.
+		time.AfterFunc(150*time.Millisecond, w.Close)
 	}()
 }
 

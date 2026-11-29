@@ -235,6 +235,8 @@ type Window struct {
 	// state poll.
 	updatePrompt    bool
 	updateDismissed string
+	updateFor       string
+	updateState     downloadState
 	hotspotPrompt   bool
 	noticeBad       bool
 	notice          string
@@ -325,6 +327,16 @@ type hotspotStatus struct {
 // updateInfo is the slice of the release check the window paints. The server
 // only exposes an update when both the installer and its checksum are already
 // attached to the release.
+// downloadState is the window's copy of the installer progress. The server is
+// the source of truth; polling only mirrors it for the modal.
+type downloadState struct {
+	Stage      string
+	Downloaded int64
+	Total      int64
+	Error      string
+	Ready      bool
+}
+
 type updateInfo struct {
 	Available   bool      `json:"available"`
 	Current     string    `json:"current"`
@@ -1079,6 +1091,10 @@ func (w *Window) fetch() bool {
 	}
 
 	w.mu.Lock()
+	if next.Update != nil && next.Update.Available && next.Update.Version != "" && w.updateFor != next.Update.Version {
+		w.updateFor = next.Update.Version
+		w.updateState = downloadState{}
+	}
 	if next.Update == nil || !next.Update.Available {
 		if w.busy == "" {
 			w.updatePrompt = false
@@ -1643,6 +1659,30 @@ func (w *Window) postTimeout(path string, payload any, timeout time.Duration) (m
 	}
 	defer response.Body.Close()
 
+	var reply map[string]any
+	_ = json.NewDecoder(response.Body).Decode(&reply)
+	if response.StatusCode >= 300 {
+		message, _ := reply["error"].(string)
+		if message == "" {
+			message = "HandDrop could not do that."
+		}
+		return reply, errors.New(message)
+	}
+	return reply, nil
+}
+
+// getJSON reads a small local JSON endpoint. It is used for update progress,
+// where the window needs the bytes long before the regular state poll.
+func (w *Window) getJSON(path string, timeout time.Duration) (map[string]any, error) {
+	request, err := http.NewRequest(http.MethodGet, w.base+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	response, err := (&http.Client{Timeout: timeout}).Do(request)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
 	var reply map[string]any
 	_ = json.NewDecoder(response.Body).Decode(&reply)
 	if response.StatusCode >= 300 {

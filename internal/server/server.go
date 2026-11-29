@@ -116,11 +116,16 @@ type Server struct {
 	// the recorder is waiting for.
 	hotkeySuspender func(paused bool)
 
-	// updateMu guards the last GitHub release check. The release itself is
-	// fetched by WatchUpdates in the background; the window only reads it.
-	updateMu      sync.RWMutex
-	updateRelease *update.Info
-	updateApplyMu sync.Mutex
+	// updateMu guards the last GitHub release check and the installer the
+	// window has downloaded. The release itself is fetched by WatchUpdates in
+	// the background; the window only reads it and polls the progress.
+	updateMu               sync.RWMutex
+	updateRelease          *update.Info
+	updateProgress         update.Progress
+	updateInstaller        string
+	updateInstallerVersion string
+	updateError            string
+	updateApplyMu          sync.Mutex
 
 	// discoveryNote is the human explanation shown when mDNS could not bind
 	// UDP 5353. It never disables the QR/direct URL path; it only tells the
@@ -228,6 +233,8 @@ func New(cfg config.Config, sess *session.Session, store *storage.Store, trusted
 	mux.HandleFunc("POST /api/hotkeys/resume", s.localOnly(s.handleHotkeysResume))
 	mux.HandleFunc("POST /api/update/check", s.localOnly(s.handleUpdateCheck))
 	mux.HandleFunc("POST /api/update/apply", s.localOnly(s.handleUpdateApply))
+	mux.HandleFunc("GET /api/update/progress", s.localOnly(s.handleUpdateProgress))
+	mux.HandleFunc("POST /api/update/restart", s.localOnly(s.handleUpdateRestart))
 	mux.HandleFunc("POST /api/share/upload", s.localOnly(s.handleShareUpload))
 	mux.HandleFunc("POST /api/share/reset", s.localOnly(s.handleShareReset))
 	mux.HandleFunc("GET /api/received", s.localOnly(s.handleReceived))

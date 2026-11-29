@@ -48,6 +48,23 @@ type Info struct {
 	CanInstall  bool      `json:"can_install"`
 }
 
+// Progress is the coarse state of a prepared update. The window polls it while
+// the installer downloads; it is intentionally small and JSON-friendly.
+type Progress struct {
+	Stage      string `json:"stage"`
+	Downloaded int64  `json:"downloaded"`
+	Total      int64  `json:"total"`
+}
+
+const (
+	StageChecking    = "checking"
+	StageDownloading = "downloading"
+	StageVerifying   = "verifying"
+	StageReady       = "ready"
+	StageFailed      = "failed"
+	StageRestarting  = "restarting"
+)
+
 type release struct {
 	TagName     string    `json:"tag_name"`
 	HTMLURL     string    `json:"html_url"`
@@ -199,64 +216,98 @@ func trimNotes(body string) string {
 	return body
 }
 
-// Apply downloads the installer, checks its published SHA-256 and starts it.
-// The caller must quit the running app after this returns: the installer uses
-// CloseApplications and /RELAUNCH to install over it and start the new build.
-func Apply(ctx context.Context, client *http.Client, info *Info, directory string) error {
+// Prepare downloads and verifies the installer, reporting coarse progress. It
+// deliberately does not launch it: the window decides when to restart, after
+// the progress UI has shown the verified file.
+func Prepare(ctx context.Context, client *http.Client, info *Info, directory string, report func(Progress)) (string, error) {
 	if runtime.GOOS != "windows" {
-		return errors.New("automatic updates are only available on Windows")
+		return "", errors.New("automatic updates are only available on Windows")
 	}
 	if info == nil || !info.Available || !info.CanInstall {
-		return errors.New("this release has no installer ready yet")
+		return "", errors.New("this release has no installer ready yet")
+	}
+	if report == nil {
+		report = func(Progress) {}
 	}
 	if client == nil {
 		client = &http.Client{Timeout: 10 * time.Minute}
 	}
 	if err := os.MkdirAll(directory, 0o700); err != nil {
-		return err
+		return "", err
 	}
 
+	report(Progress{Stage: StageChecking})
 	checksumBody, err := download(ctx, client, info.ChecksumURL, 256<<10)
 	if err != nil {
-		return fmt.Errorf("download checksum: %w", err)
+		return "", fmt.Errorf("download checksum: %w", err)
 	}
 	expected := checksumFor(checksumBody, info.AssetName)
 	if expected == "" {
-		return errors.New("the release checksum is not available")
+		return "", errors.New("the release checksum is not available")
 	}
 
 	name := filepath.Base(info.AssetName)
 	if name == "" || name == "." || name == string(filepath.Separator) || strings.ContainsAny(name, `/\`) {
-		return errors.New("the release has an invalid installer name")
+		return "", errors.New("the release has an invalid installer name")
 	}
 	target := filepath.Join(directory, name)
-	installer, err := downloadFile(ctx, client, info.AssetURL, target, maxAsset)
+	report(Progress{Stage: StageDownloading})
+	installer, err := downloadFile(ctx, client, info.AssetURL, target, maxAsset, func(done, total int64) {
+		report(Progress{Stage: StageDownloading, Downloaded: done, Total: total})
+	})
 	if err != nil {
-		return fmt.Errorf("download installer: %w", err)
+		return "", fmt.Errorf("download installer: %w", err)
 	}
 
+	total := int64(0)
+	if stat, statErr := os.Stat(installer); statErr == nil {
+		total = stat.Size()
+	}
+	report(Progress{Stage: StageVerifying, Downloaded: total, Total: total})
 	file, err := os.Open(installer)
 	if err != nil {
-		return err
+		return "", err
 	}
 	hash := sha256.New()
 	_, copyErr := io.Copy(hash, file)
 	closeErr := file.Close()
 	if copyErr != nil {
-		return copyErr
+		return "", copyErr
 	}
 	if closeErr != nil {
-		return closeErr
+		return "", closeErr
 	}
 	actual := hex.EncodeToString(hash.Sum(nil))
 	if !strings.EqualFold(actual, expected) {
 		os.Remove(installer)
-		return errors.New("the installer checksum does not match")
+		return "", errors.New("the installer checksum does not match")
 	}
+	return installer, nil
+}
 
+// Apply is the old one-call path: prepare the installer and start it. The
+// desktop update flow uses Prepare and Launch separately so it can show
+// progress and let the user choose when to restart.
+func Apply(ctx context.Context, client *http.Client, info *Info, directory string) error {
+	installer, err := Prepare(ctx, client, info, directory, nil)
+	if err != nil {
+		return err
+	}
+	return Launch(installer)
+}
+
+// Launch starts the verified installer in silent restart mode. The installer
+// closes the running window and relaunches the new build through /RELAUNCH.
+func Launch(installer string) error {
+	if strings.TrimSpace(installer) == "" {
+		return errors.New("there is no prepared installer")
+	}
+	if _, err := os.Stat(installer); err != nil {
+		return fmt.Errorf("the prepared installer is missing: %w", err)
+	}
 	command := exec.Command(installer,
 		"/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/RELAUNCH")
-	command.Dir = directory
+	command.Dir = filepath.Dir(installer)
 	if err := command.Start(); err != nil {
 		return fmt.Errorf("start installer: %w", err)
 	}
@@ -296,7 +347,7 @@ func download(ctx context.Context, client *http.Client, raw string, limit int64)
 	return body, nil
 }
 
-func downloadFile(ctx context.Context, client *http.Client, raw, target string, limit int64) (string, error) {
+func downloadFile(ctx context.Context, client *http.Client, raw, target string, limit int64, progress func(done, total int64)) (string, error) {
 	response, err := get(ctx, client, raw)
 	if err != nil {
 		return "", err
@@ -305,12 +356,20 @@ func downloadFile(ctx context.Context, client *http.Client, raw, target string, 
 	if response.ContentLength > limit {
 		return "", errors.New("installer is too large")
 	}
+	total := response.ContentLength
+	if total < 0 {
+		total = 0
+	}
+	if progress != nil {
+		progress(0, total)
+	}
 	part := target + ".part"
 	out, err := os.OpenFile(part, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return "", err
 	}
-	written, copyErr := io.Copy(out, io.LimitReader(response.Body, limit+1))
+	writer := &progressWriter{dst: out, total: total, report: progress}
+	written, copyErr := io.Copy(writer, io.LimitReader(response.Body, limit+1))
 	closeErr := out.Close()
 	if copyErr != nil {
 		os.Remove(part)
@@ -324,11 +383,34 @@ func downloadFile(ctx context.Context, client *http.Client, raw, target string, 
 		os.Remove(part)
 		return "", errors.New("installer is too large")
 	}
+	if progress != nil {
+		progress(written, total)
+	}
 	if err := os.Rename(part, target); err != nil {
 		os.Remove(part)
 		return "", err
 	}
 	return target, nil
+}
+
+type progressWriter struct {
+	dst    io.Writer
+	done   int64
+	total  int64
+	report func(done, total int64)
+}
+
+func (w *progressWriter) Write(p []byte) (int, error) {
+	n, err := w.dst.Write(p)
+	w.done += int64(n)
+	done := w.done
+	if w.total > 0 && done > w.total {
+		done = w.total
+	}
+	if w.report != nil {
+		w.report(done, w.total)
+	}
+	return n, err
 }
 
 func get(ctx context.Context, client *http.Client, raw string) (*http.Response, error) {

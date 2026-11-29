@@ -360,6 +360,7 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 	noticeBad := w.noticeBad
 	busy := w.busy
 	updatePrompt := w.updatePrompt
+	updateState := w.updateState
 	hotspotPrompt := w.hotspotPrompt
 	hotspotQR := w.hotspotQR
 	w.hits = w.hits[:0]
@@ -397,7 +398,7 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 		w.hotspotDialog(dc, designW, designH, state, hotspotQR, busy)
 	}
 	if updatePrompt && state.Update != nil {
-		w.updateDialog(dc, designW, designH, *state.Update, busy)
+		w.updateDialog(dc, designW, designH, *state.Update, updateState)
 	}
 }
 
@@ -447,15 +448,36 @@ func (w *Window) footer(hdc uintptr, width, height, margin int32, message string
 // translucent wash; GDI has no alpha here, and a solid veil would look heavier
 // than the card itself. The shadow and the blocked pane clicks carry the
 // modal state instead.
-func (w *Window) updateDialog(hdc uintptr, width, height int32, info updateInfo, busy string) {
-	const dialogW, dialogH = int32(424), int32(246)
+func (w *Window) updateDialog(hdc uintptr, width, height int32, info updateInfo, progress downloadState) {
+	stage := progress.Stage
+	ready := progress.Ready || stage == "ready"
+	failed := stage == "failed"
+	showBar := stage == "checking" || stage == "starting" || stage == "downloading" ||
+		stage == "verifying" || ready
+
+	dialogH := int32(246)
+	if showBar {
+		dialogH = 302
+	}
+	const dialogW = int32(424)
 	left := (width - dialogW) / 2
 	top := (height - dialogH) / 2
 	card := rect{left, top, left + dialogW, top + dialogH}
 	raisedPanel(hdc, card, paper2, ruleStrong, 18)
 	fill(hdc, rect{card.left + 18, card.top, card.right - 18, card.top + 3}, accent)
 
-	drawText(hdc, "UPDATE READY", rect{card.left + 26, card.top + 20, card.right - 92, card.top + 36},
+	heading := "UPDATE READY"
+	switch {
+	case ready:
+		heading = "READY TO RESTART"
+	case failed:
+		heading = "UPDATE FAILED"
+	case stage == "restarting":
+		heading = "RESTARTING HANDDROP"
+	case showBar:
+		heading = "DOWNLOADING UPDATE"
+	}
+	drawText(hdc, heading, rect{card.left + 26, card.top + 20, card.right - 92, card.top + 36},
 		w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
 	drawText(hdc, "HandDrop "+info.Version, rect{card.left + 26, card.top + 42, card.right - 90, card.top + 78},
 		w.fonts.display, ink, dtSingleLine|dtVCenter|dtNoPrefix)
@@ -464,20 +486,79 @@ func (w *Window) updateDialog(hdc uintptr, width, height int32, info updateInfo,
 
 	brandMark(hdc, rect{card.right - 78, card.top + 22, card.right - 32, card.top + 60})
 
-	drawText(hdc, "A newer build is ready to install. Your photos, settings and shortcuts stay exactly where they are.",
-		rect{card.left + 26, card.top + 108, card.right - 26, card.top + 156},
+	body := "A newer build is ready to install. Your photos, settings and shortcuts stay exactly where they are."
+	switch {
+	case failed:
+		body = progress.Error
+		if body == "" {
+			body = "The update could not be downloaded. Check the connection and try again."
+		}
+	case ready:
+		body = "The installer is downloaded and verified. Restart HandDrop to finish the update."
+	case stage == "restarting":
+		body = "HandDrop is restarting into the new build. This window will close in a moment."
+	case showBar:
+		body = "Keep HandDrop open. The installer is verified before it runs; you choose when to restart."
+	}
+	drawText(hdc, body, rect{card.left + 26, card.top + 108, card.right - 26, card.top + 158},
 		w.fonts.body, inkSoft, dtWordBreak|dtNoPrefix)
 
-	fill(hdc, rect{card.left + 26, card.top + 168, card.right - 26, card.top + 169}, rule)
-	button := rect{card.left + 26, card.top + 184, card.left + 176, card.top + 224}
-	if busy == "" {
-		w.button(hdc, "update:now", button, "Update now", true)
-	} else {
-		panel(hdc, button, accentWash, accentSoft, buttonRadius)
-		drawText(hdc, "WORKING…", rect{button.left, button.top, button.right, button.bottom},
-			w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+	if showBar {
+		fill(hdc, rect{card.left + 26, card.top + 168, card.right - 26, card.top + 169}, rule)
+		bar := rect{card.left + 26, card.top + 174, card.right - 26, card.top + 182}
+		panel(hdc, bar, paper, rule, 4)
+		fraction := 0.0
+		if progress.Total > 0 {
+			fraction = float64(progress.Downloaded) / float64(progress.Total)
+		}
+		if ready || stage == "verifying" {
+			fraction = 1
+		}
+		if fraction > 1 {
+			fraction = 1
+		}
+		if fraction > 0 {
+			w := int32(float64(bar.right-bar.left) * fraction)
+			if w < 2 {
+				w = 2
+			}
+			fill(hdc, rect{bar.left + 1, bar.top + 1, bar.left + 1 + w, bar.bottom - 1}, accent)
+		}
+		label := humanSize(progress.Downloaded) + " downloaded"
+		switch {
+		case ready:
+			label = "Downloaded and verified · " + humanSize(progress.Total)
+		case stage == "verifying":
+			label = "Verifying the installer · " + humanSize(progress.Total)
+		case stage == "checking" || stage == "starting":
+			label = "Checking the release…"
+		case progress.Total > 0:
+			label = humanSize(progress.Downloaded) + " of " + humanSize(progress.Total)
+		}
+		drawText(hdc, label, rect{card.left + 26, card.top + 186, card.right - 26, card.top + 202},
+			w.fonts.mono, muted, dtSingleLine|dtVCenter|dtNoPrefix)
 	}
-	w.textButton(hdc, "update:later", rect{button.right + 24, button.top, button.right + 126, button.bottom}, "Not now")
+
+	button := rect{card.left + 26, card.bottom - 62, card.left + 176, card.bottom - 22}
+	switch {
+	case ready:
+		w.button(hdc, "update:restart", button, "Restart now", true)
+		w.textButton(hdc, "update:later", rect{button.right + 24, button.top, button.right + 126, button.bottom}, "Later")
+	case failed:
+		w.button(hdc, "update:now", button, "Try again", true)
+		w.textButton(hdc, "update:later", rect{button.right + 24, button.top, button.right + 126, button.bottom}, "Not now")
+	case stage == "restarting":
+		panel(hdc, button, accentWash, accentSoft, buttonRadius)
+		drawText(hdc, "RESTARTING…", rect{button.left, button.top, button.right, button.bottom},
+			w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+	case showBar:
+		panel(hdc, button, accentWash, accentSoft, buttonRadius)
+		drawText(hdc, "DOWNLOADING…", rect{button.left, button.top, button.right, button.bottom},
+			w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+	default:
+		w.button(hdc, "update:now", button, "Update now", true)
+		w.textButton(hdc, "update:later", rect{button.right + 24, button.top, button.right + 126, button.bottom}, "Not now")
+	}
 }
 
 // hotspotDialog is the direct-network join card. It owns the one second QR a
