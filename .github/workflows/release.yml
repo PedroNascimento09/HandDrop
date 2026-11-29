@@ -52,6 +52,12 @@ jobs:
               -o "dist/handdrop-tray_windows_${arch}.exe" ./cmd/handdrop
           done
 
+      - name: Normalize release title
+        shell: bash
+        run: gh release edit "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Attach Windows tray binaries
         shell: bash
         run: gh release upload "$GITHUB_REF_NAME" dist/handdrop-tray_windows_*.exe --clobber

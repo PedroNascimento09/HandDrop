@@ -5,12 +5,12 @@
 <h1 align="center">HandDrop</h1>
 
 <p align="center">
-  <strong>Send photos between your phone and your PC over your own Wi-Fi.</strong><br>
-  One scan. No app on the phone. No account. No cloud.
+  <strong>Send photos from your phone to your PC. No app. No account. No internet.</strong><br>
+  Scan once. Keep the original quality. Your files never leave your own network.
 </p>
 
 <p align="center">
-  <sub>PRIVATE BY DEFAULT &nbsp;·&nbsp; ORIGINALS PRESERVED &nbsp;·&nbsp; WINDOWS FIRST</sub>
+  <sub>NO INTERNET REQUIRED &nbsp;·&nbsp; NO APP ON THE PHONE &nbsp;·&nbsp; ORIGINALS PRESERVED</sub>
 </p>
 
 <p align="center">
@@ -24,7 +24,10 @@
   <img src="docs/screenshots/desktop-send.png" alt="The HandDrop window on Windows with the Send tab open" width="100%">
 </p>
 
-HandDrop turns your PC into a small, private photo server. The phone is only a browser: scan the code on screen, choose photos, and they travel straight over the Wi-Fi you already have. The originals arrive byte for byte — no recompression, no account, no upload to someone else's computer.
+> **Works offline — no internet connection required.**
+> On the same Wi-Fi, HandDrop transfers directly between the phone and the PC. On Windows, **Settings → Direct link** goes one step further: it creates a private WPA2 Wi-Fi network on the PC, so the phone can join it even when the two devices are on different networks — no shared router needed. There is no cloud, no account and no upload to a third party either way.
+
+HandDrop turns your PC into a small, private photo server. The phone is only a browser: scan the code on screen, choose photos, and they travel straight to your PC. The originals arrive byte for byte — no recompression and no detour through someone else's computer.
 
 ---
 
@@ -56,7 +59,9 @@ Every batch gets its own 128-bit link. The QR lives for five minutes; an already
 
 ## No shared router? Use the direct link.
 
-On Windows, **Settings → Direct link** creates a private WPA2 network with a random name and password, shows a Wi-Fi QR, and points the next HandDrop code at that network. The phone does not need your router or an internet connection. Stop the link — or quit the app — and the normal LAN address is restored.
+On Windows, **Settings → Direct link** creates a private network with a random name and password, shows a Wi-Fi QR, and points the next HandDrop code at that network. The phone does not need your router, the same network as the PC, or an internet connection. Stop the link — or quit the app — and the normal LAN address is restored.
+
+This is the answer for a hotel, a venue or an isolated PC: connect the phone to the HandDrop network shown on screen, scan the HandDrop code, and send. Nothing is relayed through the internet.
 
 A link left behind by a crash is recognised on the next run: you can stop it or replace it with a fresh network, without opening Windows Settings.
 
@@ -110,6 +115,17 @@ Read the full threat model in [SECURITY.md](SECURITY.md).
 | <img src="docs/screenshots/desktop-receive.png" alt="The Receive tab with a generated code and countdown" width="460"> | <img src="docs/screenshots/desktop-settings.png" alt="Settings with folder, ZIP, PIN and linked phones" width="460"> |
 | <sub>Generate a code, scan it, review the batch.</sub> | <sub>Folder, ZIP preference, Security mode and linked phones.</sub> |
 
+## Roadmap
+
+HandDrop is deliberately focused: photos today, with the same private, QR-first flow as the foundation.
+
+- [ ] **Any file type.** Send PDFs, videos, audio, archives and documents — not only photos.
+- [ ] **Folder transfers.** Keep a folder and its structure intact instead of selecting files one by one.
+- [ ] **More direct-link platforms.** Bring the no-router path to macOS and Linux.
+- [ ] **More phone conveniences.** Improve native share and background transfers without adding an app.
+
+The best way to shape the roadmap is to [open an issue](https://github.com/PedroNascimento09/HandDrop/issues) with the file type or workflow you need.
+
 ## Good to know
 
 - **Up to 1,000 files and 2 GiB per batch.** Both limits are enforced by the server, not hidden in the page.
@@ -140,6 +156,16 @@ go build -tags native -ldflags "-H=windowsgui" -o handdrop.exe ./cmd/handdrop
 
 `make check` runs formatting, vet on both build tags, the tests, both builds and the script checks. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full development workflow.
 
+### Unreleased local builds
+
+Public releases use `vX.Y.Z` tags and are built only from a tagged commit. For testing before a release, the build can be labelled with a fourth number, for example **0.1.2.1**, without changing the public source version. That number is local: it does not get a tag, a GitHub release or a public installer.
+
+```bash
+scripts/build-installer.sh 0.1.2.1 amd64
+```
+
+The installer is written to `dist/handdrop-setup_0.1.2.1_windows_amd64.exe` and its window shows **0.1.2.1**. A newer public tag (for example `v0.1.3`) still replaces the local build through the normal updater; the local label is never published as a release.
+
 ## Documentation
 
 | | |
@@ -158,5 +184,7 @@ go build -tags native -ldflags "-H=windowsgui" -o handdrop.exe ./cmd/handdrop
 MIT. See [LICENSE](LICENSE).
 
 <p align="center">
-  <sub>Made for the photos that should never leave your Wi-Fi.</sub>
+  <sub>Made for the photos that should never leave your Wi-Fi.</sub><br><br>
+  <strong>If HandDrop replaces a cable for you, a star helps someone else find it.</strong><br>
+  <a href="https://github.com/PedroNascimento09/HandDrop/stargazers">★ Star HandDrop on GitHub</a>
 </p>

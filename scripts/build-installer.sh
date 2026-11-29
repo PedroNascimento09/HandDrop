@@ -3,7 +3,7 @@
 # and then packaged by Inno Setup, so what people install is exactly the binary
 # that was just built.
 #
-#   scripts/build-installer.sh 0.1.0 amd64
+#   scripts/build-installer.sh 0.1.2.1 amd64
 #
 # ISCC.exe is found on PATH or in the usual per-machine/per-user Inno Setup 6
 # folder; scripts/ci can install it with "choco install innosetup".

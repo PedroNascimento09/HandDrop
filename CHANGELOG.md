@@ -5,6 +5,26 @@ semantic versioning.
 
 ## [Unreleased]
 
+## [0.1.2.1] - 2026-11-29 — unpublished local build
+
+This build is for local testing only. It has no tag and no GitHub release; the
+latest public release remains 0.1.2.
+
+### Added
+
+- **Pair a phone from Settings.** The missing shortcut now opens the Receive flow directly, so a new phone can be linked without hunting through tabs.
+- **One confirmation for every destructive action.** Discarding a drop or received photos, cancelling a code, forgetting a phone, clearing arrivals and changing the Access PIN now name the consequence and always offer **Keep**, the corner ×, or Escape.
+- **Receipts that say what happened.** Short confirmations explain where files went, when a direct link is ready or off, and whether an update was hidden or failed; they dismiss themselves or can be closed without losing the state behind them.
+
+### Changed
+
+- **Receive flow polish.** Saving a batch now gives a clear receipt, the arrivals list has a conditional Clear action and the update card can be hidden without cancelling its download.
+- **Safer PIN changes.** The app explains that changing the PIN unlinks remembered phones before the change happens.
+
+### Fixed
+
+- **Preview-cache test stability.** The storage test now counts completed JPEG previews instead of racing a transient cache state.
+
 ## [0.1.2] - 2026-11-29
 
 ### Added
