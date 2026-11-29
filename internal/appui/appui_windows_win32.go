@@ -78,6 +78,7 @@ var (
 	procGetStockObject         = gdi32.NewProc("GetStockObject")
 	procEllipse                = gdi32.NewProc("Ellipse")
 	procMoveToEx               = gdi32.NewProc("MoveToEx")
+	procGetKeyState            = user32.NewProc("GetKeyState")
 	procLineTo                 = gdi32.NewProc("LineTo")
 	procGetTextExtentPoint32W  = gdi32.NewProc("GetTextExtentPoint32W")
 	procGetTextMetricsW        = gdi32.NewProc("GetTextMetricsW")

@@ -80,8 +80,20 @@ const (
 	contentMargin = 32
 	nullBrush     = 5
 	vkBack        = 0x08
+	vkTab         = 0x09
 	vkReturn      = 0x0D
+	vkShift       = 0x10
+	vkControl     = 0x11
+	vkMenu        = 0x12
 	vkEscape      = 0x1B
+	vkLShift      = 0xA0
+	vkRShift      = 0xA1
+	vkLControl    = 0xA2
+	vkRControl    = 0xA3
+	vkLMenu       = 0xA4
+	vkRMenu       = 0xA5
+	vkLWin        = 0x5B
+	vkRWin        = 0x5C
 )
 
 // pane is the visible section of the window.
@@ -133,10 +145,16 @@ type Window struct {
 	pane pane
 	pin  string
 	// pinEditing shows the six-box PIN editor; the row that opens it is the
-	// only thing visible while it is closed.
+	// only thing visible while it is closed. pinInvalid turns the editor red
+	// when the PIN was asked for and is not six digits yet.
 	pinEditing bool
-	notice     string
-	busy       string
+	pinInvalid bool
+	// recording is the shortcut row waiting for keys: "send", "receive" or
+	// empty when nothing is listening.
+	recording string
+	noticeBad bool
+	notice    string
+	busy      string
 
 	hwnd  syscall.Handle
 	once  sync.Once
@@ -483,6 +501,9 @@ func windowProc(handle syscall.Handle, message uint32, wParam, lParam uintptr) u
 		}
 		return 0
 	case wmKeyDown:
+		if w := current(); w != nil && w.keyPressed(uint32(wParam)) {
+			return 0
+		}
 		switch wParam {
 		case vkBack:
 			if w := current(); w != nil {

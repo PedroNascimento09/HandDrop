@@ -163,6 +163,8 @@ var (
 	procDestroyMenu                = user32.NewProc("DestroyMenu")
 	procSetForegroundWindow        = user32.NewProc("SetForegroundWindow")
 	procGetCursorPos               = user32.NewProc("GetCursorPos")
+	procMonitorFromPoint           = user32.NewProc("MonitorFromPoint")
+	procGetMonitorInfoW            = user32.NewProc("GetMonitorInfoW")
 	procOpenClipboard              = user32.NewProc("OpenClipboard")
 	procCloseClipboard             = user32.NewProc("CloseClipboard")
 	procEmptyClipboard             = user32.NewProc("EmptyClipboard")
@@ -2065,11 +2067,9 @@ func popupPosition() (int32, int32) {
 	var cursor point
 	procGetCursorPos.Call(uintptr(unsafe.Pointer(&cursor)))
 
-	var area rect
-	procSystemParametersInfoW.Call(spiGetWorkArea, 0, uintptr(unsafe.Pointer(&area)), 0)
-	if area.right == 0 || area.bottom == 0 {
-		area.right, area.bottom = 1920, 1080
-	}
+	// The work area of the monitor the pointer is on, not the primary one: a
+	// second screen can sit anywhere, and the card has to stay on it.
+	area := monitorWorkArea(cursor)
 
 	x := cursor.x + 18
 	y := cursor.y + 18
@@ -2085,7 +2085,38 @@ func popupPosition() (int32, int32) {
 	if y < area.top+8 {
 		y = area.top + 8
 	}
+	// Last word: the whole card fits inside that monitor's work area.
+	if x+qrCardW > area.right-8 {
+		x = area.right - qrCardW - 8
+	}
+	if y+qrCardH > area.bottom-8 {
+		y = area.bottom - qrCardH - 8
+	}
 	return x, y
+}
+
+// monitorWorkArea is the usable rectangle of the monitor holding a point.
+type monitorInfo struct {
+	size    uint32
+	_       uint32
+	monitor rect
+	work    rect
+	flags   uint32
+}
+
+func monitorWorkArea(at point) rect {
+	info := monitorInfo{size: uint32(unsafe.Sizeof(monitorInfo{}))}
+	packed := uintptr(uint32(at.x)) | uintptr(uint32(at.y))<<32
+	// MONITOR_DEFAULTTONEAREST: never guess with a null monitor.
+	monitor, _, _ := procMonitorFromPoint.Call(packed, 2)
+	if monitor != 0 {
+		if ok, _, _ := procGetMonitorInfoW.Call(monitor, uintptr(unsafe.Pointer(&info))); ok != 0 {
+			if info.work.right > info.work.left && info.work.bottom > info.work.top {
+				return info.work
+			}
+		}
+	}
+	return rect{0, 0, 1920, 1080}
 }
 
 func registerQRClass() {

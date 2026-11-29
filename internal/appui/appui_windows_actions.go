@@ -59,6 +59,10 @@ func (w *Window) typed(value rune) {
 			w.pin += string(value)
 			changed = true
 		}
+		// The red clears the moment the field is whole again.
+		if len(w.pin) == 6 {
+			w.pinInvalid = false
+		}
 	}
 	w.mu.Unlock()
 	if changed {
@@ -94,6 +98,17 @@ func (w *Window) run(id string) {
 	switch {
 	case id == "tab:send" || id == "tab:receive" || id == "tab:settings":
 		w.mu.Lock()
+		if id != "tab:settings" && w.pinEditing && len(w.pin) != 6 {
+			// Half a PIN is not something to walk away from: the editor turns
+			// red and the window stays on Settings until it is finished or
+			// cancelled.
+			w.pinInvalid = true
+			w.mu.Unlock()
+			w.setError("Finish the six-digit PIN, or cancel it.")
+			w.repaint()
+			return
+		}
+		w.recording = ""
 		switch id {
 		case "tab:receive":
 			w.pane = paneReceive
@@ -106,7 +121,9 @@ func (w *Window) run(id string) {
 		// half-typed PIN has no business outliving the tab.
 		w.pinEditing = false
 		w.pin = ""
+		w.pinInvalid = false
 		w.notice = ""
+		w.noticeBad = false
 		w.mu.Unlock()
 		w.repaint()
 	case strings.HasPrefix(id, "pair:"):
@@ -157,13 +174,14 @@ func (w *Window) run(id string) {
 	case id == "settings:security":
 		current := w.snapshot().SecurityMode
 		if !current && !w.snapshot().PinSet {
-			// A locked door needs a key: open the editor and say what is
-			// missing instead of letting the server refuse the switch.
+			// A locked door needs a key: open the editor in its error state and
+			// say what is missing instead of letting the server refuse.
 			w.mu.Lock()
 			w.pinEditing = true
 			w.pin = ""
+			w.pinInvalid = true
 			w.mu.Unlock()
-			w.setNotice("Set a six-digit PIN, then switch Security mode on.")
+			w.setError("Set a six-digit PIN to turn Security mode on.")
 			w.repaint()
 			return
 		}
@@ -172,6 +190,19 @@ func (w *Window) run(id string) {
 		w.mu.Lock()
 		w.pinEditing = !w.pinEditing
 		w.pin = ""
+		w.pinInvalid = false
+		w.mu.Unlock()
+		w.setNotice("")
+		w.repaint()
+	case id == "shortcut:send" || id == "shortcut:receive":
+		w.mu.Lock()
+		w.recording = strings.TrimPrefix(id, "shortcut:")
+		w.mu.Unlock()
+		w.setNotice("Press the keys for the new shortcut. Escape keeps the old one.")
+		w.repaint()
+	case id == "shortcut:cancel":
+		w.mu.Lock()
+		w.recording = ""
 		w.mu.Unlock()
 		w.setNotice("")
 		w.repaint()
@@ -201,6 +232,15 @@ func (w *Window) snapshot() snapshot {
 func (w *Window) setNotice(message string) {
 	w.mu.Lock()
 	w.notice = message
+	w.noticeBad = false
+	w.mu.Unlock()
+}
+
+// setError is a notice the footer paints in the error colour.
+func (w *Window) setError(message string) {
+	w.mu.Lock()
+	w.notice = message
+	w.noticeBad = true
 	w.mu.Unlock()
 }
 
@@ -240,7 +280,10 @@ func (w *Window) savePin() {
 	w.mu.Unlock()
 
 	if len(pin) != 6 {
-		w.setNotice("The Access PIN has six digits.")
+		w.mu.Lock()
+		w.pinInvalid = true
+		w.mu.Unlock()
+		w.setError("The Access PIN has six digits.")
 		w.repaint()
 		return
 	}
@@ -252,10 +295,133 @@ func (w *Window) savePin() {
 	w.mu.Lock()
 	w.pin = ""
 	w.pinEditing = false
+	w.pinInvalid = false
 	w.notice = "PIN saved. Phones that were remembered are unlinked."
+	w.noticeBad = false
 	w.mu.Unlock()
 	w.fetch()
 	w.repaint()
+}
+
+// keyPressed routes a key to the shortcut recorder while it is listening.
+func (w *Window) keyPressed(vk uint32) bool {
+	w.mu.Lock()
+	recording := w.recording != ""
+	w.mu.Unlock()
+	if !recording {
+		return false
+	}
+	w.hotkeyKey(vk)
+	return true
+}
+
+// hotkeyKey turns one key press into the shortcut string the server stores,
+// reading the modifiers that are down right now.
+func (w *Window) hotkeyKey(vk uint32) {
+	ctrl, alt, shift, win := modifierKeys()
+	w.hotkeyKeyWith(vk, ctrl, alt, shift, win)
+}
+
+// hotkeyKeyWith is hotkeyKey with the modifiers handed in, so the rule can be
+// checked without a keyboard.
+func (w *Window) hotkeyKeyWith(vk uint32, ctrl, alt, shift, win bool) {
+	w.mu.Lock()
+	which := w.recording
+	w.mu.Unlock()
+	if which == "" {
+		return
+	}
+	if vk == vkEscape {
+		w.mu.Lock()
+		w.recording = ""
+		w.mu.Unlock()
+		w.setNotice("")
+		w.repaint()
+		return
+	}
+	if isModifierKey(vk) {
+		return
+	}
+	name := keyName(vk)
+	if name == "" {
+		w.setError("Use a letter, a number or F1 to F24.")
+		w.repaint()
+		return
+	}
+	spec := hotkeySpec(name, ctrl, alt, shift, win)
+	if spec == "" {
+		w.setError("Hold Ctrl, Alt, Shift or Win as well.")
+		w.repaint()
+		return
+	}
+	field, label := "hotkey", "Send"
+	if which == "receive" {
+		field, label = "receive_hotkey", "Receive"
+	}
+	w.mu.Lock()
+	w.recording = ""
+	w.mu.Unlock()
+	if _, err := w.post("/api/settings", map[string]any{field: spec}); err != nil {
+		w.setError(err.Error())
+		w.repaint()
+		return
+	}
+	w.setNotice(label + " shortcut is now " + spec + ".")
+	w.fetch()
+	w.repaint()
+}
+
+// modifierKeys reads the modifiers that are down right now.
+func modifierKeys() (ctrl, alt, shift, win bool) {
+	down := func(vk uintptr) bool {
+		state, _, _ := procGetKeyState.Call(vk)
+		return int16(state) < 0
+	}
+	return down(vkControl) || down(vkRControl) || down(vkLControl),
+		down(vkMenu) || down(vkLMenu) || down(vkRMenu),
+		down(vkShift) || down(vkLShift) || down(vkRShift),
+		down(vkLWin) || down(vkRWin)
+}
+
+func isModifierKey(vk uint32) bool {
+	switch vk {
+	case vkShift, vkControl, vkMenu, vkLShift, vkRShift, vkLControl, vkRControl, vkLMenu, vkRMenu, vkLWin, vkRWin:
+		return true
+	}
+	return false
+}
+
+// keyName is the name a shortcut uses for a virtual key, or "" when the key
+// is not one the shortcuts accept.
+func keyName(vk uint32) string {
+	switch {
+	case vk >= 0x41 && vk <= 0x5A:
+		return string(rune(vk))
+	case vk >= 0x30 && vk <= 0x39:
+		return string(rune(vk))
+	case vk >= 0x70 && vk <= 0x87:
+		return fmt.Sprintf("F%d", vk-0x6F)
+	}
+	return ""
+}
+
+// hotkeySpec assembles "Ctrl+Alt+K". A shortcut without a modifier is refused:
+// it would swallow a plain key everywhere on the PC.
+func hotkeySpec(name string, ctrl, alt, shift, win bool) string {
+	parts := make([]string, 0, 5)
+	for _, item := range []struct {
+		on   bool
+		name string
+	}{{ctrl, "Ctrl"}, {alt, "Alt"}, {shift, "Shift"}, {win, "Win"}} {
+		if item.on {
+			parts = append(parts, item.name)
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	parts = append(parts, name)
+	return strings.Join(parts, "+")
 }
 
 // chooseFolder asks the server for the native folder browser, which runs on

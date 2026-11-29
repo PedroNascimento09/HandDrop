@@ -339,6 +339,7 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 	view := w.pane
 	pin := w.pin
 	notice := w.notice
+	noticeBad := w.noticeBad
 	busy := w.busy
 	w.hits = w.hits[:0]
 	w.mu.Unlock()
@@ -366,26 +367,30 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 	if busy != "" {
 		message = busy
 	}
-	w.footer(dc, designW, designH, margin, message)
+	w.footer(dc, designW, designH, margin, message, noticeBad && busy == "")
 }
 
 // footer is the small print. On a narrow window the right-hand promise is the
 // first thing to go, so the notice keeps its room instead of being clipped.
-func (w *Window) footer(hdc uintptr, width, height, margin int32, message string) {
+func (w *Window) footer(hdc uintptr, width, height, margin int32, message string, failed bool) {
 	line := rect{margin, height - 44, width - margin, height - 20}
+	ink := accent
+	if failed {
+		ink = bad
+	}
 	w.mark("footer-right", boolValue(footerRightFits(width)))
 	if footerRightFits(width) {
 		const promise = "NO APP NEEDED · NOTHING LEAVES YOUR WI-FI"
 		wide := textWidth(hdc, promise, w.fonts.monoBold)
 		if line.left+wide+40 < line.right-wide {
 			drawText(hdc, strings.ToUpper(message), rect{line.left, line.top, line.right - wide - 40, line.bottom},
-				w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+				w.fonts.monoBold, ink, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 			drawText(hdc, promise, rect{line.right - wide, line.top, line.right, line.bottom},
 				w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtNoPrefix|dtRight)
 			return
 		}
 	}
-	drawText(hdc, strings.ToUpper(message), line, w.fonts.monoBold, accent,
+	drawText(hdc, strings.ToUpper(message), line, w.fonts.monoBold, ink,
 		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 }
 
@@ -468,44 +473,54 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, drop *drop, cod
 		return
 	}
 
-	// A drop is open: QR on paper, status beside it.
-	qr := rect{box.left, box.top + 6, box.left + qrSide + 40, box.top + 6 + qrSide + 40}
-	panel(hdc, qr, white, ink, 1)
+	// A live drop is one card and nothing else: the code, its countdown and a
+	// way out. The window chrome stays; the pane does not compete with the
+	// thing the phone has to look at.
+	const pad = int32(24)
+	cardWidth := qrSide + pad*2
+	cardHeight := qrSide + pad*2 + 34
+	left := box.left + (total-cardWidth)/2
+	top := box.top + (box.bottom-box.top-cardHeight)/2
+	if left < box.left {
+		left = box.left
+	}
+	if top < box.top {
+		top = box.top
+	}
+	card := rect{left, top, left + cardWidth, top + cardHeight}
+	panel(hdc, card, white, ruleStrong, 1)
+
+	code4 := rect{card.left + pad, card.top + pad, card.left + pad + qrSide, card.top + pad + qrSide}
 	if code != nil {
-		drawFrame(hdc, code, qr.left+20, qr.top+20, qrSide)
+		drawFrame(hdc, code, code4.left, code4.top, qrSide)
 	} else {
-		drawText(hdc, "DRAWING THE CODE…", rect{qr.left + 20, qr.centerY() - 15, qr.right - 20, qr.centerY() + 15},
+		drawText(hdc, "DRAWING THE CODE…", rect{code4.left, code4.centerY() - 12, code4.right, code4.centerY() + 12},
 			w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 	}
-
-	// The captions under the code are centred on it and may overhang it: a
-	// 125% display rounds the glyphs wider than the box the code occupies, and
-	// a sentence cut by three pixels is still a cut sentence.
-	captionLeft, captionRight := qr.left-24, qr.right+24
-	scan := rect{captionLeft, qr.bottom + 12, captionRight, qr.bottom + 40}
-	count := fmt.Sprintf("%d %s ready", drop.count, plural(drop.count, "photo", "photos"))
-	// Bold at body size, not the lead serif: the sentence is longer than the
-	// code is wide, and the one line under the code must never be cut.
-	drawText(hdc, count+" · scan with your phone", scan, w.fonts.bodyBold, ink,
-		dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
-
-	status := "Waiting for the phone to scan the code."
-	switch {
-	case drop.devices > 0:
-		status = fmt.Sprintf("%d %s connected and saving", drop.devices, plural(drop.devices, "phone", "phones"))
-	case drop.unlocked:
-		status = "PIN accepted. Waiting for the phone to save."
-	case drop.scanned:
-		status = "QR code scanned. Enter the PIN on your phone."
-	}
-	drawText(hdc, status, rect{captionLeft, scan.bottom + 2, captionRight, scan.bottom + 26}, w.fonts.body, muted,
-		dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
-	drawText(hdc, strings.ToUpper(countdown(drop.expires)), rect{captionLeft, scan.bottom + 26, captionRight, scan.bottom + 48},
+	drawText(hdc, strings.ToUpper(countdown(drop.expires)),
+		rect{card.left + pad, card.bottom - 40, card.right - pad, card.bottom - 12},
 		w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 
-	w.textButton(hdc, "send:choose", rect{qr.left, scan.bottom + 54, qr.left + 200, scan.bottom + 92}, "Choose other photos")
+	// The × in the corner discards the batch and spends the link at once.
+	shut := rect{card.right - 40, card.top + 8, card.right - 8, card.top + 40}
+	if w.hover == "send:reset" {
+		panel(hdc, shut, paper3, paper3, 2)
+	}
+	crossMark(hdc, rect{shut.left + 10, shut.top + 10, shut.right - 10, shut.bottom - 10}, ink,
+		max32(1, devicePixels(2, gdiZoom)))
+	w.hit("send:reset", shut)
+}
 
-	w.statusColumn(hdc, rect{qr.right + 48, box.top + 10, box.right, box.bottom}, state, drop)
+// crossMark paints an × between the corners of a design rectangle.
+func crossMark(hdc uintptr, box rect, color uintptr, width int32) {
+	pen := penFor(color, width)
+	previous, _, _ := procSelectObject.Call(hdc, pen)
+	pixels := deviceRect(box)
+	procMoveToEx.Call(hdc, uintptr(pixels.left), uintptr(pixels.top), 0)
+	procLineTo.Call(hdc, uintptr(pixels.right), uintptr(pixels.bottom))
+	procMoveToEx.Call(hdc, uintptr(pixels.right), uintptr(pixels.top), 0)
+	procLineTo.Call(hdc, uintptr(pixels.left), uintptr(pixels.bottom))
+	procSelectObject.Call(hdc, previous)
 }
 
 // dropCard is the big white sheet that invites a drop, as on the page.
@@ -559,41 +574,6 @@ func (w *Window) howItWorks(hdc uintptr, box rect, state snapshot) {
 }
 
 // statusColumn shows the live side of an open drop.
-func (w *Window) statusColumn(hdc uintptr, box rect, state snapshot, drop *drop) {
-	drawText(hdc, "SENDING", rect{box.left, box.top, box.right, box.top + 18}, w.fonts.monoBold, accent,
-		dtSingleLine|dtVCenter|dtNoPrefix)
-
-	headline := "Waiting for\nthe phone."
-	if drop.devices > 0 {
-		headline = "Phone\nconnected."
-	} else if drop.unlocked {
-		headline = "PIN\naccepted."
-	} else if drop.scanned {
-		headline = "Code\nscanned."
-	}
-	drawText(hdc, headline, rect{box.left, box.top + 26, box.right, box.top + 92}, w.fonts.lead, ink,
-		dtNoPrefix|dtWordBreak)
-
-	detail := "Keep this window open. The code is valid for five minutes."
-	switch {
-	case drop.devices > 0:
-		detail = "The photos are on their way. Finish saving them on the phone."
-	case drop.unlocked:
-		detail = "Choose where the photos should go on the phone."
-	case drop.scanned:
-		detail = "Enter the Access PIN on the phone if security mode is on."
-	}
-	drawText(hdc, detail, rect{box.left, box.top + 104, box.right - 40, box.top + 156}, w.fonts.body, muted,
-		dtWordBreak|dtNoPrefix)
-
-	y := box.top + 176
-	w.row(hdc, box.left, y, box.right-40, "Destination", shortenMiddle(state.ReceiveFolder, 40))
-	y += 34
-	w.row(hdc, box.left, y, box.right-40, "This PC", state.Address)
-	y += 34
-	w.row(hdc, box.left, y, box.right-40, "Access PIN", pinState(state.PinSet))
-}
-
 func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, request *request, code *frame, busy string) {
 	if request == nil {
 		total := box.right - box.left
@@ -832,22 +812,29 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pin string)
 		// Six boxes say "six digits" without a sentence; the next empty box
 		// holds the caret, so the field reads as ready for the keyboard.
 		const boxWidth, boxHeight, gap = int32(28), int32(36), int32(6)
-		drawText(hdc, "NEW PIN", rect{left, y, left + 130, y + 16}, w.fonts.monoBold, muted,
+		newPinInk := muted
+		if w.pinInvalid {
+			newPinInk = bad
+		}
+		drawText(hdc, "NEW PIN", rect{left, y, left + 130, y + 16}, w.fonts.monoBold, newPinInk,
 			dtSingleLine|dtVCenter|dtNoPrefix)
 		y += 20
 		for i := int32(0); i < 6; i++ {
 			cell := rect{left + i*(boxWidth+gap), y, left + i*(boxWidth+gap) + boxWidth, y + boxHeight}
-			border := ruleStrong
+			border, mark := ruleStrong, accent
+			if w.pinInvalid {
+				border, mark = bad, bad
+			}
 			if i == int32(len(pin)) {
-				border = accent
+				border = mark
 			}
 			panel(hdc, cell, paper2, border, 2)
 			switch {
 			case i < int32(len(pin)):
 				discAA(hdc, devicePixels(cell.left+14, gdiZoom), devicePixels(cell.top+18, gdiZoom),
-					max32(1, devicePixels(4, gdiZoom)), accent)
+					max32(1, devicePixels(4, gdiZoom)), mark)
 			case i == int32(len(pin)):
-				fill(hdc, rect{cell.left + 13, cell.top + 9, cell.left + 15, cell.bottom - 9}, accent)
+				fill(hdc, rect{cell.left + 13, cell.top + 9, cell.left + 15, cell.bottom - 9}, mark)
 			}
 		}
 		boxesRight := left + 6*(boxWidth+gap) - gap
@@ -864,7 +851,11 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pin string)
 		y += boxHeight + 8
 	}
 
-	y2 := w.section(hdc, column, box.top+82, colRight, "PHONES", "03")
+	y2 := w.section(hdc, column, box.top+82, colRight, "SHORTCUTS", "03")
+	y2 = w.shortcutRow(hdc, column, y2, colRight, "Send shortcut", state.Hotkey, "send")
+	y2 = w.shortcutRow(hdc, column, y2, colRight, "Receive shortcut", state.ReceiveHotkey, "receive")
+
+	y2 = w.section(hdc, column, y2+18, colRight, "PHONES", "04")
 	if len(state.Pairs) == 0 {
 		drawText(hdc, "No phones remembered yet.", rect{column, y2, colRight, y2 + 22}, w.fonts.body, muted,
 			dtSingleLine|dtVCenter|dtNoPrefix)
@@ -887,13 +878,32 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pin string)
 		}
 	}
 
-	y2 = w.section(hdc, column, y2+26, colRight, "ABOUT", "04")
+	y2 = w.section(hdc, column, y2+26, colRight, "ABOUT", "05")
 	drawText(hdc, "HandDrop "+state.Version, rect{column, y2, colRight, y2 + 22}, w.fonts.body, ink, dtSingleLine|dtVCenter|dtNoPrefix)
 	drawText(hdc, "No app on the phone. Nothing leaves your Wi-Fi.", rect{column, y2 + 24, colRight, y2 + 46},
 		w.fonts.body, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 	w.textButton(hdc, "settings:log", rect{column, y2 + 54, column + 130, y2 + 86}, "Open log")
 	// The notice itself is the footer's job; drawing it here would put it on
 	// top of the PIN field as soon as the window is short.
+}
+
+// shortcutRow is one editable shortcut: the keys, and the action that puts the
+// row in record mode.
+func (w *Window) shortcutRow(hdc uintptr, left, y, right int32, label, keys, which string) int32 {
+	drawText(hdc, label, rect{left, y, left + 170, y + 24}, w.fonts.body, ink, dtSingleLine|dtVCenter|dtNoPrefix)
+	if w.recording == which {
+		drawText(hdc, "PRESS KEYS…", rect{left + 170, y, right - 64, y + 24}, w.fonts.monoBold, accent,
+			dtSingleLine|dtVCenter|dtNoPrefix)
+		w.textButton(hdc, "shortcut:cancel", rect{right - 56, y, right, y + 24}, "Cancel")
+		return y + 30
+	}
+	keysWide := textWidth(hdc, keys, w.fonts.monoBold) + 20
+	keysBox := rect{right - 78 - keysWide, y + 2, right - 78, y + 26}
+	panel(hdc, keysBox, paper2, ruleStrong, 2)
+	drawText(hdc, keys, rect{keysBox.left, keysBox.top, keysBox.right, keysBox.bottom}, w.fonts.monoBold, ink,
+		dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+	w.textButton(hdc, "shortcut:"+which, rect{right - 68, y, right, y + 24}, "Change")
+	return y + 30
 }
 
 // section is a drawer section head: small mono title, number, hard rule.
@@ -903,14 +913,6 @@ func (w *Window) section(hdc uintptr, left, y, right int32, title, number string
 	drawText(hdc, number, rect{right - 30, y + 8, right, y + 28}, w.fonts.monoBold, ruleStrong,
 		dtSingleLine|dtVCenter|dtRight|dtNoPrefix)
 	return y + 40
-}
-
-// row is one label/value pair in the status column.
-func (w *Window) row(hdc uintptr, left, y, right int32, label, value string) {
-	drawText(hdc, strings.ToUpper(label), rect{left, y, left + 110, y + 20}, w.fonts.monoBold, muted,
-		dtSingleLine|dtVCenter|dtNoPrefix)
-	drawText(hdc, value, rect{left + 110, y, right, y + 20}, w.fonts.body, inkSoft,
-		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 }
 
 // button is the page's filled or ghost button: 4px corners, 44px tall.
