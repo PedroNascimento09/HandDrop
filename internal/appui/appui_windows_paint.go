@@ -400,23 +400,12 @@ func (w *Window) masthead(hdc uintptr, width int32, state snapshot) {
 	drawText(hdc, "PHONE TO PC · NO APP NEEDED", rect{left + 48, 40, left + 360, 56}, w.fonts.monoBold, muted,
 		dtSingleLine|dtVCenter|dtNoPrefix)
 
-	// Status pill, exactly the one the page shows while the server answers.
-	label := "LIVE"
-	dot := ok
-	if state.Err != "" {
-		label, dot = "OFFLINE", bad
-	}
-	pillWidth := textWidth(hdc, label, w.fonts.monoBold) + 42
-	right := width - 32
-	pill := rect{right - pillWidth, 24, right, 48}
-	panel(hdc, pill, paper2, rule, 2)
-	circle(hdc, pill.left+14, 36, 4, dot)
-	drawText(hdc, label, rect{pill.left + 22, pill.top, pill.right - 8, pill.bottom}, w.fonts.monoBold, muted,
-		dtSingleLine|dtVCenter|dtNoPrefix)
-
+	// The edition sits alone at the right edge; the brand line carries no
+	// status badge.
 	if label := "v" + state.Version; label != "" {
+		right := width - 32
 		wide := textWidth(hdc, label, w.fonts.monoBold)
-		box := rect{pill.left - wide - 18, 24, pill.left - 16, 48}
+		box := rect{right - wide, 24, right, 48}
 		if box.left > left+280 {
 			drawText(hdc, label, box, w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtRight|dtNoPrefix)
 		}

@@ -321,6 +321,7 @@ func (w *Window) deliver(paths []string) {
 type openFileName struct {
 	size         uint32
 	owner        syscall.Handle
+	instance     syscall.Handle
 	filter       *uint16
 	customFilter *uint16
 	maxCustom    uint32

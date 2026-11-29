@@ -70,6 +70,24 @@ func runServe(args []string) {
 	browser := flags.Bool("browser", false, "open the app in your browser instead of its own window")
 	flags.Parse(args)
 
+	// A config written while phone access was off left the phone link pointing
+	// at 127.0.0.1, an address no phone can open. Unless -lan=false is asked
+	// for on this run, the app keeps the local network reachable.
+	lanGiven := false
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "lan" {
+			lanGiven = true
+		}
+	})
+	if !lanGiven && !*lan {
+		*lan = true
+		cfg.BindLAN = true
+		if err := cfg.Save(); err != nil {
+			log.Printf("config: %v", err)
+		}
+		log.Printf("phone access on: the phone link needs the local network")
+	}
+
 	// The window is the app's face. When this process created its own console
 	// (a double-click or a Start menu shortcut) hide it before a single line is
 	// written, so no terminal ever flashes up with startup text in it. Started
