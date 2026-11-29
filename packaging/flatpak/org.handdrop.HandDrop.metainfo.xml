@@ -26,6 +26,11 @@
   </developer>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.1" date="2026-11-29">
+      <description>
+        <p>Direct link for phones without a shared Wi-Fi, stale-network recovery, readiness before the first scan and clearer transport states.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-11-28">
       <description>
         <p>HEIC conversion, trusted devices, mDNS discovery and a tray icon with a global hotkey.</p>

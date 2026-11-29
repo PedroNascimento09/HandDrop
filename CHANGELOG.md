@@ -5,6 +5,8 @@ semantic versioning.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-11-29
+
 ### Added
 
 - **Direct link on Windows.** **Settings → Direct link** creates a temporary Windows Mobile Hotspot with a random WPA2 SSID and password, draws a Wi-Fi QR, and pins every new Send/Receive code to `192.168.137.1` until the link is stopped or the app quits. It is an explicit action, never a background hotspot; stopping restores the LAN address.
@@ -15,6 +17,12 @@ semantic versioning.
 
 - **Direct link readiness.** `POST /api/hotspot/start` now waits until the new address accepts a connection before it reports the network as ready, so the first QR scan cannot open a page that times out.
 - **A direct link left behind by a crash.** A `HandDrop-*` hotspot from a previous run is now recognised as stale: **Create direct link** stops it and creates a fresh network with a new password, and **Stop direct link** can take it down instead of telling the user to use Windows Settings.
+
+### Changed
+
+- **A README built around the product.** It now opens with the HandDrop mark and wordmark, a short explanation, the two directions and the direct link, then install, privacy, screenshots and build notes. The long configuration and limits sections moved to `docs/configuration.md` and `docs/limits.md`.
+- **A smaller repository.** The generated visual-audit frames (263 PNGs, about 22 MB) are no longer tracked; the curated README screenshots are.
+- **New screenshots.** The desktop window, the direct-link card and both phone pages were recaptured from the 0.1.1 build.
 
 ### Security
 

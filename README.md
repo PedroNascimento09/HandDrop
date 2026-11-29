@@ -1,76 +1,128 @@
-# HandDrop
+<p align="center">
+  <img src="frontend/icon.svg" width="112" height="112" alt="HandDrop">
+</p>
 
-**Send photos from your phone to your PC over your own Wi-Fi. One QR code, no app, no account, no cloud.**
+<h1 align="center">HandDrop</h1>
 
-![The HandDrop window on the PC: the Send tab, waiting for a batch](docs/screenshots/desktop-send.png)
+<p align="center">
+  <strong>Send photos between your phone and your PC over your own Wi-Fi.</strong><br>
+  One scan. No app on the phone. No account. No cloud.
+</p>
 
-Your PC is the server. The phone is only a browser. Nothing is uploaded anywhere.
+<p align="center">
+  <sub>PRIVATE BY DEFAULT &nbsp;·&nbsp; ORIGINALS PRESERVED &nbsp;·&nbsp; WINDOWS FIRST</sub>
+</p>
 
-- **Phone → PC.** Click **Receive → Generate a code** on the PC, scan it with the phone camera, pick photos from the gallery and tap **Send**. They wait on the PC; one click saves them into the folder you chose.
-- **PC → phone.** Select photos in Explorer and press `Ctrl+Shift+V`. One QR appears for the whole batch; scan it and save the photos to the phone gallery.
-- **Any phone, any system.** iPhone, Android, Windows, macOS, Linux. The only requirements are a camera and the same Wi-Fi — or, on Windows, the direct link when there is no shared router.
-- **No shared Wi-Fi?** On Windows, **Settings → Direct link** creates a private WPA2 network with a random name and password, shows a Wi-Fi QR, and points the next HandDrop code at it.
+<p align="center">
+  <a href="https://github.com/PedroNascimento09/HandDrop/releases/latest"><img src="https://img.shields.io/github/v/release/PedroNascimento09/HandDrop?style=flat-square&color=C2410C&label=release" alt="Latest release"></a>
+  <a href="https://github.com/PedroNascimento09/HandDrop/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/PedroNascimento09/HandDrop/ci.yml?branch=main&style=flat-square&label=ci" alt="CI status"></a>
+  <img src="https://img.shields.io/badge/go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.26">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/PedroNascimento09/HandDrop?style=flat-square&color=3F6B52" alt="MIT license"></a>
+</p>
 
-> Status: **0.1.0**, first public release.
+<p align="center">
+  <img src="docs/screenshots/desktop-send.png" alt="The HandDrop window on Windows with the Send tab open" width="100%">
+</p>
 
-## How it works
-
-| | On the PC | On the phone |
-|---|---|---|
-| **1** | Select the photos and press `Ctrl+Shift+V`, or drop them in **Send** | — |
-| **2** | One QR for the whole batch, valid for five minutes | Scan it with the camera |
-| **3** | — | Tap save; the photos land in the gallery |
-
-Phone to PC is the same three steps in the other direction: the PC shows a receive code, the phone opens the gallery picker and sends the photos back.
-
-| PC: a receive code, ready to scan | Phone: the picker behind that code | Phone: the save sheet | PC: Settings |
-|---|---|---|---|
-| ![The PC window showing a receive code and its countdown](docs/screenshots/desktop-receive.png) | ![The phone picker opened by a receive code](docs/screenshots/phone-receive.png) | ![The compact save sheet with three photos](docs/screenshots/phone-save-sheet.png) | ![Settings: folder, ZIP, PIN and linked phones](docs/screenshots/desktop-settings.png) |
+HandDrop turns your PC into a small, private photo server. The phone is only a browser: scan the code on screen, choose photos, and they travel straight over the Wi-Fi you already have. The originals arrive byte for byte — no recompression, no account, no upload to someone else's computer.
 
 ---
 
-## What it does
+## One code. Both directions.
 
-**Sending and receiving**
+### Phone → PC
 
-- One private QR per batch, valid for five minutes: two batches never share a code.
-- Both directions, several phones at once, up to 1,000 photos or 2 GB per transfer.
-- Phone-to-PC batches are staged first, so the PC decides when and where to save.
-- Duplicate detection by content hash: sending the same photo twice does not leave `photo (1).jpg`.
-- A phone that completes a receive code is linked for 30 days and then sends with one tap.
-- Automatic retry in the phone client, live state in the PC window, one QR per batch.
+1. **Receive → Generate a code.** The PC shows a QR with a five-minute timer.
+2. **Scan it with the camera.** The phone opens the gallery picker directly; no app to install.
+3. **Save on the PC.** Review the staged photos, choose **One ZIP file** if you want, then **Save** into the folder you picked. **Discard** drops the batch.
 
-**Privacy and trust**
+### PC → phone
 
-- Nothing leaves your Wi-Fi: the PC is the server, there is no account and no cloud.
-- On a direct link, the Wi-Fi layer is WPA2 with a random per-session password. The files still travel as plain HTTP inside that private network; people who know the password or control the PC can see them.
-- File names are generated by the server and types are read from the bytes, not the extension.
-- Optional six-digit Access PIN (stored as a salted scrypt hash) and Security mode for saves.
-- Local-only routes check `Host`, `Origin` and `Sec-Fetch-Site`, so a page open on the PC cannot borrow loopback.
+1. **Drop photos in Send**, or select them in Explorer and press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>.
+2. **One QR for the whole batch.** Scan it with the phone; there is no countdown once the page is open.
+3. **Save to the phone.** HandDrop uses the native share sheet when the browser supports it, and falls back to a clear per-photo or ZIP flow when it does not.
 
-**The details that matter**
+Every batch gets its own 128-bit link. The QR lives for five minutes; an already-open page gets a quiet two-hour grace period so a slow gallery pick never kills the transfer halfway through.
 
-- Originals byte for byte: HEIC stays HEIC, nothing is recompressed. Large previews are 2048 px JPEGs in the temp cache; the received list uses its own 320 px tile, so scrolling a long history does not decode full previews. A HEIC photo also gets a full-resolution JPEG for the phone's gallery. New batches queue their small tiles behind a fixed two-worker pool, so the receive handler and the window stay responsive while a 50-photo batch fills in.
-- Light and dark paper themes, mirrored from the PC to the phone pages, and every page honours `prefers-reduced-motion`.
-- A Windows tray build with two global hotkeys (`-tags native`), including a QR-only card for the current selection.
-- A rotating log file beside `config.json`, openable from **Settings → Open logs**.
-- `handdrop discover` finds the server on the network over mDNS.
+<p align="center">
+  <img src="docs/screenshots/phone-save-sheet.png" width="310" alt="The phone save sheet with three photos">
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/phone-receive.png" width="310" alt="The phone picker opened by a receive code">
+</p>
+
+<p align="center">
+  <sub>The save sheet, and the picker a receive code opens on the phone.</sub>
+</p>
+
+## No shared router? Use the direct link.
+
+On Windows, **Settings → Direct link** creates a private WPA2 network with a random name and password, shows a Wi-Fi QR, and points the next HandDrop code at that network. The phone does not need your router or an internet connection. Stop the link — or quit the app — and the normal LAN address is restored.
+
+A link left behind by a crash is recognised on the next run: you can stop it or replace it with a fresh network, without opening Windows Settings.
+
+<p align="center">
+  <img src="docs/screenshots/direct-link.png" alt="The direct-link dialog with a Wi-Fi QR, network name and password" width="86%">
+</p>
 
 ## Install
 
-Windows, one command in PowerShell:
+### Windows
 
 ```powershell
 winget install HandDrop.HandDrop
 ```
 
-Either way — winget or the installer below — you get an entry in the **Start menu** and an entry in **Settings → Apps** that uninstalls it. No administrator rights, no browser tab: HandDrop opens **its own window**, with a custom-drawn masthead, a matching taskbar icon and a taskbar button. Closing the window quits.
+The winget package is still in review. Until it lands, use the installer from the [latest release](https://github.com/PedroNascimento09/HandDrop/releases/latest):
 
-The winget package is in review ([microsoft/winget-pkgs#491946](https://github.com/microsoft/winget-pkgs/pull/491946)) and the one-liner above starts working when it is merged. Until then, install the same build from the [releases page](https://github.com/PedroNascimento09/HandDrop/releases/latest) by running `handdrop-setup_0.1.0_windows_amd64.exe` (or the `arm64` one). The plain zip is there too if you would rather not install anything.
+- [Windows x64 installer](https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.1/handdrop-setup_0.1.1_windows_amd64.exe)
+- [Windows arm64 installer](https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.1/handdrop-setup_0.1.1_windows_arm64.exe)
+- [Portable x64 zip](https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.1/handdrop_0.1.1_windows_amd64.zip) · [Portable arm64 zip](https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.1/handdrop_0.1.1_windows_arm64.zip)
 
-## Quick start
+No administrator rights are needed. You get a Start menu entry, an entry in **Settings → Apps**, and the app's own Win32 window — no browser engine, no Electron, no second process.
 
-Requires **Go 1.26 or newer**. Nothing else — no Node, no Docker, no database. HEIC preview conversion uses whichever of `heif-convert`, `magick`, `ffmpeg`, `sips` (macOS) or `convert` (macOS and Linux) is already on the machine; without one, the original HEIC is still stored and downloaded unchanged, only the browser thumbnail is skipped.
+### macOS and Linux
+
+The same server and phone pages build from source and run on macOS and Linux. They currently have no native PC window: the command line prints the address, and the phone page is the way in. Use [Go 1.26+](https://go.dev/dl/) and the two commands in [Build from source](#build-from-source).
+
+## Private by construction
+
+- **The PC is the server.** There is no HandDrop cloud, no account and no telemetry. Photos move over your local network and stay there.
+- **The link is unguessable.** Each batch uses a 128-bit random token. An optional six-digit Access PIN is stored as a salted scrypt hash and required only when you turn on Security mode.
+- **The originals are canonical.** Uploads are streamed to disk exactly as received. Previews are separate files in a temporary cache and never replace what you saved.
+- **Local routes stay local.** Creating codes, opening folders and reading window state are loopback-only and check `Host`, `Origin` and `Sec-Fetch-Site`.
+- **The direct link is WPA2 at the Wi-Fi layer.** It is not end-to-end encryption: inside that private network HandDrop still speaks HTTP, and the PC terminates it. On a LAN you do not trust, treat it accordingly.
+
+Read the full threat model in [SECURITY.md](SECURITY.md).
+
+## Why HandDrop
+
+| Tool | Its model | What is different here |
+|---|---|---|
+| LocalSend | An app on every device | Nobody installs anything on the phone |
+| PairDrop / Snapdrop | A browser on both sides | A native Windows app and a two-tab window, not another tab |
+| qrcp | CLI, one file at a time | A live batch with many files and many phones |
+| AirDrop / Quick Share | One ecosystem | One QR works across iOS, Android, Windows, macOS and Linux |
+
+## Screenshots
+
+| Receive on the PC | Settings |
+|---|---|
+| <img src="docs/screenshots/desktop-receive.png" alt="The Receive tab with a generated code and countdown" width="460"> | <img src="docs/screenshots/desktop-settings.png" alt="Settings with folder, ZIP, PIN and linked phones" width="460"> |
+| <sub>Generate a code, scan it, review the batch.</sub> | <sub>Folder, ZIP preference, Security mode and linked phones.</sub> |
+
+## Good to know
+
+- **Up to 1,000 files and 2 GiB per batch.** Both limits are enforced by the server, not hidden in the page.
+- **QR codes last five minutes.** An opened page keeps its two-hour grace period; after that the temporary files are removed.
+- **HEIC stays HEIC.** The original is always stored unchanged. A JPEG preview is generated when one of `heif-convert`, `magick`, `ffmpeg`, `sips` or `convert` is available; without one, the HEIC still downloads and a placeholder is shown.
+- **Phones still have browser limits.** iOS and Android can block automatic downloads or a share sheet on a very large selection; HandDrop falls back to a ZIP or a button. See [docs/device-matrix.md](docs/device-matrix.md).
+- **Windows is the app; macOS and Linux are the server.** The direct hotspot is Windows-only today.
+
+The full limits, preview cache rules and keyboard behaviour are in [docs/limits.md](docs/limits.md).
+
+## Build from source
+
+Requires **Go 1.26 or newer**. No Node, Docker or database.
 
 ```bash
 git clone https://github.com/PedroNascimento09/HandDrop
@@ -79,277 +131,32 @@ go build -o handdrop ./cmd/handdrop
 ./handdrop -lan
 ```
 
-On Windows the app opens in its own window, drawn with Win32/GDI: one process, no browser engine and no renderer to start. Add `-browser` to open a tab instead, or `-window=false` to serve without a window (a server, a remote shell).
-
-### The two basic flows
-
-**Phone → PC (put photos on the computer)**
-
-1. On the PC, open **Receive** and click **Generate a code**.
-2. On the phone, scan that QR with the camera. The picker opens directly; the five-minute limit belongs to the QR, not to this already-open page.
-3. Choose the photos and tap **Send**. They are staged on the PC, not written to your folder yet.
-4. On the PC, review the pending thumbnails, total size and filenames, choose **One ZIP file** if you want a single archive, then click **Save**. The native Windows folder picker opens; the choice is remembered. **Discard** drops the staged batch.
-
-**PC → phone (save photos from the computer)**
-
-1. On the PC, drop the photos in **Send** (or select them in Explorer and press `Ctrl+Shift+V` on Windows). One QR appears for the whole batch.
-2. Scan it with the phone and open the save page. There is no countdown once the page is open.
-3. Choose **One ZIP file** or **Share photos**, then tap **Save**. The phone's share sheet or its Files/Downloads folder finishes the save.
-
-The QR itself lasts five minutes, in both directions. After it is opened, the already-open page gets a quiet two-hour grace period and shows no timer. This prevents a slow gallery choice or a slow save from dying halfway through.
-
-### Phone not on the same Wi-Fi?
-
-On Windows, open **Settings → Direct link** and choose **Create direct link**. HandDrop creates a private WPA2 network with a random name and password and shows a Wi-Fi QR. Scan that QR with the phone camera (or type the name and password in the phone's Wi-Fi settings), then create or reopen the Send/Receive code: its QR now points at `192.168.137.1`, the PC's address on that private network. The phone does not need to be on your router or online; the PC's Wi-Fi adapter must be on. When you choose **Stop direct link** or quit HandDrop, the LAN address is restored. A link left behind by a crash is recognised on the next run: the same card can stop it or replace it with a fresh network, instead of sending you to Windows Settings.
-
-![The direct-link dialog: Wi-Fi QR, random network name and password](docs/screenshots/direct-link.png)
-
-This is the transport for the guest-network, different-room or no-router case. It is deliberately a separate step: HandDrop never starts a hotspot without being asked, because that would change the PC's Wi-Fi without warning.
-
-### Limits and quality
-
-- **Up to 1,000 files per batch.** The server also caps the whole multipart request at **2 GiB** (2,147,483,648 bytes), including form overhead. The 1,000 limit is the `MaxBatchFiles` constant in `internal/config/config.go`; the byte limit is `MaxUploadBytes` there. A larger count or size needs a code change and a rebuild, not a hidden client-only setting.
-- **Originals are canonical.** Every upload is streamed to disk exactly as received: no resizing, no recompression and no metadata rewrite. The same is true for a ZIP made here; its entries are stored, not re-encoded. A 100 MP or 200 MP photo is limited by the 2 GiB batch and your disk, not by a preview transform.
-- **Previews never replace originals.** Every file is saved and downloaded byte for byte. JPEG, PNG, GIF and HEIC/HEIF previews are generated lazily in the app's temporary cache, never beside the original in your folder: a 2048 px JPEG for the viewer and a separate 320 px tile for the Received photos list. The list falls back to the large preview if a tile cannot be built, and a missing tile is never replaced by the original. A single photo on the drop page is shown at full resolution, so zooming it matches the saved file. A HEIC photo also gets a full-resolution JPEG for the phone's display and gallery, so Android does not save the embedded thumbnail; the `.heic` original stays untouched. A conversion failure never replaces or deletes the original; the page falls back to a clear placeholder.
-- **The received list is keyboard-first.** Click a row or use `Up`/`Down` to move one row, `PageUp`/`PageDown` to move a page, and `Home`/`End` for the ends. The selected row always scrolls into view. `Enter` opens the selected photo and `R` reveals it in its folder; both call the same per-ID actions as the row buttons. The selection is tied to the photo ID and clears when that photo leaves the list.
-- **The list prepares what you are looking at.** On a large batch, the selected row is promoted first, then the visible rows and a four-row margin in the direction you are scrolling. A loading row shows a quiet shimmer (a stable failure mark when an attempt fails) and keeps its size and scroll position throughout. A repeated request for a tile already decoding joins that one completion instead of starting another decode. `GET /api/diagnostics` exposes path-free queue, build, cache-hit, failure and coalescing counters for local troubleshooting.
-- **Preview cache identity and housekeeping.** Small tiles and large previews are keyed by the cleaned source path plus its modification time and size, so replacing a file at the same path produces a new preview instead of a stale one. Every 32 preview writes, entries older than six hours are removed and the cache is capped at 1,200 files; deleting a source therefore cannot grow the cache without bound. The whole temporary preview directory is removed at shutdown.
-- **Phone/browser limits still count.** iOS and Android can block multiple automatic downloads or the share sheet, and a single phone browser may run out of memory on a very large selection. That is a client limitation, not a server re-encode. The app falls back to a ZIP or a button. See [docs/device-matrix.md](docs/device-matrix.md).
-
-Flags:
-
-| Flag | Meaning |
-|---|---|
-| `-lan=false` | Keep the server on this machine only (the network is open by default) |
-| `-port 8778` | Change the port |
-| `-dir ~/Downloads/HandDrop` | Change where received files are saved |
-| `-announce` | Announce the service with mDNS (on by default) |
-| `-browser` | Open the app in your browser instead of its own window |
-| `-window=false` | No window at all: serve and print the address |
-
-The network is open by default because phones need it. `-lan=false` binds to loopback, and local-only routes then refuse every other address. mDNS discovery is best effort: when another responder already owns UDP 5353, the log and `/api/state` say that the port is probably held by Bonjour/Windows, another HandDrop or a VPN, and point to the QR code or direct LAN URL as the working alternative. The QR in the window and the printed URL still work. On that host the discovery integration test also reports a standard skip with the bind error, rather than pretending a round trip passed; when UDP 5353 is available, the same test performs a real advertise-then-discover check.
-
-To build the Windows tray with the global hotkeys:
+On Windows, the app opens its own window. Add `-browser` to use a tab instead, or `-window=false` to run as a headless server. For the tray build with the two global hotkeys:
 
 ```bash
 go build -tags native -ldflags "-H=windowsgui" -o handdrop.exe ./cmd/handdrop
 ./handdrop.exe -lan
 ```
 
-The `-H=windowsgui` linker flag is what keeps a double-clicked release from
-opening a console window; the app writes its diagnostics to `handdrop.log`.
+`make check` runs formatting, vet on both build tags, the tests, both builds and the script checks. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full development workflow.
 
-Select one or more photos in Explorer (or copy any print/screenshot) and press `Ctrl+Shift+V`: the whole selection is picked up and a small card appears beside the pointer with only that batch's QR, a photo count and a close button. No browser opens on the PC, no thumbnail or countdown competes with the code, and no two batches share a link. The card fades in without taking focus.
+## Documentation
 
-Press `Ctrl+Shift+R` to open the receive card without touching the tray. Right-click the tray for **Send clipboard**, **Receive code**, **Open received folder** and **Quit**; both shortcuts are shown in the window's settings.
-
-- The QR lives five minutes (`drop_minutes`). Once a phone has opened the save sheet, that sheet gets the quiet two-hour grace and no countdown. The **✕**, closing the card, or another screenshot deletes the link and the temporary file; the card can be dragged anywhere by its body.
-- On the phone, the link is a compact save sheet. With secure-context file sharing, **Save N photos** opens the native share sheet with the real files, but only after `canShare({files})` confirms them. On plain HTTP (the normal LAN hand-off), Android 1 photo gets **Save to Gallery** in one tap; iOS 1 and both systems with 2–4 photos show the **original** images inline for **press and hold → Save to Photos / Download image** (Android also gets a **Save to Gallery** button under each photo). 5–12 photos use a guided one-at-a-time carousel with a **Photo N of M** counter, Previous/Next and the ZIP as a secondary escape. 13+ photos download as one ZIP followed by a three-step Files/Extract guide for iPhone or Android. Above 24 MB of originals the viewer shows one image at a time to protect phone memory. **Discard** closes the link without saving. No web page can write straight to the camera roll without that OS step. The PC card follows the same hand-off: **HANDING OFF**, a byte percentage while the originals are being served, then **READY ON PHONE** when the page reaches its save point. It never claims that the phone's gallery has indexed the file.
-- **Phone to PC, the clean way:** open the **Receive** tab and click **Generate a code** (or left click the tray icon, or press `Ctrl+Shift+R`). The QR gets a visible five-minute timer on the PC; once the phone opens the picker, that page has no countdown. Scan it; with **Security mode** on, the phone asks for the Access PIN before the picker, while the PC changes from the QR to **QR code scanned**. Then choose photos in the phone gallery, tap **Send**. The batch is staged and the PC shows **Save** / **Discard**. **Save** opens the native folder picker; the **One ZIP file** choice from Settings applies, and the chosen folder is remembered for next time. If the compact tray card created the code, it saves with the remembered preference because that small card intentionally has no options. If the browser blocks the automatic gallery, the page shows one big **Choose photos** button.
-- **The second send is one tap.** Completing that receive code also links the phone to the PC for `remember_days` (30 by default). The success page offers the stable `/phone` page; add it to the home screen. Opening it goes straight to the gallery and saves without a new QR, straight into the configured destination, and the PC shows the arrival. With **Security mode** on, the phone asks for the Access PIN first. The QR remains the guest path and the only way to link a new phone. Revoke any phone from **Settings → Linked phones**.
-
-Another machine on the same network can find the server without typing an address:
-
-```bash
-./handdrop discover
-HandDrop  http://192.168.1.99:8778  version 0.1.0
-```
-
-The PIN is deliberately not advertised over mDNS: knowing a service name on the
-network must never hand someone the Access PIN. It is chosen in **Settings →
-Security mode** and is never rendered on screen or sent to a phone. Anyone
-joining by address asks the person at the PC for it.
-
-## Configuration
-
-Settings live in `config.json` under the user config directory (`%AppData%\HandDrop\config.json` on Windows, `~/.config/HandDrop/config.json` on Linux, `~/Library/Application Support/HandDrop/config.json` on macOS). A missing or invalid value falls back to its default, and the flags above start from these values.
-
-| Key | Default | Effect |
-|---|---|---|
-| `port` | `8778` | Port the server listens on |
-| `bind_lan` | `true` | Accept phones from the network; `false` keeps it on loopback |
-| `hotkey` | `Ctrl+Shift+V` | Global Send shortcut; editable by pressing the new keys in Settings (Windows, `-tags native`) |
-| `receive_hotkey` | `Ctrl+Shift+R` | Global Receive shortcut; editable by pressing the new keys in Settings (Windows, `-tags native`) |
-| `destination` | `~/Downloads/HandDrop` | Where received files are saved |
-| `receive_folder` | `""` | Folder chosen in Settings or the Save dialog; empty uses `destination` |
-| `security_mode` | `false` | Ask for the Access PIN on the phone after a QR is read. The PC's local Save is loopback-only and does not ask again |
-| `security_pin_hash` | `""` | Salted scrypt hash of the six-digit Access PIN; set through Settings, never edited by hand |
-| `security_pin_salt` | `""` | Random salt paired with `security_pin_hash` |
-| `receive_zip` | `false` | Remember **One ZIP file** for the next receive code |
-| `session_minutes` | `10` | Idle minutes before the session expires |
-| `drop_minutes` | `5` | Minutes a QR code stays valid, in either direction |
-| `remember_days` | `30` | Days a linked phone stays linked before being asked to scan again. Trusted browser cookies last only while HandDrop is running |
-| `device_name` | `HandDrop` | Name shown to phones and announced over mDNS |
-
-### Logs
-
-HandDrop is usually started by double-clicking an executable, so there is no
-console to read. It writes `handdrop.log` beside `config.json` (for example
-`%AppData%\HandDrop\handdrop.log`), keeps one previous generation as
-`handdrop.log.1` when the file passes 1 MB, and still mirrors everything to
-stderr for a terminal launch. **Settings → Open logs** opens the file; the same
-path appears in `/api/state` as `log_file`. Nothing is ever sent anywhere: the
-file never leaves the PC unless you attach it to a bug report.
-
-## Theme, save and security choices
-
-- The **DARK** switch in the window's masthead changes the whole app instantly between the paper-light and paper-dark palettes. The choice is stored in `config.json` and mirrored to every phone page through `/theme.js`, so a scanned code opens in the same mode as the PC. A phone's own theme toggle still overrides it for that visit; a reload follows the PC again.
-- **Receive → Save** is a real confirmation, not an automatic drop into a folder. The staged photos appear first with **Save** and **Discard**. **Save** opens the native Windows folder browser with the remembered folder as its starting point; the selected folder is stored in `receive_folder` and appears automatically next time. The same destination can be changed directly under **Settings → Saving to**. With no choice, the default is `destination` (`~/Downloads/HandDrop`).
-- **Settings → Security mode** is off by default. The Access PIN field is always masked and always starts empty; the PIN is never rendered on screen. Choose any six digits and press **Save PIN**; that value works immediately for phone saves, and only its salted scrypt hash is written to `config.json`. With the mode on, a phone that reads either QR is asked for the PIN there before it can continue. The PC's Save is local-only, so it does not ask for the PIN again. Changing the PIN or turning Security mode on clears old remembered browser cookies.
-
-## How it works
-
-```
-  PC                                    Phones
-  ┌──────────────────────┐              ┌──────────────┐
-  │ drop a photo         │   WiFi LAN   │ camera reads │
-  │ QR appears           │ ───────────► │ the code     │
-  │ nothing leaves the   │              │ photo opens  │
-  │  local network       │ ◄─────────── │ send back    │
-  └──────────────────────┘              └──────────────┘
-```
-
-1. **PC to phones.** A hotkey send or a drop on the Send tab becomes one private batch; the QR encodes `/d/<token>`. A phone that scans it sees only that batch. The older `/` session page remains for the terminal banner and compatibility.
-2. **Phones to PC.** The same page has a Send tab. Photos sent through a receive code are streamed into a staging folder first, with a generated name and a duplicate refused by content hash; they reach the destination folder only after the PC's **Save**. A linked phone's daily send goes straight to the destination folder and the PC shows the arrival.
-3. **Someone at another laptop.** The owner tells them the Access PIN chosen in Settings; it is never displayed. They open the address, type it and download — no account, no install.
-4. **Sessions.** A session holds a token, a hashed Access PIN and a list of files. It slides forward while in use, expires when idle, and a new session invalidates the old link immediately.
-5. **One batch, one link.** The hotkey posts the whole selection to `/api/drop`; the server keeps the files in a temporary folder and answers with a 128-bit `/d/<token>` URL and a count. The tray draws the QR itself, deletes the link when the card goes away, and the phone can save every file in the batch.
-6. **A receive code for the PC.** The **Receive** tab's **Generate a code**, the tray icon, or `Ctrl+Shift+R` posts to `/api/receive` and gets a fresh 128-bit `/r/<token>` link. The QR is scanned within five minutes; opening the picker extends the already-open sheet to a quiet two-hour grace period with no visible countdown. The phone chooses photos and posts them to `/r/<token>/send`; each file is streamed into a staging folder under the app's temporary directory. The window follows `/api/receive/<id>` every second while the phone page keeps its own SSE stream; either way it shows the pending thumbnails with **Save** / **Discard**. Save applies the remembered folder and the ZIP choice, moves the originals into place, and only then adds them to the arrivals list. Discard deletes the staged bytes. The code is one use: a second upload gets 409. The PC's Save is loopback-only; Security mode is checked on the phone before it can stage anything. The phone's page state never receives local paths.
-7. **The first visit.** Every phone flow starts with a QR shown by the PC: the hotkey card, the Receive tab or the receive code itself. After that, the browser keeps an HttpOnly session cookie while the app is running; a linked `/phone` browser keeps its separate pairing cookie for `remember_days`. The Access PIN itself is never stored on the phone. With Security mode on, the phone asks for it; the PC's Save is local-only and does not ask again.
-8. **A phone that stays.** Completing a receive code also links that browser to the PC. The server keeps only a SHA-256 hash of a 32-byte token, and the phone gets an HttpOnly cookie for `remember_days`. The stable `/phone` page then uploads into the destination folder with no QR; Security mode still asks that phone for the Access PIN. The native tray polls the loopback-only inbox and asks the same clipboard question. The link slides with use, survives a session reset, is capped at 16 phones and can be revoked from the window or from the phone.
-
-## Security
-
-Everything stays on your network. There is no server to trust, because there is no server — the PC is the server.
-
-- A **128 bit random token** in the QR link. Guessing it is not viable.
-- An **Access PIN** (six digits) for people who arrive by address instead of QR, limited to five attempts per address and then a two minute block. On a QR code, each phone has its own signed attempt cookie, so one phone's wrong tries do not block another phone; a client without cookies falls back to its address.
-- **Session files and uploads require the token or the HttpOnly session cookie; with Security mode on they also require a trusted-device cookie obtained with the Access PIN.** A receive upload requires its own 128-bit receive token and its own PIN proof. The download-only routes never expose the received folder.
-- **Names are generated by the server** and extensions are decided by reading the file's first bytes, not by trusting the client.
-- **Duplicate files are rejected** by SHA-256 instead of filling the disk; the bounded duplicate set lasts while the app runs, and receive staging does not consume it.
-- **Local-only routes** (window state, sharing, opening the folder or the log file, the QR images, creating and deleting screenshot drops, and creating, polling or cancelling receive codes) refuse any request that does not come from the machine itself. They also check the `Host` and `Origin` headers, reject cross-site `Sec-Fetch-Site` requests, and treat any forwarded-proxy header as remote; a malicious page open on the PC cannot borrow loopback that way. The desktop window is opened at `127.0.0.1` for exactly this reason.
-- **A drop opens one batch.** Its 128-bit token reaches only the files created for it; with Security mode on, the same code also requires the Access PIN, and every phone that proves it can join the batch. A phone that fails five times waits two minutes, while other phones can still use the same QR; changing the PIN is never required. The QR dies after five minutes; once opened, the sheet has the same two-hour quiet grace and is deleted with its temporary folder afterwards.
-- **A receive code is one staged upload.** Its 128-bit token reaches only the staging folder; Security mode additionally asks for the Access PIN on the phone, and every phone that proves it can open the picker. The first send spends the code (a later send gets 409), and it can only stage files — never read anything. A phone that fails five times waits two minutes without affecting the code or other phones. It dies with the five-minute QR. The PC's Save route is loopback-only and does not need the PIN; Security mode gates the phone before it can stage.
-- **The clipboard is a local, confirmed action.** Only the loopback state reveals where the received files are; the phone never sees a path, and the native PC copies them only after **Yes** in the prompt.
-- **A remembered device** is a 32 byte random value in an HttpOnly cookie, valid for `remember_days` days (30 by default) and bound to the session token. It dies with the token: a share reset logs every device out at once.
-- **A linked phone** is a separate, upload-only trust: a 32 byte random token in an HttpOnly, SameSite=Lax cookie, stored on disk only as a SHA-256 hash in `paired.json`, valid for `remember_days` and sliding with use (at most 16 phones). It can only add files to the destination folder; it cannot read shared files, create codes or touch the session. It is created only by completing a one-use 128-bit receive code shown on the PC, and it can be revoked from **Settings → Linked phones** or from the phone. The phone's page never sees a local path.
-- **HEIC conversion never touches the original.** The untouched `.heic` remains the canonical file on the PC and at `/photo`. Phone pages use a separate full-resolution JPEG (`?jpeg=1`) that decodes everywhere and still carries the whole frame, not the embedded thumbnail.
-- **A direct link adds WPA2 at the Wi-Fi layer**, with a random per-session network name and password shown only on the PC. It is link encryption, not end-to-end encryption: HandDrop still speaks HTTP inside that private network, and the PC terminates it. Stop the direct link when the hand-off is done.
-- Traffic is plain HTTP on the normal local network. On a network you do not trust, that means someone on the same WiFi could inspect it. See [SECURITY.md](SECURITY.md).
-
-## How it compares
-
-| Tool | Model | Difference |
-|---|---|---|
-| LocalSend | App on every device | We ask nobody to install anything |
-| PairDrop / Snapdrop | Browser on both sides | We are a local tray app plus a two-tab window, not a tab |
-| qrcp | CLI, one file at a time | We keep a live session with many files and many phones |
-| AirDrop / Quick Share | One ecosystem | One QR works across iOS, Android, Windows, macOS, Linux |
-
-## Project layout
-
-```
-cmd/handdrop        command line entry point
-internal/server      HTTP routes, split by flow: server.go (wiring and the
-                     route table), auth.go, handlers_desktop.go,
-                     handlers_share.go, handlers_drop.go,
-                     handlers_receive.go, files.go, io.go, local.go,
-                     limits.go, compress.go, assets.go
-internal/applog      the rotating handdrop.log written beside config.json
-internal/session     tokens, Access PIN, expiry, shared and received files
-internal/storage     streaming writes, type sniffing, duplicates
-internal/netif       picks the right local network interface
-internal/hotspot     Windows Mobile Hotspot, random credentials and the Wi-Fi QR
-internal/connection  transport-independent phases shown by both UI directions
-internal/config      config.json, defaults and normalization
-internal/inbox        short-lived, one-use receive codes (phone to PC)
-internal/pair         linked phones, hashed tokens and sliding expiry
-internal/qr           QR images and the terminal ASCII code
-internal/imageconv   HEIC to JPEG plus orientation repair
-internal/trust       remembered devices, bound to the session token
-internal/discovery   mDNS announcement and the discover command
-internal/native      Windows tray, menu and two global hotkeys (-tags native)
-assets.go            embeds frontend/ into the binary
-packaging/           winget, Homebrew and Flatpak manifests, plus the
-                     desktop entry, AppStream metadata and icon
-packaging/packaging_test.go
-                     fails when those files drift from the script or from
-                     each other
-scripts/             update-packaging.sh renders them from the checksums
-docs/                architecture, device matrix, iPhone shortcut (no paid
-                     signing) and terminal sending
-scripts/             update-packaging.sh, screenshot watchers (PS1/sh),
-                     phone-over-HTTP smoke test
-testdata/            sample.heic and oriented.heic
-tools/heifedit       builds the oriented HEIC fixture
-frontend/mobile      the page on the phone
-frontend/drop        the compact save sheet behind a batch QR
-frontend/receive     the gallery picker behind a receive code
-frontend/phone       the stable one-tap page for a linked phone
-```
-
-## Development
-
-```bash
-make check   # gofmt, vet (both build tags), tests, build, native build, script syntax
-make race    # go test ./... -race, the run CI repeats on three systems
-```
-
-The window's mouse-only paths have a probe of their own. With the app running,
-`go run ./tools/hdprobe -base http://127.0.0.1:8778 -drop picture.jpg -folder
-.	rip -exe handdrop.exe` posts a real `WM_DROPFILES` and the tray's
-`WM_COMMAND`, then checks the batch, the QR, the ZIP bytes, that the window came
-back to the front without a browser, and that a second launch reuses it. Add
-`-shot window.png` for a 1:1 capture, or `-width 860 -height 660` to check the
-layout on a smaller screen. The `window probe (windows)` CI job runs the same
-thing against a freshly built app, including the DPI-awareness check.
-
-The window draws its own pixels: it declares per-monitor DPI awareness, lays out
-in design units and maps them to the display once per frame, so a 125% or 150%
-screen gets real 125% or 150% type instead of a stretched bitmap. Layouts
-reflow with the window, the frame buffer and GDI objects are reused, and frames
-are only drawn when something on them changed.
-
-That claim is measured rather than asserted. `HANDDROP_SCALE=1.5` starts the
-app at a given scale instead of the monitor's, and `go test ./internal/appui`
-renders the window off screen at 100, 125, 150 and 200 percent in four window
-sizes and checks the pixels: the frame buffer is exactly the client, text grows
-with the scale, no string is cut or overlapping, the reflow breakpoints land on
-their thresholds, a click lands on what was drawn, and a 150% frame has harder
-glyph edges than a 100% frame stretched. Pass `-frames <dir>` to write those
-frames locally; they are generated output, not committed.
-
-Without `make`, the same steps are in [CONTRIBUTING.md](CONTRIBUTING.md).
-
-`go test ./...` also guards the packaging. `packaging/packaging_test.go` renders the Homebrew, winget and Flatpak manifests with `scripts/update-packaging.sh` into a temporary directory and fails if the committed files differ by a byte. It checks the same files for internal coherence too: one main category in the desktop entry, the AppStream metadata matching `LICENSE` and the desktop file, the icon name matching both, and the version, the six release artifacts and their hashes agreeing across the three manifests and `dist/checksums.txt` when it exists.
-
-The binary the packaging launches is not taken from this README: the test reads `builds[].binary` in `.goreleaser.yaml` (with its `id` and `main`, whose directory must declare `package main`), requires the desktop `Exec`, the Flatpak `command:` and the name installed into `/app/bin/` to be that binary, and, when `dist/` holds release archives, opens every `.zip` and `.tar.gz` and requires that same name inside (`handdrop.exe` on Windows).
-
-It needs the repository, `bash` for the byte-for-byte render and `git` for the tag. Without `bash` on `PATH` the render test skips with that reason and the other eight still run; in a shallow clone without tags the tag check skips with its reason. Nothing here needs `flatpak`, `desktop-file-validate` or `appstreamcli`, and the CI matrix runs the whole suite on `ubuntu-latest`, `macos-latest` and `windows-latest`.
-
-The whole frontend is embedded in the binary, so a rebuild is all it takes to ship a change to the phone page.
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the details, [SECURITY.md](SECURITY.md) for the threat model, [docs/architecture.md](docs/architecture.md) for how the packages fit together, [docs/device-matrix.md](docs/device-matrix.md) for what has been tested where, [docs/atalho-iphone.md](docs/atalho-iphone.md) for the free iPhone shortcut (no paid signing, open-source only) and [docs/enviar-via-terminal.md](docs/enviar-via-terminal.md) for the curl equivalent of send.
-
-## Platform support
-
-Windows is where HandDrop is an app. `handdrop.exe` is one native window drawn
-with Win32/GDI — no WebView, no Chromium, no renderer process — and that window
-*is* Send, Receive and Settings. The tray icon and both global hotkeys are part
-of the same binary.
-
-macOS and Linux build from the same source and run the same server and phone
-pages, but have no PC window yet: the command line prints the address and the
-phone page is the way in. `-browser` on Windows does the same, as a fallback.
-The direct hotspot is Windows-only; macOS and Linux report it as unavailable
-and keep using the shared Wi-Fi. If a phone joins the direct network but cannot
-open the page, allow HandDrop through Windows Firewall for that network.
-
-The direct link is the only no-router path. HandDrop does not ship a cloud
-rendezvous, an internet P2P fallback or a relay, and it does not add
-application-layer end-to-end encryption on top of the Wi-Fi link; a normal LAN
-is still plain HTTP, and the direct link is WPA2 at the radio layer.
+| | |
+|---|---|
+| [Architecture](docs/architecture.md) | How the packages and flows fit together |
+| [Configuration](docs/configuration.md) | Flags, `config.json`, logs, theme and security choices |
+| [Limits](docs/limits.md) | Batch size, previews, cache and phone-side limits |
+| [Device matrix](docs/device-matrix.md) | What has been tested on which phone and browser |
+| [Security](SECURITY.md) | Threat model and the trust boundaries |
+| [Changelog](CHANGELOG.md) | Every release, in order |
+| [Terminal sending](docs/enviar-via-terminal.md) | The `curl` equivalent of a send |
+| [iPhone shortcut](docs/atalho-iphone.md) | A free Shortcuts workflow, no paid signing |
 
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+<p align="center">
+  <sub>Made for the photos that should never leave your Wi-Fi.</sub>
+</p>

@@ -556,13 +556,16 @@ func (s *Server) handleReceivePageState(w http.ResponseWriter, r *http.Request) 
 	if _, ok := s.allowReceive(w, r, id); !ok {
 		return
 	}
-	request, ok := s.inbox.Open(id)
-	if !ok {
+	if _, ok := s.inbox.Open(id); !ok {
 		writeJSON(w, http.StatusGone, map[string]any{"ok": false, "error": "expired"})
 		return
 	}
 	s.rememberReceiveTransport(id, r)
-	request, _ = s.inbox.Get(id)
+	request, ok := s.inbox.Get(id)
+	if !ok {
+		writeJSON(w, http.StatusGone, map[string]any{"ok": false, "error": "expired"})
+		return
+	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":         true,

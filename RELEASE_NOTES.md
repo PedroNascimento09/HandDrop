@@ -1,114 +1,73 @@
-# HandDrop 0.1.0
+# HandDrop 0.1.1
 
-**Your phone and your PC. One QR code. Nothing leaves your Wi-Fi.**
+**The release that works when there is no shared router.**
 
-HandDrop turns the PC into a tiny local file server and the phone into its
-browser. No account, no cloud, no app to install, no cable. Scan a code and the
-photos are already moving.
+HandDrop 0.1.1 adds a Windows **direct link**: a private Wi-Fi network created by the PC, with a random name and password, for the guest network, the different room, or the place with no router at all. It also makes the transport visible, recovers from a hotspot left behind by a crash, and waits for the network to be reachable before it shows the first QR.
 
-This is the first public release: the complete hand-off, from the native
-Windows window to the phone page, is in one small binary.
+## Highlights
 
----
+### Direct link
 
-## Two directions, both one scan
+**Settings → Direct link → Create direct link** starts a Windows Mobile Hotspot with a random WPA2 SSID and password, draws a Wi-Fi QR for the phone, and points every new Send or Receive code at `192.168.137.1`. The phone joins that network and scans the normal HandDrop code; it does not need your router or an internet connection.
 
-- **Phone → PC.** Open **Receive** on the PC and generate a code. On the phone,
-  scan it, pick the photos and tap **Send**. The batch waits on the PC with
-  thumbnails and filenames; **Save** puts the originals in the folder you chose,
-  or **Discard** throws the staged copy away.
-- **PC → phone.** Select photos in Explorer and press `Ctrl+Shift+V`. A small
-  card appears with one QR for the whole batch. Scan it and save from the
-  phone's share sheet, gallery or Files app.
+The link is explicit: HandDrop never starts a hotspot in the background. **Stop direct link** restores the LAN address, and quitting the app does the same.
 
-The QR is private to one batch, lasts five minutes and can be used once. The
-already-open page gets a quiet two-hour grace period, so a slow gallery choice
-does not kill a transfer that has already started.
+### A transport you can read at a glance
 
-## Why it feels different
+The connection strip now names the path the photos are using. A code opened over the direct network says **CONNECTED · HANDDROP HOTSPOT** (or **READY · DIRECT LINK** before the scan), while the shared-Wi-Fi flow keeps **READY TO CONNECT** and **CONNECTED**. The shared phases live in `internal/connection`, so both directions speak the same language.
 
-- **No upload step.** The PC is the server. Photos go directly over the local
-  network; there is nowhere else for them to go.
-- **No phone app.** iPhone, Android, Windows, macOS and Linux only need a camera
-  and a browser.
-- **Originals stay canonical.** Files are streamed to disk byte for byte. HEIC
-  stays HEIC; previews are separate and never replace the original.
-- **No duplicate litter.** SHA-256 duplicate detection refuses the same photo
-  twice instead of leaving `photo (1).jpg` behind.
-- **The phone can come back.** Completing a receive code links that browser to
-  the PC for 30 days, so the next send is one tap on `/phone`.
-- **It remembers where you save.** The native Windows folder picker is used for
-  the first save; the choice is reused for the next batch. ZIP is a remembered
-  option, not a hidden mode.
+### Recovery after a crash
 
-## The details that make it dependable
+A `HandDrop-*` hotspot from a previous run is recognised as stale. **Create direct link** stops it and creates a fresh network with a new password; **Stop direct link** can take it down directly, instead of sending you to Windows Settings. Shutdown also cleans up a link the app owns.
 
-- Up to **1,000 files** or **2 GiB** per batch, streamed rather than loaded into
-  memory.
-- Interrupted uploads are detected as interruptions, not silently accepted as
-  complete batches. A receive code reopens for a clean retry, and a linked
-  phone keeps the complete files that arrived before the break.
-- Retrying a linked-phone batch is safe: files already saved are recognised by
-  content and are not duplicated.
-- Disk-full and permission failures return an actionable message instead of a
-  generic error. The phone UI explains what happened and what to try next.
-- Temporary staging is cleaned after failed uploads, expiry, shutdown or a
-  crash, so a bad connection does not leave invisible half-batches behind.
-- Memory stays flat for large Explorer batches: files stream from disk into the
-  multipart request instead of being copied into a second in-memory buffer.
+### Readiness before the first scan
 
-## Privacy and trust, by construction
+`POST /api/hotspot/start` now waits until the new address actually accepts a TCP connection before it reports the network as ready. The first QR scan cannot open a page that times out. If the network does not come up, the hotspot is stopped, the LAN base is restored, and the API returns `409` with a clear error.
 
-- **Local HTTP only.** There is no relay, account or telemetry. On a network you
-  do not trust, treat the traffic as visible to that network; this release does
-  not pretend plain HTTP is encryption.
-- **Server-generated names.** Extensions are chosen from the file's bytes, not
-  from a client-supplied name.
-- **Optional six-digit Access PIN.** Stored as a salted scrypt hash, never
-  rendered back to the screen and never advertised over mDNS.
-- **Local-only routes are actually local.** Host, Origin and `Sec-Fetch-Site`
-  are checked, proxy headers are not trusted, and a web page open on the PC
-  cannot borrow loopback access.
-- **Phone pages never receive local paths.** Only the native PC sees where a
-  received file lives.
+### Delivery progress that stays honest
 
-## Built for Windows, ready beyond it
+The phone's save page acknowledges the download, the share sheet, or the gallery load. The PC card shows byte progress while the originals are served, then **READY ON PHONE** and **HAND-OFF COMPLETE**. It never claims that the phone's Photos app has indexed the file.
 
-The Windows build is a native Win32/GDI window with a tray icon, two editable
-global hotkeys, a real installer and no WebView or bundled browser engine.
-macOS and Linux build from the same source and serve the same phone pages; they
-currently run headless or in browser mode.
+## Everything since 0.1.0
+
+- Direct link on Windows, with a Wi-Fi QR, random WPA2 credentials and LAN restoration.
+- Honest transport states in both UI directions (`internal/connection`).
+- Stale-hotspot detection, recovery and cleanup.
+- A TCP readiness probe before the direct link is announced as ready.
+- Visible delivery progress and completion on the PC card.
+- A redesigned README led by the HandDrop mark, new desktop and phone screenshots, and the detailed configuration and limits moved into `docs/`.
+- The generated visual-audit frames are no longer tracked, so a clone stays small.
 
 ## Install
 
-Windows, from PowerShell:
+Windows, one command in PowerShell once the winget package is merged:
 
 ```powershell
 winget install HandDrop.HandDrop
 ```
 
-The winget package is in review. Until it is accepted, use the Windows installer
-on the [releases page](https://github.com/PedroNascimento09/HandDrop/releases),
-or the portable zip. Builds for Windows, macOS and Linux are also attached to
-the release.
+Until then, use the installer from the release page:
 
-The PC needs Go 1.26+ only if you build from source. The released Windows app is
-self-contained.
+- `handdrop-setup_0.1.1_windows_amd64.exe` for Intel and AMD PCs
+- `handdrop-setup_0.1.1_windows_arm64.exe` for Windows on Arm
+- `handdrop_0.1.1_windows_amd64.zip` / `handdrop_0.1.1_windows_arm64.zip` for a portable copy
 
-## Under the hood
+macOS and Linux run the same server from the release archives (`handdrop_0.1.1_darwin_*` and `handdrop_0.1.1_linux_*`); they have no native PC window yet.
 
-- Go server and embedded frontend, one static binary.
-- Streaming multipart uploads, atomic writes and SHA-256 duplicate detection.
-- Native Windows app drawn with GDI: no Chromium, no renderer process.
-- HEIC/HEIF previews when a local converter is available; the original is kept
-  even when conversion is not.
-- CI covers Go tests, race detection, vet, static analysis, packaging manifests
-  and native builds on Windows, macOS and Linux.
+Upgrading from 0.1.0 keeps `config.json`, linked phones and the chosen folder. There is no migration step.
 
-## A small, honest first release
+## Verify the download
 
-HandDrop is deliberately narrow: it moves files between your own devices on your
-own network, and tries to be excellent at that. It does not sync folders, keep a
-cloud history or ask for an account. If that is the tool you wanted, welcome.
+The release page includes `checksums.txt` for the archives and `installer-checksums.txt` for the Windows installers. On Windows:
 
-**Scan once. Keep the original. Stay local.**
+```powershell
+Get-FileHash .\handdrop-setup_0.1.1_windows_amd64.exe -Algorithm SHA256
+```
+
+Compare the value with the matching line in `installer-checksums.txt`.
+
+## Notes
+
+- The direct link is WPA2 at the radio layer. It is not end-to-end encryption: HandDrop still speaks HTTP inside that private network, and the PC is the access point. Stop the link when the hand-off is done.
+- The winget package for this release is generated in `packaging/winget/` and follows the published installer hashes.
+- The macOS and Linux builds are server builds. The Windows build is the full app: Win32 window, tray icon and both global hotkeys.

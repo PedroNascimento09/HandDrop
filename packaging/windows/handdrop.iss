@@ -1,6 +1,6 @@
 ; Inno Setup script for the Windows build. One file builds both installers:
 ;
-;   ISCC.exe /DAppVersion=0.1.0 /DArch=x64compatible /DPayload=<path to handdrop.exe> handdrop.iss
+;   ISCC.exe /DAppVersion=0.1.1 /DArch=x64compatible /DPayload=<path to handdrop.exe> handdrop.iss
 ;
 ; Inno creates the Start menu entry, the entry in Settings → Apps and the
 ; uninstaller (unins000.exe), which is what winget's "inno" installer type

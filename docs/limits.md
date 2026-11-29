@@ -1,0 +1,38 @@
+# Limits and quality
+
+HandDrop keeps every original byte for byte. These are the boundaries around that promise.
+
+## Batch limits
+
+- **Up to 1,000 files per batch.** The server also caps the whole multipart request at **2 GiB** (2,147,483,648 bytes), including form overhead.
+- The count is `MaxBatchFiles` and the byte limit is `MaxUploadBytes` in `internal/config/config.go`. A larger limit needs a code change and a rebuild, not a hidden client-only setting.
+- Phone browsers have their own limits. iOS and Android can block multiple automatic downloads or the share sheet, and a single browser may run out of memory on a very large selection. That is a client limitation, not a server re-encode; HandDrop falls back to a ZIP or a button. See [device-matrix.md](device-matrix.md).
+
+## Originals and previews
+
+- **Originals are canonical.** Every upload is streamed to disk exactly as received: no resizing, no recompression and no metadata rewrite. A ZIP made here stores its entries; it does not re-encode them. A 100 MP or 200 MP photo is limited by the 2 GiB batch and your disk, not by a preview transform.
+- **Previews never replace originals.** JPEG, PNG, GIF and HEIC/HEIF previews are generated lazily in the app's temporary cache, never beside the original: a 2048 px JPEG for the viewer and a separate 320 px tile for the Received photos list. The list falls back to the large preview if a tile cannot be built, and a missing tile is never replaced by the original.
+- **HEIC stays HEIC.** A HEIC photo also gets a full-resolution JPEG for the phone's display and gallery, so Android does not save the embedded thumbnail; the `.heic` original stays untouched. A conversion failure never replaces or deletes the original; the page falls back to a clear placeholder.
+- **Previews are bounded.** Phone previews are capped at four files, 3 MB each and 6 MB total. Above 24 MB of originals the save sheet shows one image at a time to protect phone memory.
+
+## The Received photos list
+
+- Click a row or use <kbd>Up</kbd>/<kbd>Down</kbd> to move one row, <kbd>PageUp</kbd>/<kbd>PageDown</kbd> to move a page, and <kbd>Home</kbd>/<kbd>End</kbd> for the ends.
+- The selected row always scrolls into view. <kbd>Enter</kbd> opens the selected photo; <kbd>R</kbd> reveals it in its folder. Both call the same per-ID actions as the row buttons.
+- Selection is tied to the photo ID and clears when that photo leaves the list.
+- On a large batch the selected row is promoted first, then the visible rows and a four-row margin in the direction you are scrolling. A loading row shows a quiet shimmer (a stable failure mark if an attempt fails) and keeps its size and scroll position. A repeated request for a tile already decoding joins that one completion instead of starting another decode.
+- `GET /api/diagnostics` exposes path-free queue, build, cache-hit, failure and coalescing counters for local troubleshooting.
+
+## Preview cache
+
+- Tiles and large previews are keyed by the cleaned source path plus its modification time and size, so replacing a file at the same path produces a new preview instead of a stale one.
+- Every 32 preview writes, entries older than six hours are removed and the cache is capped at 1,200 files. Deleting a source cannot grow the cache without bound. The whole temporary preview directory is removed at shutdown.
+
+## Timing
+
+- A QR code lives for **five minutes** (`drop_minutes`), in both directions.
+- An already-opened save or receive sheet gets a **two-hour quiet grace period** with no visible countdown. This prevents a slow gallery choice or a slow save from dying halfway through.
+- A receive code is one use. A second upload gets `409 Conflict`.
+- Phone-to-PC batches are staged first and reach the destination folder only after the PC's **Save**.
+
+[Back to the README](../README.md)

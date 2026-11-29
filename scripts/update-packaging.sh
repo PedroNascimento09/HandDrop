@@ -91,7 +91,7 @@ Platform:
 MinimumOSVersion: 10.0.0.0
 InstallerType: inno
 Scope: user
-ReleaseDate: 2026-11-28
+ReleaseDate: 2026-11-29
 Installers:
   - Architecture: x64
     InstallerUrl: ${base}/handdrop-setup_${version}_windows_amd64.exe

@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 	"unsafe"
+
+	"github.com/PedroNascimento09/handdrop/internal/version"
 )
 
 // These tests are the proof that the window is sharp and correctly laid out at
@@ -89,7 +91,7 @@ func proofWindow(p pane, withData bool) *Window {
 	// pixels, countdown included.
 	now := clock()
 	w.state = snapshot{
-		PC: "STUDIO", Version: "0.1.0",
+		PC: "STUDIO", Version: version.Version,
 		Address:       "192.168.1.24:8778",
 		URL:           "http://192.168.1.24:8778/",
 		Folder:        `C:\Users\ana\Drop`,
