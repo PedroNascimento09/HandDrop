@@ -54,6 +54,20 @@ type Request struct {
 	// specific folder, without changing the default for every session.
 	Folder string
 	Zip    bool
+	// Transport is the path the last phone request used: "local" or
+	// "hotspot". It is a string so the inbox does not import the UI layer.
+	Transport string
+}
+
+// SetTransport records the path a phone used to reach this receive code.
+func (s *Store) SetTransport(id, transport string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if request, ok := s.items[id]; ok {
+		request.Transport = transport
+		return true
+	}
+	return false
 }
 
 // Allows reports whether this trusted device proved the PIN for this request.

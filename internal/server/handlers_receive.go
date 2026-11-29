@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/PedroNascimento09/handdrop"
+	"github.com/PedroNascimento09/handdrop/internal/connection"
 	"github.com/PedroNascimento09/handdrop/internal/inbox"
 	"github.com/PedroNascimento09/handdrop/internal/qr"
 	"github.com/PedroNascimento09/handdrop/internal/session"
@@ -162,13 +163,14 @@ func (s *Server) handleReceiveEvents(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) receiveStatePayload(request inbox.Request) map[string]any {
 	payload := map[string]any{
-		"ok":        true,
-		"id":        request.ID,
-		"state":     receiveState(request),
-		"count":     request.Count,
-		"opened":    request.Opened,
-		"expiresAt": request.ExpiresAt,
-		"security":  s.security.Load(),
+		"ok":         true,
+		"id":         request.ID,
+		"state":      receiveState(request),
+		"count":      request.Count,
+		"opened":     request.Opened,
+		"expiresAt":  request.ExpiresAt,
+		"security":   s.security.Load(),
+		"connection": connection.ReceiveWith(connection.Transport(request.Transport), request.Scanned, request.Sending, request.Used, request.Committed),
 	}
 	for key, value := range s.receiveGatePayload(request) {
 		payload[key] = value
@@ -460,6 +462,7 @@ func (s *Server) handleReceiveScan(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusGone, map[string]any{"ok": false, "error": "expired"})
 		return
 	}
+	s.rememberReceiveTransport(request.ID, r)
 	s.pinKey(w, r)
 	payload := s.receiveGatePayload(request)
 	payload["ok"] = true
@@ -522,6 +525,7 @@ func (s *Server) handleReceiveUnlock(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusGone, map[string]any{"ok": false, "error": "expired"})
 		return
 	}
+	s.rememberReceiveTransport(id, r)
 	s.setDeviceCookie(w, device)
 	payload := s.receiveGatePayload(updated)
 	payload["ok"] = true
@@ -557,13 +561,16 @@ func (s *Server) handleReceivePageState(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusGone, map[string]any{"ok": false, "error": "expired"})
 		return
 	}
+	s.rememberReceiveTransport(id, r)
+	request, _ = s.inbox.Get(id)
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":        true,
-		"pc":        s.session.Name(),
-		"state":     receiveState(request),
-		"count":     request.Count,
-		"expiresAt": request.ExpiresAt,
+		"ok":         true,
+		"pc":         s.session.Name(),
+		"state":      receiveState(request),
+		"count":      request.Count,
+		"expiresAt":  request.ExpiresAt,
+		"connection": connection.ReceiveWith(connection.Transport(request.Transport), request.Scanned, request.Sending, request.Used, request.Committed),
 	})
 }
 
@@ -597,6 +604,7 @@ func (s *Server) handleReceiveSend(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "already used"})
 		return
 	}
+	s.rememberReceiveTransport(id, r)
 
 	device := decodeHeader(r.Header.Get("X-Device"))
 	stage := s.stagingDir(id)

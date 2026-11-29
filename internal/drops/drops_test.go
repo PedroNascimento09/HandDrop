@@ -93,6 +93,40 @@ func TestClaimKeepsTheLinkAlive(t *testing.T) {
 	}
 }
 
+func TestMarkDoneIsAnIdempotentDeliveryAcknowledgement(t *testing.T) {
+	store := New(time.Minute)
+	store.Add("abc", []File{file("print.png")})
+	store.Claim("abc")
+
+	done, ok := store.MarkDone("abc")
+	if !ok || !done.Done || done.Claims != 1 {
+		t.Fatalf("mark done failed: %+v ok=%v", done, ok)
+	}
+	again, ok := store.MarkDone("abc")
+	if !ok || !again.Done {
+		t.Fatalf("a repeated acknowledgement must stay done: %+v ok=%v", again, ok)
+	}
+	if _, ok := store.MarkDone("missing"); ok {
+		t.Fatal("a missing drop must not be acknowledged")
+	}
+}
+
+func TestSentBytesNeverMoveBackwards(t *testing.T) {
+	store := New(time.Minute)
+	store.Add("abc", []File{file("print.png")})
+
+	store.RecordSent("abc", 0, 64)
+	store.RecordSent("abc", 0, 32)
+	store.RecordSent("abc", 0, 10)
+	drop, ok := store.Get("abc")
+	if !ok || drop.SentBytes() != 64 || drop.TotalBytes() != 10 {
+		t.Fatalf("progress = %d/%d, ok=%v", drop.SentBytes(), drop.TotalBytes(), ok)
+	}
+	if drop.Sent[0] != 64 {
+		t.Fatalf("progress moved backwards: %#v", drop.Sent)
+	}
+}
+
 func TestRemoveReturnsTheDropOnce(t *testing.T) {
 	store := New(time.Minute)
 	store.Add("abc", []File{file("print.png")})

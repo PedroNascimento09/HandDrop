@@ -16,6 +16,7 @@ import (
 	"github.com/PedroNascimento09/handdrop"
 	"github.com/PedroNascimento09/handdrop/internal/config"
 	"github.com/PedroNascimento09/handdrop/internal/drops"
+	"github.com/PedroNascimento09/handdrop/internal/hotspot"
 	"github.com/PedroNascimento09/handdrop/internal/inbox"
 	"github.com/PedroNascimento09/handdrop/internal/pair"
 	"github.com/PedroNascimento09/handdrop/internal/session"
@@ -55,21 +56,37 @@ const attemptCookie = "handdrop_attempt"
 const phoneCookie = "handdrop_phone"
 
 type Server struct {
-	cfg      config.Config
-	cfgMu    sync.RWMutex
-	session  *session.Session
-	store    *storage.Store
-	trust    *trust.Store
-	drops    *drops.Store
-	inbox    *inbox.Store
-	pairs    *pair.Store
-	baseURL  string
-	baseMu   sync.RWMutex
-	tempDir  string
-	tempMu   sync.RWMutex
-	mux      *http.ServeMux
-	guard    *limiter
-	pinGuard *pinAttempts
+	cfg     config.Config
+	cfgMu   sync.RWMutex
+	session *session.Session
+	store   *storage.Store
+	trust   *trust.Store
+	drops   *drops.Store
+	inbox   *inbox.Store
+	pairs   *pair.Store
+	baseURL string
+	baseMu  sync.RWMutex
+	lanBase string
+	direct  string
+
+	// The direct Wi-Fi control is optional: tests and the non-Windows server
+	// leave it nil, and the state endpoint still answers with an honest
+	// unavailable status. The cached state is refreshed in the background so
+	// an HTTP poll never waits for PowerShell to start.
+	hotspotMu         sync.Mutex
+	hotspotCtl        hotspot.Controller
+	hotspotState      hotspot.Status
+	hotspotChecked    time.Time
+	hotspotRefreshing bool
+	hotspotVersion    uint64
+	// hotspotProbe checks that a new direct address accepts connections
+	// before the window claims the link is ready. Tests leave it nil.
+	hotspotProbe directProbe
+	tempDir      string
+	tempMu       sync.RWMutex
+	mux          *http.ServeMux
+	guard        *limiter
+	pinGuard     *pinAttempts
 	// attemptSecret signs the per-phone attempt cookie so a client cannot mint
 	// a fresh identity for every guess. It is never exposed to clients.
 	attemptSecret []byte
@@ -131,14 +148,22 @@ func New(cfg config.Config, sess *session.Session, store *storage.Store, trusted
 	}
 
 	s := &Server{
-		cfg:      cfg,
-		session:  sess,
-		store:    store,
-		trust:    trusted,
-		drops:    drops.New(cfg.DropTTL()),
-		inbox:    inbox.New(cfg.DropTTL()),
-		pairs:    pairs,
-		baseURL:  strings.TrimRight(baseURL, "/"),
+		cfg:          cfg,
+		session:      sess,
+		store:        store,
+		trust:        trusted,
+		drops:        drops.New(cfg.DropTTL()),
+		inbox:        inbox.New(cfg.DropTTL()),
+		pairs:        pairs,
+		baseURL:      strings.TrimRight(baseURL, "/"),
+		lanBase:      strings.TrimRight(baseURL, "/"),
+		direct:       "",
+		hotspotProbe: waitForDirectReachable,
+		hotspotState: hotspot.Status{
+			Available: false,
+			State:     hotspot.Unavailable,
+			Note:      "Direct Wi-Fi is available in the Windows app.",
+		},
 		tempDir:  tempDir,
 		guard:    newLimiter(),
 		pinGuard: newPINAttempts(),
@@ -193,6 +218,9 @@ func New(cfg config.Config, sess *session.Session, store *storage.Store, trusted
 	mux.HandleFunc("GET /qr.png", s.localOnly(s.handleQR))
 
 	mux.HandleFunc("GET /api/state", s.localOnly(s.handleState))
+	mux.HandleFunc("POST /api/hotspot/start", s.localOnly(s.handleHotspotStart))
+	mux.HandleFunc("POST /api/hotspot/stop", s.localOnly(s.handleHotspotStop))
+	mux.HandleFunc("GET /api/hotspot/wifi.png", s.localOnly(s.handleHotspotWiFiQR))
 	mux.HandleFunc("POST /api/keepalive", s.localOnly(s.handleKeepAlive))
 	mux.HandleFunc("GET /api/diagnostics", s.localOnly(s.handleDiagnostics))
 	mux.HandleFunc("POST /api/settings", s.localOnly(s.handleSettings))
@@ -224,6 +252,7 @@ func New(cfg config.Config, sess *session.Session, store *storage.Store, trusted
 	mux.HandleFunc("GET /d/{id}/zip", s.handleDropZip)
 	mux.HandleFunc("GET /d/{id}/qr.png", s.handleDropQR)
 	mux.HandleFunc("POST /d/{id}/claim", s.handleDropClaim)
+	mux.HandleFunc("POST /d/{id}/done", s.handleDropDone)
 	mux.HandleFunc("POST /d/{id}/discard", s.handleDropDiscard)
 	mux.HandleFunc("GET /drop.css", s.handleDropAsset("drop.css", "text/css; charset=utf-8"))
 	mux.HandleFunc("GET /drop.js", s.handleDropAsset("drop.js", "text/javascript; charset=utf-8"))
@@ -275,6 +304,9 @@ func (s *Server) Handler() http.Handler {
 }
 
 func (s *Server) Close() error {
+	// A direct network exists only for this HandDrop run. Stop it before the
+	// server disappears so a closed app does not leave a Wi-Fi network behind.
+	s.stopOwnedHotspot()
 	// Join any preview workers before removing the temporary directory they
 	// write into; otherwise a shutdown can race the cache and leave it behind.
 	if s.store != nil {
@@ -347,14 +379,44 @@ func (s *Server) updateHotkeys(send, receive string) error {
 }
 
 // SetBaseURL refreshes the address used by new QR codes after a Wi-Fi or VPN
-// change. Existing links keep the old address until they expire.
+// change. Existing links keep the old address until they expire. While a
+// direct hotspot is active this records the LAN address for later but keeps
+// the direct URL pinned, because that is the address the waiting phone needs.
 func (s *Server) SetBaseURL(value string) {
 	value = strings.TrimRight(strings.TrimSpace(value), "/")
 	if value == "" {
 		return
 	}
 	s.baseMu.Lock()
-	s.baseURL = value
+	s.lanBase = value
+	if s.direct == "" {
+		s.baseURL = value
+	}
+	s.baseMu.Unlock()
+}
+
+// HotspotActive reports whether the QR address is currently pinned to the
+// HandDrop hotspot. The network watcher keeps updating the LAN address in the
+// background but must not overwrite a direct link while a phone is joining it.
+func (s *Server) HotspotActive() bool {
+	s.baseMu.RLock()
+	defer s.baseMu.RUnlock()
+	return s.direct != ""
+}
+
+func (s *Server) setDirectBase(base string) {
+	s.baseMu.Lock()
+	s.direct = base
+	s.baseURL = base
+	s.baseMu.Unlock()
+}
+
+func (s *Server) clearDirectBase() {
+	s.baseMu.Lock()
+	if s.direct != "" {
+		s.direct = ""
+		s.baseURL = s.lanBase
+	}
 	s.baseMu.Unlock()
 }
 

@@ -23,6 +23,7 @@ import (
 	"github.com/PedroNascimento09/handdrop/internal/appui"
 	"github.com/PedroNascimento09/handdrop/internal/config"
 	"github.com/PedroNascimento09/handdrop/internal/discovery"
+	"github.com/PedroNascimento09/handdrop/internal/hotspot"
 	"github.com/PedroNascimento09/handdrop/internal/imageconv"
 	"github.com/PedroNascimento09/handdrop/internal/native"
 	"github.com/PedroNascimento09/handdrop/internal/netif"
@@ -190,6 +191,7 @@ func runServe(args []string) {
 	baseURL := fmt.Sprintf("http://%s:%d", advertised, actualPort)
 	windowURL := fmt.Sprintf("http://127.0.0.1:%d", actualPort)
 	handler := server.New(cfg, sess, store, trusted, pairs, baseURL)
+	handler.SetHotspot(hotspot.New())
 	defer handler.Close()
 
 	srv := &http.Server{

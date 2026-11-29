@@ -17,12 +17,19 @@ import (
 func (w *Window) click(x, y int32) {
 	w.mu.Lock()
 	prompt := w.updatePrompt
+	hotspotPrompt := w.hotspotPrompt
 	w.mu.Unlock()
 	id := w.hotspotAt(x, y)
 	if prompt {
 		// The update card is modal for the panes, but the caption's own
 		// controls remain usable so the window never traps the user.
 		if strings.HasPrefix(id, "update:") || strings.HasPrefix(id, "win:") || strings.HasPrefix(id, "theme:") {
+			w.run(id)
+		}
+		return
+	}
+	if hotspotPrompt {
+		if strings.HasPrefix(id, "hotspot:") || strings.HasPrefix(id, "win:") || strings.HasPrefix(id, "theme:") {
 			w.run(id)
 		}
 		return
@@ -97,9 +104,17 @@ func (w *Window) pressed() {
 func (w *Window) cancelled() {
 	w.mu.Lock()
 	prompt := w.updatePrompt
+	hotspotPrompt := w.hotspotPrompt
 	w.mu.Unlock()
 	if prompt {
 		w.dismissUpdate()
+		return
+	}
+	if hotspotPrompt {
+		w.mu.Lock()
+		w.hotspotPrompt = false
+		w.mu.Unlock()
+		w.repaint()
 		return
 	}
 	w.mu.Lock()
@@ -136,6 +151,7 @@ func (w *Window) run(id string) {
 			return
 		}
 		w.recording = ""
+		w.hotspotPrompt = false
 		switch id {
 		case "tab:receive":
 			w.pane = paneReceive
@@ -272,6 +288,21 @@ func (w *Window) run(id string) {
 		w.repaint()
 	case id == "settings:update":
 		w.checkForUpdates()
+	case id == "hotspot:open":
+		w.mu.Lock()
+		w.hotspotPrompt = true
+		w.mu.Unlock()
+		w.setNotice("")
+		w.repaint()
+	case id == "hotspot:close":
+		w.mu.Lock()
+		w.hotspotPrompt = false
+		w.mu.Unlock()
+		w.repaint()
+	case id == "hotspot:start":
+		w.startHotspot()
+	case id == "hotspot:stop":
+		w.stopHotspot()
 	case id == "win:min":
 		if w.hwnd != 0 {
 			procShowWindow.Call(uintptr(w.hwnd), swMinimize)
@@ -289,6 +320,47 @@ func (w *Window) run(id string) {
 	case id == "theme:toggle":
 		go w.toggleTheme()
 	}
+}
+
+// startHotspot creates the direct Wi-Fi network. It runs off the paint
+// thread because Windows may take several seconds to bring the adapter up;
+// the footer says what is happening instead of freezing the window.
+func (w *Window) startHotspot() {
+	w.setBusy("Creating the direct link…")
+	go func() {
+		_, err := w.postTimeout("/api/hotspot/start", nil, 70*time.Second)
+		w.mu.Lock()
+		w.busy = ""
+		w.mu.Unlock()
+		if err != nil {
+			w.setError(err.Error())
+			w.fetch()
+			w.repaint()
+			return
+		}
+		w.setNotice("Direct link ready. Join it, then scan the HandDrop code.")
+		w.fetch()
+		w.repaint()
+	}()
+}
+
+// stopHotspot is the inverse. The server restores the LAN URL only after
+// Windows has actually stopped the network.
+func (w *Window) stopHotspot() {
+	w.setBusy("Stopping the direct link…")
+	go func() {
+		_, err := w.postTimeout("/api/hotspot/stop", nil, 45*time.Second)
+		w.mu.Lock()
+		w.busy = ""
+		w.mu.Unlock()
+		if err != nil {
+			w.setError(err.Error())
+		} else {
+			w.setNotice("Direct link off. The normal Wi-Fi code still works.")
+		}
+		w.fetch()
+		w.repaint()
+	}()
 }
 
 // receivedAction opens or reveals one received photo without blocking the

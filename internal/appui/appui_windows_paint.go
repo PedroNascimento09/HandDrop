@@ -360,6 +360,8 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 	noticeBad := w.noticeBad
 	busy := w.busy
 	updatePrompt := w.updatePrompt
+	hotspotPrompt := w.hotspotPrompt
+	hotspotQR := w.hotspotQR
 	w.hits = w.hits[:0]
 	w.mu.Unlock()
 
@@ -391,6 +393,9 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 		message = busy
 	}
 	w.footer(dc, designW, designH, margin, message, noticeBad && busy == "")
+	if hotspotPrompt {
+		w.hotspotDialog(dc, designW, designH, state, hotspotQR, busy)
+	}
 	if updatePrompt && state.Update != nil {
 		w.updateDialog(dc, designW, designH, *state.Update, busy)
 	}
@@ -473,6 +478,128 @@ func (w *Window) updateDialog(hdc uintptr, width, height int32, info updateInfo,
 			w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 	}
 	w.textButton(hdc, "update:later", rect{button.right + 24, button.top, button.right + 126, button.bottom}, "Not now")
+}
+
+// hotspotDialog is the direct-network join card. It owns the one second QR a
+// phone needs when there is no shared router: join the private network first,
+// then scan the ordinary HandDrop code. Keeping it modal avoids putting two
+// legends and two codes on the send card at the same time.
+func (w *Window) hotspotDialog(hdc uintptr, width, height int32, state snapshot, qr *frame, busy string) {
+	const dialogW, dialogH = int32(536), int32(438)
+	left := (width - dialogW) / 2
+	top := (height - dialogH) / 2
+	if left < 16 {
+		left = 16
+	}
+	if top < 16 {
+		top = 16
+	}
+	card := rect{left, top, left + dialogW, top + dialogH}
+	raisedPanel(hdc, card, paper2, ruleStrong, 18)
+	fill(hdc, rect{card.left + 18, card.top, card.right - 18, card.top + 3}, accent)
+
+	drawText(hdc, "DIRECT LINK", rect{card.left + 28, card.top + 20, card.right - 96, card.top + 38},
+		w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
+	drawText(hdc, "Share without a router.", rect{card.left + 28, card.top + 44, card.right - 98, card.top + 80},
+		w.fonts.display, ink, dtSingleLine|dtVCenter|dtNoPrefix)
+
+	shut := rect{card.right - 44, card.top + 14, card.right - 12, card.top + 46}
+	if w.hover == "hotspot:close" {
+		panel(hdc, shut, paper3, paper3, 16)
+	}
+	crossMark(hdc, rect{shut.left + 11, shut.top + 11, shut.right - 11, shut.bottom - 11}, ink,
+		max32(1, devicePixels(2, gdiZoom)))
+	w.hit("hotspot:close", shut)
+
+	status := state.Hotspot
+	if status.State == "on" && status.SSID != "" && status.Password != "" {
+		// Left: the network itself. The Wi-Fi QR joins it through the
+		// phone's camera; the typed password is the fallback for a camera
+		// that cannot read a WIFI: payload.
+		panel(hdc, rect{card.left + 28, card.top + 100, card.right - 28, card.top + 404}, paper, rule, 12)
+		drawText(hdc, "1 · JOIN THIS WI-FI", rect{card.left + 48, card.top + 116, card.right - 48, card.top + 134},
+			w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
+
+		qrBox := rect{card.left + 48, card.top + 144, card.left + 48 + 132, card.top + 144 + 132}
+		panel(hdc, qrBox, white, rule, 8)
+		if qr != nil {
+			drawFrame(hdc, qr, qrBox.left+4, qrBox.top+4, 124)
+		} else {
+			drawText(hdc, "PREPARING…", qrBox, w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+		}
+
+		drawText(hdc, shortenMiddle(status.SSID, 30), rect{card.left + 198, card.top + 146, card.right - 48, card.top + 174},
+			w.fonts.mid, ink, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+		drawText(hdc, "PASSWORD", rect{card.left + 198, card.top + 184, card.right - 48, card.top + 200},
+			w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtNoPrefix)
+		drawText(hdc, status.Password, rect{card.left + 198, card.top + 202, card.right - 48, card.top + 228},
+			w.fonts.monoBold, ink, dtSingleLine|dtVCenter|dtNoPrefix)
+		drawText(hdc, "Or type the name and password in the phone's Wi-Fi settings.",
+			rect{card.left + 198, card.top + 234, card.right - 48, card.top + 272}, w.fonts.small, inkSoft,
+			dtWordBreak|dtNoPrefix)
+
+		drawText(hdc, "2 · SCAN THE HANDDROP CODE", rect{card.left + 48, card.top + 294, card.right - 48, card.top + 312},
+			w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
+		drawText(hdc, "The code in Send or Receive now points at this private network. No shared router and no phone app are needed.",
+			rect{card.left + 48, card.top + 318, card.right - 48, card.top + 358}, w.fonts.body, inkSoft,
+			dtWordBreak|dtNoPrefix)
+		if status.Clients > 0 {
+			drawText(hdc, fmt.Sprintf("%d %s on this network", status.Clients, plural(status.Clients, "phone", "phones")),
+				rect{card.left + 48, card.top + 366, card.right - 48, card.top + 386}, w.fonts.monoBold, muted,
+				dtSingleLine|dtVCenter|dtNoPrefix)
+		}
+	} else {
+		drawText(hdc, "HandDrop can create a private WPA2 Wi-Fi network on this PC. Your phone joins it, then scans the same HandDrop code.",
+			rect{card.left + 28, card.top + 104, card.right - 28, card.top + 164}, w.fonts.body, inkSoft,
+			dtWordBreak|dtNoPrefix)
+		drawText(hdc, "It is for the moment when the phone is not on your router's Wi-Fi: guest network, a different room, or a router the phone cannot join. HandDrop stops the network when you turn it off or quit.",
+			rect{card.left + 28, card.top + 172, card.right - 28, card.top + 250}, w.fonts.body, muted,
+			dtWordBreak|dtNoPrefix)
+
+		note := status.Note
+		if note == "" && status.State == "starting" {
+			note = "Windows is bringing the private network up…"
+		}
+		if note == "" && status.State == "stopping" {
+			note = "Windows is taking the private network down…"
+		}
+		if note != "" {
+			panel(hdc, rect{card.left + 28, card.top + 264, card.right - 28, card.top + 300}, paper3, rule, 8)
+			drawText(hdc, shortenMiddle(note, 82), rect{card.left + 40, card.top + 268, card.right - 40, card.top + 296},
+				w.fonts.small, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+		}
+	}
+
+	// Same footer grammar as the update slip: one filled action, one escape.
+	y := card.bottom - 52
+	if status.State == "on" {
+		if !status.Owned && !status.Stale {
+			panel(hdc, rect{card.left + 28, y, card.left + 206, y + 38}, paper3, rule, buttonRadius)
+			drawText(hdc, "TURN IT OFF FIRST", rect{card.left + 28, y, card.left + 206, y + 38}, w.fonts.monoBold, muted,
+				dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+		} else if busy != "" {
+			panel(hdc, rect{card.left + 28, y, card.left + 196, y + 38}, accentWash, accentSoft, buttonRadius)
+			drawText(hdc, "WORKING…", rect{card.left + 28, y, card.left + 196, y + 38}, w.fonts.monoBold, accent,
+				dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+		} else {
+			w.button(hdc, "hotspot:stop", rect{card.left + 28, y, card.left + 196, y + 38}, "Stop direct link", false)
+		}
+		w.button(hdc, "hotspot:close", rect{card.left + 208, y, card.left + 332, y + 38}, "Done", true)
+		return
+	}
+	switch {
+	case !status.Available:
+		panel(hdc, rect{card.left + 28, y, card.left + 206, y + 38}, paper3, rule, buttonRadius)
+		drawText(hdc, "UNAVAILABLE", rect{card.left + 28, y, card.left + 206, y + 38}, w.fonts.monoBold, muted,
+			dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+	case busy == "" && status.State != "starting" && status.State != "stopping":
+		w.button(hdc, "hotspot:start", rect{card.left + 28, y, card.left + 206, y + 38}, "Create direct link", true)
+	default:
+		panel(hdc, rect{card.left + 28, y, card.left + 206, y + 38}, accentWash, accentSoft, buttonRadius)
+		drawText(hdc, "WORKING…", rect{card.left + 28, y, card.left + 206, y + 38}, w.fonts.monoBold, accent,
+			dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+	}
+	w.textButton(hdc, "hotspot:close", rect{card.left + 222, y, card.left + 326, y + 38}, "Not now")
 }
 
 // masthead is the brand line: the mark, the name, the edition and the status.
@@ -566,12 +693,12 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, drop *drop, cod
 		return
 	}
 
-	// A live drop is one card and nothing else: the code, its countdown and a
-	// way out. The window chrome stays; the pane does not compete with the
-	// thing the phone has to look at.
+	// A live drop is one card and nothing else: the code, the live link state
+	// and a way out. The window chrome stays; the pane does not compete with
+	// the thing the phone has to look at.
 	const pad = int32(28)
 	cardWidth := qrSide + pad*2
-	cardHeight := qrSide + pad*2 + 66
+	cardHeight := qrSide + pad*2 + 96
 	left := box.left + (total-cardWidth)/2
 	top := box.top + (box.bottom-box.top-cardHeight)/2
 	if left < box.left {
@@ -595,18 +722,19 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, drop *drop, cod
 			w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 	}
 
-	// Once a phone has opened the sheet the server grants a quiet two-hour
-	// grace period. Showing that as a countdown read as "expires in 118:40";
-	// after the scan the useful state is that the sheet is open, not a clock.
-	label := strings.ToUpper(countdown(drop.expires))
-	if drop.scanned {
-		label = "SCANNED · OPEN ON YOUR PHONE"
+	// The status is the same language in both directions: waiting, connected,
+	// receiving, ready. The code's deadline stays visible only while it is
+	// still the thing the person needs to act on; after a scan the useful note
+	// is to keep the phone page open, not a two-hour countdown.
+	view := dropConnectionView(drop)
+	if !drop.scanned && state.Hotspot.State == "on" && state.Hotspot.SSID != "" {
+		view.label = "READY · DIRECT LINK"
+		view.detail = "Join " + state.Hotspot.SSID + ", then scan."
 	}
-	chipWidth := textWidth(hdc, label, w.fonts.monoBold) + 28
-	chip := rect{card.centerX() - chipWidth/2, card.bottom - 42, card.centerX() + chipWidth/2, card.bottom - 14}
-	panel(hdc, chip, accentWash, accentWash, chipRadius)
-	drawText(hdc, label, rect{chip.left, chip.top, chip.right, chip.bottom}, w.fonts.monoBold, accent,
-		dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+	w.connectionStrip(hdc, rect{card.left + pad, code4.bottom + 12, card.right - pad, code4.bottom + 60}, view)
+	hint := dropConnectionHint(drop)
+	drawText(hdc, hint, rect{card.left + pad, card.bottom - 30, card.right - pad, card.bottom - 10},
+		w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtEndEllipse|dtNoPrefix)
 
 	// The × in the corner discards the batch and spends the link at once.
 	shut := rect{card.right - 42, card.top + 10, card.right - 10, card.top + 42}
@@ -650,11 +778,15 @@ func (w *Window) dropCard(hdc uintptr, box rect) {
 		w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 
 	drawText(hdc, "JPG · PNG · HEIC · GIF      UP TO 2 GB",
-		rect{box.left + 20, box.bottom - 32, box.right - 20, box.bottom - 16},
+		rect{box.left + 20, box.bottom - 58, box.right - 20, box.bottom - 42},
 		w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
-
-	// The whole sheet is the button: that is how the page behaves too.
-	w.hit("send:choose", box)
+	// The whole sheet is the button: that is how the page behaves too. The
+	// direct link is recorded after it so the nested action wins the hit test.
+	w.hit("send:choose", rect{box.left, box.top, box.right, box.bottom - 36})
+	directLabel := strings.ToUpper("No shared Wi-Fi? Direct link")
+	directWide := textWidth(hdc, directLabel, w.fonts.monoBold)
+	w.textButton(hdc, "hotspot:open", rect{box.centerX() - directWide/2, box.bottom - 30,
+		box.centerX() - directWide/2 + directWide, box.bottom - 10}, "No shared Wi-Fi? Direct link")
 	if w.hover == "send:choose" {
 		stroke(hdc, box, accent, 2, 1, cardRadius)
 	}
@@ -719,6 +851,8 @@ func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, request *req
 		drawText(hdc, "OR PRESS "+strings.ToUpper(state.ReceiveHotkey)+" ANYWHERE",
 			rect{box.left, box.top + 206, box.left + 380, box.top + 224},
 			w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtNoPrefix)
+		w.textButton(hdc, "hotspot:open", rect{box.left, box.top + 234, box.left + 300, box.top + 256},
+			"No shared Wi-Fi? Direct link")
 
 		if showArt {
 			art := rect{box.right - artWidth, box.top + 4, box.right, box.top + 320}
@@ -740,7 +874,7 @@ func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, request *req
 		return
 	}
 
-	card := rect{box.left, box.top + 6, box.left + 332, box.top + 398}
+	card := rect{box.left, box.top + 6, box.left + 332, box.top + 426}
 	raisedPanel(hdc, card, white, rule, 18)
 	drawText(hdc, "SCAN WITH YOUR PHONE", rect{card.left + 36, card.top + 20, card.right - 36, card.top + 38},
 		w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
@@ -751,16 +885,15 @@ func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, request *req
 		drawText(hdc, "DRAWING THE CODE…", rect{qr.left, qr.centerY() - 15, qr.right, qr.centerY() + 15},
 			w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 	}
-	label := strings.ToUpper(countdown(request.expires))
-	if request.scanned {
-		label = "SCANNED · WAITING FOR PHOTOS"
+	view := receiveConnectionView(request)
+	if !request.scanned && state.Hotspot.State == "on" && state.Hotspot.SSID != "" {
+		view.label = "READY · DIRECT LINK"
+		view.detail = "Join " + state.Hotspot.SSID + ", then scan."
 	}
-	chipWidth := textWidth(hdc, label, w.fonts.monoBold) + 28
-	chip := rect{qr.centerX() - chipWidth/2, qr.bottom + 14, qr.centerX() + chipWidth/2, qr.bottom + 42}
-	panel(hdc, chip, accentWash, accentWash, chipRadius)
-	drawText(hdc, label, rect{chip.left, chip.top, chip.right, chip.bottom}, w.fonts.monoBold, accent,
-		dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
-	w.textButton(hdc, "receive:cancel", rect{card.left + 80, chip.bottom + 10, card.right - 80, chip.bottom + 34},
+	w.connectionStrip(hdc, rect{card.left + 36, qr.bottom + 10, card.right - 36, qr.bottom + 58}, view)
+	drawText(hdc, receiveConnectionHint(request), rect{card.left + 36, qr.bottom + 64, card.right - 36, qr.bottom + 82},
+		w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtEndEllipse|dtNoPrefix)
+	w.textButton(hdc, "receive:cancel", rect{card.left + 60, qr.bottom + 86, card.right - 60, qr.bottom + 110},
 		"Cancel this code")
 
 	column := rect{card.right + 44, box.top + 10, box.right, box.bottom}
@@ -1139,6 +1272,35 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pin string)
 	drawText(hdc, "Bundle a batch into one archive.", rect{left, y + 34, right, y + 56}, w.fonts.body, muted,
 		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 	y += 80
+
+	// The direct link is a transport, not a preference: one row is enough to
+	// show whether the private Wi-Fi exists and to open its join card. The
+	// details (SSID, password, Wi-Fi QR) live in the modal so the settings
+	// sheet does not turn into an instructions page.
+	fill(hdc, rect{left, y - 10, right, y - 9}, rule)
+	directState := "Off"
+	directAction := "Set up"
+	switch state.Hotspot.State {
+	case "on":
+		directState = "On · " + state.Hotspot.SSID
+		directAction = "Open"
+	case "starting", "stopping":
+		directState = "Working…"
+	case "unavailable":
+		directState = "Not available"
+	}
+	if !state.Hotspot.Available && state.Hotspot.State != "on" {
+		directState = "Not available"
+	}
+	directActionWide := textWidth(hdc, strings.ToUpper(directAction), w.fonts.monoBold)
+	drawText(hdc, "Direct link", rect{left, y, left + 110, y + 26}, w.fonts.body, ink,
+		dtSingleLine|dtVCenter|dtNoPrefix)
+	w.textButton(hdc, "hotspot:open", rect{right - directActionWide, y, right, y + 24}, directAction)
+	drawText(hdc, shortenMiddle(directState, 40), rect{left + 116, y, right - directActionWide - 16, y + 26},
+		w.fonts.body, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+	drawText(hdc, "A private Wi-Fi for a phone without your router.", rect{left, y + 30, right, y + 52},
+		w.fonts.body, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+	y += 68
 	y = w.section(hdc, left, y, right, "SECURITY", "02")
 
 	// A settings row puts its control at the column's right edge, so label,

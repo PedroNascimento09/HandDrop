@@ -45,6 +45,49 @@ type Drop struct {
 	// Pinned is incremented while a download is reading the files. The TTL
 	// sweep must not delete a directory that a browser is still serving.
 	Pinned int
+	// Transport is the path the last phone request used: "local" or
+	// "hotspot". It is intentionally a string so this storage package does
+	// not depend on the UI vocabulary.
+	Transport string
+	// Done means the phone page reached its delivery point: the download was
+	// started, the share sheet completed, or the gallery loaded its full-size
+	// image. It is a page acknowledgement, not a claim that the phone's gallery
+	// has indexed the file yet.
+	Done bool
+	// Sent maps a file index to the furthest byte offset handed to a browser.
+	// Taking the maximum makes retries and range requests safe: progress never
+	// moves backwards when a browser asks for a suffix or restarts a range.
+	Sent map[int]int64
+}
+
+// TotalBytes is the size of every original in the batch.
+func (d Drop) TotalBytes() int64 {
+	var total int64
+	for _, file := range d.Files {
+		total += file.Size
+	}
+	return total
+}
+
+// SentBytes reports how much of the originals has been written to a browser.
+func (d Drop) SentBytes() int64 {
+	var total int64
+	for _, written := range d.Sent {
+		total += written
+	}
+	return total
+}
+
+// SetTransport records the path a phone used to reach this drop. The PC only
+// uses it to label the connection; it never changes the upload itself.
+func (s *Store) SetTransport(id, transport string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if drop, ok := s.items[id]; ok {
+		drop.Transport = transport
+		return true
+	}
+	return false
 }
 
 // Allows reports whether this trusted device proved the PIN for this drop.
@@ -221,6 +264,39 @@ func (s *Store) Claim(id string) (Drop, bool) {
 	return cloneDrop(drop), true
 }
 
+// MarkDone records the phone page's delivery acknowledgement. It is
+// idempotent so a retry after a dropped response cannot change the state
+// again or resurrect a removed drop.
+func (s *Store) MarkDone(id string) (Drop, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.expireLocked(time.Now())
+	drop, ok := s.items[id]
+	if !ok {
+		return Drop{}, false
+	}
+	drop.Done = true
+	return cloneDrop(drop), true
+}
+
+// RecordSent extends the high-water mark for one original. It is called on
+// every write while a phone downloads, never for previews or JPEG fallbacks.
+func (s *Store) RecordSent(id string, index int, written int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	drop, ok := s.items[id]
+	if !ok || index < 0 || index >= len(drop.Files) {
+		return
+	}
+	if drop.Sent == nil {
+		drop.Sent = make(map[int]int64)
+	}
+	if written > drop.Sent[index] {
+		drop.Sent[index] = written
+	}
+}
+
 // Remove kills a drop now and returns it so the caller can delete its files.
 func (s *Store) Remove(id string) (Drop, bool) {
 	s.mu.Lock()
@@ -301,6 +377,12 @@ func cloneDrop(drop *Drop) Drop {
 		cloned.Devices = make(map[string]struct{}, len(drop.Devices))
 		for device := range drop.Devices {
 			cloned.Devices[device] = struct{}{}
+		}
+	}
+	if len(drop.Sent) > 0 {
+		cloned.Sent = make(map[int]int64, len(drop.Sent))
+		for index, written := range drop.Sent {
+			cloned.Sent[index] = written
 		}
 	}
 	return cloned

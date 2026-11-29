@@ -63,6 +63,7 @@
     galleryIndex: 0,
     galleryMode: 'gallery',
     preload: null,
+    completed: false,
   };
 
   const SHARE_MAX_FILES = 10;
@@ -87,6 +88,44 @@
       el[view].hidden = view !== name;
     }
     window.scrollTo(0, 0);
+  };
+
+  // Tell the PC that the phone page has reached its delivery point. This is a
+  // page acknowledgement, not a promise that a gallery indexed the files: iOS
+  // share/Photos and Android's Downloads step still belong to the OS. The
+  // request is deliberately fire-and-forget so a closed PC can never block
+  // the phone's save screen.
+  const markDone = () => {
+    if (state.completed) return;
+    state.completed = true;
+    fetch(`${base}/done`, { method: 'POST', keepalive: true }).catch(() => {
+      // The local PC is the only listener; an expired code simply stays over.
+    });
+  };
+
+  // The gallery's visible image is the first full-size original on the page.
+  // Wait for that request to settle before saying the phone page is ready;
+  // the gallery itself still needs the person's Save step.
+  const markDoneWhenGalleryReady = () => {
+    const images = [...el.savedPreview.querySelectorAll('img')];
+    if (images.length === 0) {
+      markDone();
+      return;
+    }
+    let settled = false;
+    const settle = () => {
+      if (settled) return;
+      settled = true;
+      markDone();
+    };
+    for (const img of images) {
+      if (img.complete) {
+        settle();
+        return;
+      }
+      img.addEventListener('load', settle, { once: true });
+      img.addEventListener('error', settle, { once: true });
+    }
   };
 
   const showPIN = (attemptsLeft) => {
@@ -505,6 +544,7 @@
       }
     }
     show('saved');
+    markDone();
     if (navigator.vibrate) navigator.vibrate(14);
   };
 
@@ -532,6 +572,7 @@
     el.savedError.hidden = true;
     clearGuide();
     show('saved');
+    markDone();
     if (navigator.vibrate) navigator.vibrate(14);
   };
 
@@ -564,6 +605,7 @@
     el.savedError.hidden = true;
     renderSavedPreview();
     show('saved');
+    markDoneWhenGalleryReady();
     if (navigator.vibrate) navigator.vibrate(14);
   };
 

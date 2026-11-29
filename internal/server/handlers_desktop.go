@@ -500,6 +500,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		"max_bytes":      int64(maxUpload),
 		"log_file":       applog.Path(),
 		"discovery_note": s.discoveryStatus(),
+		"hotspot":        s.hotspotSnapshot(),
 		"update":         s.updateSnapshot(),
 	}
 	writeJSONETag(w, r, http.StatusOK, payload)

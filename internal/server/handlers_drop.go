@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/PedroNascimento09/handdrop"
+	"github.com/PedroNascimento09/handdrop/internal/connection"
 	"github.com/PedroNascimento09/handdrop/internal/drops"
 	"github.com/PedroNascimento09/handdrop/internal/imageconv"
 	"github.com/PedroNascimento09/handdrop/internal/qr"
@@ -82,13 +83,18 @@ func (s *Server) dropStatePayload() any {
 		return nil
 	}
 	return map[string]any{
-		"id":        drop.ID,
-		"url":       "/d/" + drop.ID,
-		"count":     len(drop.Files),
-		"expiresAt": drop.ExpiresAt,
-		"scanned":   drop.Scanned,
-		"unlocked":  drop.Unlocked,
-		"devices":   len(drop.Devices),
+		"id":         drop.ID,
+		"url":        "/d/" + drop.ID,
+		"count":      len(drop.Files),
+		"expiresAt":  drop.ExpiresAt,
+		"scanned":    drop.Scanned,
+		"unlocked":   drop.Unlocked,
+		"devices":    len(drop.Devices),
+		"claims":     drop.Claims,
+		"done":       drop.Done,
+		"sentBytes":  drop.SentBytes(),
+		"totalBytes": drop.TotalBytes(),
+		"connection": connection.DropWithDone(connection.Transport(drop.Transport), drop.Scanned, drop.Claims, drop.Done),
 	}
 }
 
@@ -123,6 +129,7 @@ func (s *Server) handleDropScan(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusGone, map[string]any{"ok": false, "error": "expired"})
 		return
 	}
+	s.rememberDropTransport(drop.ID, r)
 	s.pinKey(w, r)
 	payload := s.dropGatePayload(drop)
 	payload["ok"] = true
@@ -184,6 +191,7 @@ func (s *Server) handleDropUnlock(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusGone, map[string]any{"ok": false, "error": "expired"})
 		return
 	}
+	s.rememberDropTransport(id, r)
 	s.setDeviceCookie(w, device)
 	payload := s.dropGatePayload(updated)
 	payload["ok"] = true
@@ -206,6 +214,10 @@ func (s *Server) handleDropStatus(w http.ResponseWriter, r *http.Request) {
 	payload["security"] = s.security.Load()
 	payload["opened"] = drop.Opened
 	payload["claims"] = drop.Claims
+	payload["done"] = drop.Done
+	payload["sentBytes"] = drop.SentBytes()
+	payload["totalBytes"] = drop.TotalBytes()
+	payload["connection"] = connection.DropWithDone(connection.Transport(drop.Transport), drop.Scanned, drop.Claims, drop.Done)
 	payload["expiresAt"] = drop.ExpiresAt
 	writeJSON(w, http.StatusOK, payload)
 }
@@ -264,16 +276,19 @@ func (s *Server) handleDropState(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":        true,
-		"pc":        s.session.Name(),
-		"name":      first.Name,
-		"size":      first.Size,
-		"type":      first.Type,
-		"count":     len(drop.Files),
-		"files":     files,
-		"claims":    drop.Claims,
-		"opened":    drop.Opened,
-		"expiresAt": drop.ExpiresAt,
+		"ok":         true,
+		"pc":         s.session.Name(),
+		"name":       first.Name,
+		"size":       first.Size,
+		"type":       first.Type,
+		"count":      len(drop.Files),
+		"files":      files,
+		"claims":     drop.Claims,
+		"done":       drop.Done,
+		"sentBytes":  drop.SentBytes(),
+		"totalBytes": drop.TotalBytes(),
+		"opened":     drop.Opened,
+		"expiresAt":  drop.ExpiresAt,
 	})
 }
 
@@ -426,7 +441,28 @@ func (s *Server) handleDropPhoto(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	serveInline(w, r, file.Path, file.Name, file.Type)
+	// Only the original counts towards progress. The preview and HEIC fallback
+	// are display-only requests and must not make the PC look nearly finished
+	// before the phone has asked for the real bytes.
+	counted := &dropWriteCounter{ResponseWriter: w, store: s.drops, id: dropID, index: index}
+	serveInline(counted, r, file.Path, file.Name, file.Type)
+}
+
+type dropWriteCounter struct {
+	http.ResponseWriter
+	store   *drops.Store
+	id      string
+	index   int
+	written int64
+}
+
+func (w *dropWriteCounter) Write(p []byte) (int, error) {
+	n, err := w.ResponseWriter.Write(p)
+	if n > 0 {
+		w.written += int64(n)
+		w.store.RecordSent(w.id, w.index, w.written)
+	}
+	return n, err
 }
 
 func (s *Server) handleDropQR(w http.ResponseWriter, r *http.Request) {
@@ -470,4 +506,20 @@ func (s *Server) handleDropDiscard(w http.ResponseWriter, r *http.Request) {
 		removeDropFiles(drop)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// handleDropDone is the phone's page acknowledgement. The PC cannot know
+// whether iOS kept a photo or Android wrote it to Downloads, so this endpoint
+// means the phone page reached its save point, not that a gallery indexed it.
+func (s *Server) handleDropDone(w http.ResponseWriter, r *http.Request) {
+	id := path.Base(r.PathValue("id"))
+	if _, ok := s.allowDrop(w, r, id); !ok {
+		return
+	}
+	drop, ok := s.drops.MarkDone(id)
+	if !ok {
+		writeJSON(w, http.StatusGone, map[string]any{"ok": false, "error": "expired"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "done": true, "claims": drop.Claims})
 }

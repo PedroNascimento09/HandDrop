@@ -96,6 +96,7 @@ func proofWindow(p pane, withData bool) *Window {
 		ReceiveFolder: `C:\Users\ana\Pictures\HandDrop`,
 		Hotkey:        "Ctrl+Shift+V",
 		ReceiveHotkey: "Ctrl+Shift+R",
+		Hotspot:       hotspotStatus{Available: true, State: "off"},
 	}
 	if withData {
 		w.state.PinSet = true
@@ -125,7 +126,8 @@ func proofWindow(p pane, withData bool) *Window {
 		w.qr = proofQR()
 	}
 	if p == paneReceive && withData {
-		w.receive = &request{id: "req1", expires: now.Add(4 * time.Minute), files: []receiveFile{
+		w.recvQR = proofQR()
+		w.receive = &request{id: "req1", expires: now.Add(4 * time.Minute), state: "pending", scanned: true, files: []receiveFile{
 			{Name: `IMG_20261128_214012.jpg`, Size: 3412000, Type: "image/jpeg"},
 			{Name: `IMG_20261128_214013.jpg`, Size: 2894000, Type: "image/jpeg"},
 			{Name: `PXL_20261128_214014.jpg`, Size: 3102000, Type: "image/jpeg"},

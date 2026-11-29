@@ -207,6 +207,8 @@ type Window struct {
 	qrFor            string
 	recvQR           *frame
 	recvID           string
+	hotspotQR        *frame
+	hotspotQRFor     string
 
 	// stateETag is the last /api/state validator. Sending it back keeps an
 	// idle window from downloading and decoding the same JSON every second.
@@ -233,6 +235,7 @@ type Window struct {
 	// state poll.
 	updatePrompt    bool
 	updateDismissed string
+	hotspotPrompt   bool
 	noticeBad       bool
 	notice          string
 	busy            string
@@ -281,26 +284,42 @@ type Window struct {
 
 // snapshot is what /api/state reports, narrowed to the fields the window uses.
 type snapshot struct {
-	PC            string      `json:"pc"`
-	Version       string      `json:"version"`
-	PinSet        bool        `json:"pin_set"`
-	SecurityMode  bool        `json:"security_mode"`
-	ReceiveZip    bool        `json:"receive_zip"`
-	Theme         string      `json:"theme"`
-	Address       string      `json:"address"`
-	URL           string      `json:"url"`
-	Folder        string      `json:"folder"`
-	ReceiveFolder string      `json:"receive_folder"`
-	Hotkey        string      `json:"hotkey"`
-	ReceiveHotkey string      `json:"receive_hotkey"`
-	Drop          *batch      `json:"drop"`
-	Shared        []file      `json:"shared"`
-	Received      []file      `json:"received"`
-	Pairs         []pair      `json:"pairs"`
-	Update        *updateInfo `json:"update"`
-	DiscoveryNote string      `json:"discovery_note"`
-	Err           string      `json:"-"`
-	At            time.Time   `json:"-"`
+	PC            string        `json:"pc"`
+	Version       string        `json:"version"`
+	PinSet        bool          `json:"pin_set"`
+	SecurityMode  bool          `json:"security_mode"`
+	ReceiveZip    bool          `json:"receive_zip"`
+	Theme         string        `json:"theme"`
+	Address       string        `json:"address"`
+	URL           string        `json:"url"`
+	Folder        string        `json:"folder"`
+	ReceiveFolder string        `json:"receive_folder"`
+	Hotkey        string        `json:"hotkey"`
+	ReceiveHotkey string        `json:"receive_hotkey"`
+	Drop          *batch        `json:"drop"`
+	Shared        []file        `json:"shared"`
+	Received      []file        `json:"received"`
+	Pairs         []pair        `json:"pairs"`
+	Update        *updateInfo   `json:"update"`
+	DiscoveryNote string        `json:"discovery_note"`
+	Hotspot       hotspotStatus `json:"hotspot"`
+	Err           string        `json:"-"`
+	At            time.Time     `json:"-"`
+}
+
+// hotspotStatus is the loopback-only direct network status. The password is
+// painted in Settings because the person at the PC must type it on the phone;
+// it never appears in a phone page or in a QR URL.
+type hotspotStatus struct {
+	Available bool   `json:"available"`
+	State     string `json:"state"`
+	SSID      string `json:"ssid"`
+	Password  string `json:"password"`
+	Address   string `json:"address"`
+	Clients   int    `json:"clients"`
+	Owned     bool   `json:"owned"`
+	Stale     bool   `json:"stale"`
+	Note      string `json:"note"`
 }
 
 // updateInfo is the slice of the release check the window paints. The server
@@ -322,12 +341,17 @@ type updateInfo struct {
 // batch is the open PC-to-phone drop the server is holding. The window adopts
 // it, so a batch made by the hotkey or the tray shows up in the Send tab too.
 type batch struct {
-	ID        string    `json:"id"`
-	Count     int       `json:"count"`
-	ExpiresAt time.Time `json:"expiresAt"`
-	Scanned   bool      `json:"scanned"`
-	Unlocked  bool      `json:"unlocked"`
-	Devices   int       `json:"devices"`
+	ID         string         `json:"id"`
+	Count      int            `json:"count"`
+	ExpiresAt  time.Time      `json:"expiresAt"`
+	Scanned    bool           `json:"scanned"`
+	Unlocked   bool           `json:"unlocked"`
+	Devices    int            `json:"devices"`
+	Claims     int            `json:"claims"`
+	Done       bool           `json:"done"`
+	SentBytes  int64          `json:"sentBytes"`
+	TotalBytes int64          `json:"totalBytes"`
+	Connection connectionInfo `json:"connection"`
 }
 
 type file struct {
@@ -348,12 +372,17 @@ type pair struct {
 
 // drop is the current PC→phone batch.
 type drop struct {
-	id       string
-	expires  time.Time
-	count    int
-	scanned  bool
-	unlocked bool
-	devices  int
+	id         string
+	expires    time.Time
+	count      int
+	scanned    bool
+	unlocked   bool
+	devices    int
+	claims     int
+	done       bool
+	sent       int64
+	total      int64
+	connection connectionInfo
 }
 
 // receiveFile is one staged photo as /api/receive reports it. The server
@@ -371,10 +400,11 @@ type receiveFile struct {
 // one named type makes a server change (files used to be bare strings) a test
 // failure here instead of a Save button that never appears.
 type receiveState struct {
-	State   string        `json:"state"`
-	Files   []receiveFile `json:"files"`
-	Expired bool          `json:"expired"`
-	Scanned bool          `json:"scanned"`
+	State      string         `json:"state"`
+	Files      []receiveFile  `json:"files"`
+	Expired    bool           `json:"expired"`
+	Scanned    bool           `json:"scanned"`
+	Connection connectionInfo `json:"connection"`
 }
 
 // request is the current phone→PC code.
@@ -393,9 +423,17 @@ type request struct {
 	// thumbs is the small contact sheet the receive pane draws while the
 	// originals wait for Save. It is filled asynchronously from the loopback
 	// preview route and never replaces the original bytes.
-	thumbs  []*frame
-	state   string
-	scanned bool
+	thumbs     []*frame
+	state      string
+	scanned    bool
+	connection connectionInfo
+}
+
+// connectionInfo is the transport-independent phase the server publishes. The
+// window only uses it for copy and a colour; it never opens a socket itself.
+type connectionInfo struct {
+	Phase     string `json:"phase"`
+	Transport string `json:"transport"`
 }
 
 // frame is a square of BGRA pixels ready for StretchDIBits.
@@ -886,7 +924,8 @@ func (w *Window) poll() {
 func (w *Window) live() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.send != nil || w.receive != nil || w.busy != "" || w.notice != ""
+	return w.send != nil || w.receive != nil || w.busy != "" || w.notice != "" ||
+		w.state.Hotspot.State == "starting" || w.state.Hotspot.State == "stopping"
 }
 
 // fetch reads /api/state plus the status of whatever code is on screen, and
@@ -961,12 +1000,19 @@ func (w *Window) fetch() bool {
 	switch {
 	case next.Drop != nil && next.Drop.ID != "":
 		if w.send == nil || w.send.id != next.Drop.ID {
-			w.send = &drop{id: next.Drop.ID, count: next.Drop.Count, expires: next.Drop.ExpiresAt}
+			w.send = &drop{id: next.Drop.ID, count: next.Drop.Count, expires: next.Drop.ExpiresAt,
+				claims: next.Drop.Claims, done: next.Drop.Done, sent: next.Drop.SentBytes,
+				total: next.Drop.TotalBytes, connection: next.Drop.Connection}
 			w.qrFor = ""
 			changed = true
 		} else {
 			w.send.count = next.Drop.Count
 			w.send.expires = next.Drop.ExpiresAt
+			w.send.claims = next.Drop.Claims
+			w.send.done = next.Drop.Done
+			w.send.sent = next.Drop.SentBytes
+			w.send.total = next.Drop.TotalBytes
+			w.send.connection = next.Drop.Connection
 		}
 		w.send.scanned = next.Drop.Scanned
 		w.send.unlocked = next.Drop.Unlocked
@@ -1016,6 +1062,21 @@ func (w *Window) fetch() bool {
 			changed = true
 		}
 	}
+	if next.Hotspot.State == "on" && next.Hotspot.SSID != "" && next.Hotspot.Password != "" {
+		key := next.Hotspot.SSID + "\x00" + next.Hotspot.Password
+		w.mu.Lock()
+		need := w.hotspotQRFor != key
+		w.mu.Unlock()
+		if need {
+			if picture := w.image(client, "/api/hotspot/wifi.png"); picture != nil {
+				w.mu.Lock()
+				w.hotspotQR = picture
+				w.hotspotQRFor = key
+				w.mu.Unlock()
+				changed = true
+			}
+		}
+	}
 
 	w.mu.Lock()
 	if next.Update == nil || !next.Update.Available {
@@ -1028,6 +1089,18 @@ func (w *Window) fetch() bool {
 	}
 	dirty := changed || !sameSnapshot(w.state, next)
 	receivedChanged := !reflect.DeepEqual(w.state.Received, next.Received)
+	if next.URL != w.state.URL || next.Hotspot.Address != w.state.Hotspot.Address {
+		// A direct network changes the address inside every QR. Forget the
+		// old image so the next fetch draws the new code instead of leaving
+		// a scan target that is no longer the reachable one.
+		w.qr = nil
+		w.qrFor = ""
+		w.recvQR = nil
+		w.recvID = ""
+		w.hotspotQR = nil
+		w.hotspotQRFor = ""
+		changed = true
+	}
 	w.state = next
 	if receivedChanged || w.receivedIndex == nil || w.receivedIndexLen != len(next.Received) {
 		w.rebuildReceivedIndexLocked()
@@ -1073,16 +1146,24 @@ func sameSnapshot(a, b snapshot) bool {
 	if a.DiscoveryNote != b.DiscoveryNote {
 		return false
 	}
+	if !reflect.DeepEqual(a.Hotspot, b.Hotspot) {
+		return false
+	}
 	return len(a.Shared) == len(b.Shared)
 }
 
 func (r rect) centerY() int32 { return (r.top + r.bottom) / 2 }
 
 type dropStatus struct {
-	Scanned  bool
-	Unlocked bool
-	Devices  int
-	Expired  bool
+	Scanned    bool
+	Unlocked   bool
+	Devices    int
+	Claims     int
+	Done       bool
+	SentBytes  int64
+	TotalBytes int64
+	Connection connectionInfo
+	Expired    bool
 }
 
 // openCodeIDs returns the ids the caller must poll. The window lock must be
@@ -1111,6 +1192,13 @@ func (w *Window) pollDrop(client *http.Client, id string) bool {
 		w.send.scanned = status.Scanned
 		w.send.unlocked = status.Unlocked
 		w.send.devices = status.Devices
+		w.send.claims = status.Claims
+		w.send.done = status.Done
+		w.send.sent = status.SentBytes
+		w.send.total = status.TotalBytes
+		if status.Connection.Phase != "" {
+			w.send.connection = status.Connection
+		}
 		if status.Expired {
 			w.send = nil
 			w.qr = nil
@@ -1124,10 +1212,15 @@ func (w *Window) pollDrop(client *http.Client, id string) bool {
 
 func (w *Window) dropStatus(client *http.Client, id string) (dropStatus, bool) {
 	var body struct {
-		Scanned  bool `json:"scanned"`
-		Unlocked bool `json:"unlocked"`
-		Devices  int  `json:"devices"`
-		Ok       bool `json:"ok"`
+		Scanned    bool           `json:"scanned"`
+		Unlocked   bool           `json:"unlocked"`
+		Devices    int            `json:"devices"`
+		Claims     int            `json:"claims"`
+		Done       bool           `json:"done"`
+		SentBytes  int64          `json:"sentBytes"`
+		TotalBytes int64          `json:"totalBytes"`
+		Connection connectionInfo `json:"connection"`
+		Ok         bool           `json:"ok"`
 	}
 	response, err := client.Get(w.base + "/api/drop/" + id + "/status")
 	if err != nil {
@@ -1140,7 +1233,9 @@ func (w *Window) dropStatus(client *http.Client, id string) (dropStatus, bool) {
 	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
 		return dropStatus{}, false
 	}
-	return dropStatus{Scanned: body.Scanned, Unlocked: body.Unlocked, Devices: body.Devices}, true
+	return dropStatus{Scanned: body.Scanned, Unlocked: body.Unlocked, Devices: body.Devices,
+		Claims: body.Claims, Done: body.Done, SentBytes: body.SentBytes, TotalBytes: body.TotalBytes,
+		Connection: body.Connection}, true
 }
 
 // pollReceive keeps the receive code's state in the window.
@@ -1190,6 +1285,9 @@ func (w *Window) pollReceive(client *http.Client, id string) {
 	w.receive.state = body.State
 	w.receive.scanned = body.Scanned
 	w.receive.files = body.Files
+	if body.Connection.Phase != "" {
+		w.receive.connection = body.Connection
+	}
 	if arrived {
 		// The phone has just finished. Show the receive pane and raise the PC
 		// window so the Save / Discard choice is in front of the person

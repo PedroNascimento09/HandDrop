@@ -111,6 +111,8 @@ func newHarnessWith(t *testing.T, converter storage.Converter, ttl time.Duration
 		t.Fatalf("pairs: %v", err)
 	}
 	srv := New(cfg, sess, store, trusted, pairs, "http://192.168.1.45:8778")
+	// The probe dials a real address; unit tests use a fake hotspot.
+	srv.hotspotProbe = nil
 	t.Cleanup(func() { srv.Close() })
 
 	return &harness{server: srv, sess: sess, store: store, trusted: trusted, pairs: pairs}
@@ -1309,6 +1311,62 @@ func TestDropAssetsAreServed(t *testing.T) {
 	}
 }
 
+// The PC card must not guess the handshake from a timer. Its status follows
+// the same code the phone used, from waiting to connected to the save handoff.
+func TestDropConnectionPhaseFollowsTheHandshake(t *testing.T) {
+	h := newHarness(t)
+	form, contentType := multipartPhoto(t, "phase.png", pngBytes)
+	created := h.local(http.MethodPost, "/api/drop", form, map[string]string{"Content-Type": contentType})
+	if created.Code != http.StatusOK {
+		t.Fatalf("create drop: %d %s", created.Code, created.Body.String())
+	}
+	var body struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(created.Body.Bytes(), &body); err != nil || body.ID == "" {
+		t.Fatalf("drop id: %v %s", err, created.Body.String())
+	}
+
+	phase := func() (string, string) {
+		rec := h.local(http.MethodGet, "/api/drop/"+body.ID+"/status", nil, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("drop status: %d %s", rec.Code, rec.Body.String())
+		}
+		var status struct {
+			Connection struct {
+				Phase     string `json:"phase"`
+				Transport string `json:"transport"`
+			} `json:"connection"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
+			t.Fatalf("drop status json: %v", err)
+		}
+		return status.Connection.Phase, status.Connection.Transport
+	}
+
+	if got, transport := phase(); got != "waiting" || transport != "" {
+		t.Fatalf("fresh drop = %q / %q, want waiting without a transport", got, transport)
+	}
+	if scanned := h.request(http.MethodPost, "/d/"+body.ID+"/scan", nil, nil); scanned.Code != http.StatusOK {
+		t.Fatalf("scan: %d %s", scanned.Code, scanned.Body.String())
+	}
+	if got, transport := phase(); got != "connected" || transport != "local" {
+		t.Fatalf("scanned drop = %q / %q, want connected over local", got, transport)
+	}
+	if claimed := h.request(http.MethodPost, "/d/"+body.ID+"/claim", nil, nil); claimed.Code != http.StatusOK {
+		t.Fatalf("claim: %d %s", claimed.Code, claimed.Body.String())
+	}
+	if got, transport := phase(); got != "handoff" || transport != "local" {
+		t.Fatalf("claimed drop = %q / %q, want handoff over local", got, transport)
+	}
+	if delivered := h.request(http.MethodPost, "/d/"+body.ID+"/done", nil, nil); delivered.Code != http.StatusOK {
+		t.Fatalf("done: %d %s", delivered.Code, delivered.Body.String())
+	}
+	if got, transport := phase(); got != "done" || transport != "local" {
+		t.Fatalf("delivered drop = %q / %q, want done over local", got, transport)
+	}
+}
+
 func TestReceiveQRRoundTrip(t *testing.T) {
 	h := newHarness(t)
 
@@ -1327,6 +1385,10 @@ func TestReceiveQRRoundTrip(t *testing.T) {
 	if body["expiresAt"] == nil {
 		t.Fatal("receive code has no deadline")
 	}
+	fresh := h.local(http.MethodGet, "/api/receive/"+id, nil, nil)
+	if !strings.Contains(fresh.Body.String(), "\"phase\":\"waiting\"") {
+		t.Fatalf("fresh receive connection did not wait: %s", fresh.Body.String())
+	}
 
 	page := h.request(http.MethodGet, "/r/"+id, nil, nil)
 	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Send photos") {
@@ -1336,6 +1398,10 @@ func TestReceiveQRRoundTrip(t *testing.T) {
 	state := h.request(http.MethodGet, "/r/"+id+"/state", nil, nil)
 	if state.Code != http.StatusOK || !strings.Contains(state.Body.String(), "\"open\"") {
 		t.Fatalf("fresh receive state: %d %s", state.Code, state.Body.String())
+	}
+	if !strings.Contains(state.Body.String(), "\"phase\":\"connected\"") ||
+		!strings.Contains(state.Body.String(), "\"transport\":\"local\"") {
+		t.Fatalf("opened receive connection did not become local: %s", state.Body.String())
 	}
 
 	qr := h.local(http.MethodGet, "/api/receive/"+id+"/qr.png", nil, nil)
@@ -1358,6 +1424,9 @@ func TestReceiveQRRoundTrip(t *testing.T) {
 	poll := h.local(http.MethodGet, "/api/receive/"+id, nil, nil)
 	if poll.Code != http.StatusOK || !strings.Contains(poll.Body.String(), "\"pending\"") {
 		t.Fatalf("receive did not become pending: %d %s", poll.Code, poll.Body.String())
+	}
+	if !strings.Contains(poll.Body.String(), "\"phase\":\"ready\"") {
+		t.Fatalf("received files did not reach the ready phase: %s", poll.Body.String())
 	}
 
 	var finished map[string]any
