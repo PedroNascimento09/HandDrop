@@ -76,6 +76,8 @@ var (
 	procGetDC                  = user32.NewProc("GetDC")
 	procReleaseDC              = user32.NewProc("ReleaseDC")
 	procPrintWindow            = user32.NewProc("PrintWindow")
+	procMonitorFromWindow      = user32.NewProc("MonitorFromWindow")
+	procGetMonitorInfo         = user32.NewProc("GetMonitorInfoW")
 	procGetProcessDpiAware     = shcore.NewProc("GetProcessDpiAwareness")
 	procVirtualAllocEx         = kernel32.NewProc("VirtualAllocEx")
 	procVirtualFreeEx          = kernel32.NewProc("VirtualFreeEx")
@@ -88,6 +90,7 @@ const (
 	wmCommand               = 0x0111
 	wmDropFile              = 0x0233
 	wmLButtonUp             = 0x0202
+	monitorDefaultToNearest = 2
 	th32csSnap              = 0x00000002
 	queryLimitedInformation = 0x1000
 	dibRgbColors            = 0
@@ -134,6 +137,13 @@ func main() {
 	var folders pathsFlag
 	flag.Var(&folders, "folder", "folder to drop on the window (repeatable)")
 	flag.Parse()
+
+	// Every measurement below reads the app's rectangles in physical pixels.
+	// Without this, Windows virtualises those reads on a scaled display and
+	// an 880x690 client comes back as 704x552 at 125%.
+	if procSetDpiAwarenessCtx.Find() == nil {
+		procSetDpiAwarenessCtx.Call(perMonitorAwareV2)
+	}
 
 	probeScale = *scale
 	failures := 0
@@ -763,6 +773,26 @@ func sendDpiChange(window syscall.Handle, pid uint32, dpi int32, suggested rect)
 	return nil
 }
 
+// parkToMonitorCorner moves the window to the top-left corner of the monitor
+// it is already on, keeping its size. The capture needs the frame on screen,
+// but parking at the virtual origin would drag the window onto another display
+// and hand the app a real display change in the middle of a simulated one.
+func parkToMonitorCorner(window syscall.Handle) {
+	monitor, _, _ := procMonitorFromWindow.Call(uintptr(window), monitorDefaultToNearest)
+	if monitor == 0 {
+		return
+	}
+	var info [10]int32
+	info[0] = 40
+	if ok, _, _ := procGetMonitorInfo.Call(monitor, uintptr(unsafe.Pointer(&info[0]))); ok == 0 {
+		return
+	}
+	// info[5], info[6] are the work area's left and top.
+	procSetWindowPos.Call(uintptr(window), 0,
+		uintptr(info[5]), uintptr(info[6]), 0, 0,
+		swpNoZOrder|swpNoActivate|swpNoSize)
+}
+
 // clientRect is the client area in pixels, in screen-independent device pixels.
 func clientRect(window syscall.Handle) rect {
 	var client rect
@@ -859,11 +889,13 @@ func checkDpiSeries(window syscall.Handle, pid uint32, series, shots string, pas
 				step, gotW, gotH, wantW, wantH)
 		}
 
-		// Park the window in the top-left corner before the capture: a window
-		// that hangs off the desktop is only composited as far as the screen
-		// goes, and the picture has to show the frame, not the desktop.
-		procSetWindowPos.Call(uintptr(window), 0, 0, 0, 0, 0,
-			swpNoZOrder|swpNoActivate|swpNoSize)
+		// Park the window in the top-left corner of the monitor it is on
+		// before the capture: a window that hangs off the desktop is only
+		// composited as far as the screen goes, and the picture has to show
+		// the frame, not the desktop. Moving it to another monitor would
+		// hand Windows a real display change on top of the simulated one,
+		// so the corner comes from the window's own monitor, never (0,0).
+		parkToMonitorCorner(window)
 		time.Sleep(150 * time.Millisecond)
 
 		path := ""
@@ -1266,7 +1298,10 @@ func checkReceive(client *http.Client, base string) error {
 		return errors.New("the save returned no file")
 	}
 
-	path := filepath.Join(saved.Folder, saved.Received[0].Name)
+	// The save answers with the whole arrivals history, oldest first, and an
+	// earlier probe run already swept its own file away. The file this run
+	// just placed is the last entry, never the first.
+	path := filepath.Join(saved.Folder, saved.Received[len(saved.Received)-1].Name)
 	stored, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("could not read the saved file: %w", err)
