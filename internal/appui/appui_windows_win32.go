@@ -15,33 +15,46 @@ var (
 	shell32  = syscall.NewLazyDLL("shell32.dll")
 	comdlg32 = syscall.NewLazyDLL("comdlg32.dll")
 
-	procRegisterClassExW    = user32.NewProc("RegisterClassExW")
-	procCreateWindowExW     = user32.NewProc("CreateWindowExW")
-	procDefWindowProcW      = user32.NewProc("DefWindowProcW")
-	procGetMessageW         = user32.NewProc("GetMessageW")
-	procTranslateMessage    = user32.NewProc("TranslateMessage")
-	procDispatchMessageW    = user32.NewProc("DispatchMessageW")
-	procPostQuitMessage     = user32.NewProc("PostQuitMessage")
-	procPostMessageW        = user32.NewProc("PostMessageW")
-	procSendMessageW        = user32.NewProc("SendMessageW")
-	procGetWindowRect       = user32.NewProc("GetWindowRect")
-	procDestroyWindow       = user32.NewProc("DestroyWindow")
-	procBeginPaint          = user32.NewProc("BeginPaint")
-	procEndPaint            = user32.NewProc("EndPaint")
-	procInvalidateRect      = user32.NewProc("InvalidateRect")
-	procGetClientRect       = user32.NewProc("GetClientRect")
-	procDrawTextW           = user32.NewProc("DrawTextW")
-	procFillRect            = user32.NewProc("FillRect")
-	procFrameRect           = user32.NewProc("FrameRect")
-	procLoadCursorW         = user32.NewProc("LoadCursorW")
-	procFindWindowW         = user32.NewProc("FindWindowW")
-	procShowWindow          = user32.NewProc("ShowWindow")
-	procSetForegroundWindow = user32.NewProc("SetForegroundWindow")
-	procSwitchToThisWindow  = user32.NewProc("SwitchToThisWindow")
+	procRegisterClassExW           = user32.NewProc("RegisterClassExW")
+	procCreateWindowExW            = user32.NewProc("CreateWindowExW")
+	procDefWindowProcW             = user32.NewProc("DefWindowProcW")
+	procGetMessageW                = user32.NewProc("GetMessageW")
+	procTranslateMessage           = user32.NewProc("TranslateMessage")
+	procDispatchMessageW           = user32.NewProc("DispatchMessageW")
+	procPostQuitMessage            = user32.NewProc("PostQuitMessage")
+	procPostMessageW               = user32.NewProc("PostMessageW")
+	procSendMessageW               = user32.NewProc("SendMessageW")
+	procGetWindowRect              = user32.NewProc("GetWindowRect")
+	procDestroyWindow              = user32.NewProc("DestroyWindow")
+	procBeginPaint                 = user32.NewProc("BeginPaint")
+	procEndPaint                   = user32.NewProc("EndPaint")
+	procInvalidateRect             = user32.NewProc("InvalidateRect")
+	procUpdateWindow               = user32.NewProc("UpdateWindow")
+	procSetWindowRgn               = user32.NewProc("SetWindowRgn")
+	procGetClientRect              = user32.NewProc("GetClientRect")
+	procDrawTextW                  = user32.NewProc("DrawTextW")
+	procFillRect                   = user32.NewProc("FillRect")
+	procFrameRect                  = user32.NewProc("FrameRect")
+	procLoadCursorW                = user32.NewProc("LoadCursorW")
+	procFindWindowW                = user32.NewProc("FindWindowW")
+	procShowWindow                 = user32.NewProc("ShowWindow")
+	procSetForegroundWindow        = user32.NewProc("SetForegroundWindow")
+	procSwitchToThisWindow         = user32.NewProc("SwitchToThisWindow")
+	procIsIconic                   = user32.NewProc("IsIconic")
+	procIsWindowVisible            = user32.NewProc("IsWindowVisible")
+	procSetLayeredWindowAttributes = user32.NewProc("SetLayeredWindowAttributes")
+	procSetTimer                   = user32.NewProc("SetTimer")
+	procKillTimer                  = user32.NewProc("KillTimer")
+	procGetWindowLongPtrW          = user32.NewProc("GetWindowLongPtrW")
+	procSetWindowLongPtrW          = user32.NewProc("SetWindowLongPtrW")
+	procScreenToClient             = user32.NewProc("ScreenToClient")
+	procIsZoomed                   = user32.NewProc("IsZoomed")
+	procMonitorFromWindow          = user32.NewProc("MonitorFromWindow")
+	procGetMonitorInfoW            = user32.NewProc("GetMonitorInfoW")
+	procCreateIconIndirect         = user32.NewProc("CreateIconIndirect")
 
 	procSetWindowPos          = user32.NewProc("SetWindowPos")
 	procSystemParametersInfoW = user32.NewProc("SystemParametersInfoW")
-	procAdjustWindowRectEx    = user32.NewProc("AdjustWindowRectEx")
 	procGetDC                 = user32.NewProc("GetDC")
 	procReleaseDC             = user32.NewProc("ReleaseDC")
 	procSetProcessDPIAware    = user32.NewProc("SetProcessDPIAware")
@@ -61,6 +74,9 @@ var (
 	procCreateCompatibleDC     = gdi32.NewProc("CreateCompatibleDC")
 	procCreateDIBSection       = gdi32.NewProc("CreateDIBSection")
 	procCreateCompatibleBitmap = gdi32.NewProc("CreateCompatibleBitmap")
+	procCreateBitmap           = gdi32.NewProc("CreateBitmap")
+	procCreateRoundRectRgn     = gdi32.NewProc("CreateRoundRectRgn")
+	procSetBitmapBits          = gdi32.NewProc("SetBitmapBits")
 	procSelectObject           = gdi32.NewProc("SelectObject")
 	procDeleteObject           = gdi32.NewProc("DeleteObject")
 	procDeleteDC               = gdi32.NewProc("DeleteDC")
@@ -131,6 +147,21 @@ type textMetric struct {
 	pitchAndFamily   byte
 	charSet          byte
 	faceName         [32]uint16
+}
+
+type iconInfo struct {
+	fIcon    int32
+	xHotspot uint32
+	yHotspot uint32
+	hbmMask  syscall.Handle
+	hbmColor syscall.Handle
+}
+
+type monitorInfo struct {
+	size    uint32
+	monitor rect
+	work    rect
+	flags   uint32
 }
 
 type bitmapInfo struct {

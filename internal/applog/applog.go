@@ -47,7 +47,10 @@ func Setup(configPath string) (string, error) {
 	path = target
 	mu.Unlock()
 
-	log.SetOutput(io.MultiWriter(os.Stderr, opened))
+	// File first: a GUI-subsystem launch can have an invalid stderr handle,
+	// and MultiWriter stops at the first writer that fails. The file must
+	// still receive every line even when there is no console to echo to.
+	log.SetOutput(io.MultiWriter(opened, os.Stderr))
 	log.SetFlags(log.LstdFlags)
 	return target, nil
 }

@@ -16,24 +16,36 @@ import (
 // webby. GDI has no CSS, so the tokens are written out here, in design units;
 // gdiZoom turns them into the display's pixels once per frame.
 var (
-	ink         = rgb(0x18, 0x21, 0x1b)
-	inkSoft     = rgb(0x3e, 0x4a, 0x41)
-	muted       = rgb(0x5d, 0x69, 0x5f)
-	paper       = rgb(0xef, 0xed, 0xe6)
-	paper2      = rgb(0xf8, 0xf6, 0xf0)
-	paper3      = rgb(0xe5, 0xe1, 0xd7)
-	rule        = rgb(0xd5, 0xd1, 0xc6)
-	ruleStrong  = rgb(0xaa, 0xa7, 0x9a)
-	accent      = rgb(0x2f, 0x5b, 0x4a)
-	accentPress = rgb(0x24, 0x47, 0x39)
-	ok          = rgb(0x2f, 0x6b, 0x4d)
-	bad         = rgb(0x8d, 0x3e, 0x3e)
+	ink         = rgb(0x13, 0x22, 0x1a)
+	inkSoft     = rgb(0x34, 0x45, 0x3b)
+	muted       = rgb(0x5c, 0x68, 0x5d)
+	paper       = rgb(0xf2, 0xee, 0xe3)
+	paper2      = rgb(0xfc, 0xfa, 0xf3)
+	paper3      = rgb(0xe8, 0xe2, 0xd3)
+	rule        = rgb(0xdd, 0xd7, 0xc8)
+	ruleStrong  = rgb(0xb8, 0xb2, 0xa1)
+	accent      = rgb(0x1f, 0x5e, 0x43)
+	accentPress = rgb(0x15, 0x45, 0x33)
+	accentWash  = rgb(0xe3, 0xed, 0xe4)
+	accentSoft  = rgb(0xb7, 0xcd, 0xbd)
+	ok          = rgb(0x2c, 0x7a, 0x52)
+	bad         = rgb(0x9b, 0x3a, 0x32)
 	white       = rgb(0xff, 0xff, 0xff)
+	// shadow is drawn under every raised card. It is a real shadow in both
+	// rooms; blending toward ink in the dark palette used to turn it into a
+	// pale halo around every panel.
+	shadow = rgb(0xd9, 0xd3, 0xc6)
+
+	// backdropTop and backdropBottom give the page a soft paper fall without
+	// a flat wall of one colour behind the cards.
+	backdropTop    = rgb(0xf5, 0xf1, 0xe7)
+	backdropBottom = rgb(0xee, 0xe8, 0xdb)
 )
 
 const (
-	cardRadius   = 9
-	buttonRadius = 4
+	cardRadius   = 16
+	buttonRadius = 9
+	chipRadius   = 999
 	tapHeight    = 44
 
 	// qrSide is the printed code's edge in design units.
@@ -78,16 +90,18 @@ func (w *Window) mark(name string, value int32) {
 }
 
 type windowFonts struct {
-	brand    syscall.Handle
-	display  syscall.Handle
-	italic   syscall.Handle
-	lead     syscall.Handle
-	mid      syscall.Handle
-	body     syscall.Handle
-	bodyBold syscall.Handle
-	mono     syscall.Handle
-	monoBold syscall.Handle
-	tab      syscall.Handle
+	brand     syscall.Handle
+	display   syscall.Handle
+	italic    syscall.Handle
+	lead      syscall.Handle
+	mid       syscall.Handle
+	body      syscall.Handle
+	bodyBold  syscall.Handle
+	small     syscall.Handle
+	smallBold syscall.Handle
+	mono      syscall.Handle
+	monoBold  syscall.Handle
+	tab       syscall.Handle
 }
 
 // surface is the off-screen bitmap every frame is composed into. Reusing it is
@@ -134,28 +148,30 @@ func (w *Window) ensureFonts(zoom float64) {
 		}
 		return value
 	}
-	// Newsreader is a web font; Georgia is the closest thing Windows already
-	// has, so the whole window speaks it: headings, labels, chips, switches
-	// and the small tracked lines. One voice everywhere is what keeps the
-	// window from reading as two different apps.
+	// Two voices: Georgia for the printed headings and the wordmark, Segoe UI
+	// for everything a person reads or clicks. Georgia is the closest face
+	// Windows ships to the web page's Newsreader; Segoe is what makes the
+	// window feel like an app instead of a scanned leaflet.
 	//
 	// Every weight below has a real face on the machine: GDI only switches to
-	// the bold cut at 700, so asking Georgia for 600 would make Windows smear
-	// the regular one, which is what turned small text fuzzy.
+	// the bold cut at 700, so asking Segoe for 600 is the semibold cut, which
+	// stays crisp at ten pixels where a smeared bold would not.
 	w.fonts.brand = makeFont(size(21), fwBold, false, "Georgia")
-	w.fonts.display = makeFont(size(30), fwNormal, false, "Georgia")
-	w.fonts.italic = makeFont(size(30), fwNormal, true, "Georgia")
-	w.fonts.lead = makeFont(size(26), fwNormal, false, "Georgia")
-	w.fonts.mid = makeFont(size(19), fwNormal, false, "Georgia")
-	w.fonts.body = makeFont(size(14), fwNormal, false, "Georgia")
-	w.fonts.bodyBold = makeFont(size(14), fwBold, false, "Georgia")
-	w.fonts.mono = makeFont(size(11), fwNormal, false, "Georgia")
-	w.fonts.monoBold = makeFont(size(11), fwBold, false, "Georgia")
-	w.fonts.tab = makeFont(size(11), fwBold, false, "Georgia")
+	w.fonts.display = makeFont(size(34), fwNormal, false, "Georgia")
+	w.fonts.italic = makeFont(size(34), fwNormal, true, "Georgia")
+	w.fonts.lead = makeFont(size(27), fwNormal, false, "Georgia")
+	w.fonts.mid = makeFont(size(20), fwNormal, false, "Georgia")
+	w.fonts.body = makeFont(size(14), fwNormal, false, "Segoe UI")
+	w.fonts.bodyBold = makeFont(size(13), fwSemibold, false, "Segoe UI")
+	w.fonts.small = makeFont(size(12), fwNormal, false, "Segoe UI")
+	w.fonts.smallBold = makeFont(size(12), fwSemibold, false, "Segoe UI")
+	w.fonts.mono = makeFont(size(10), fwSemibold, false, "Segoe UI")
+	w.fonts.monoBold = makeFont(size(10), fwBold, false, "Segoe UI")
+	w.fonts.tab = makeFont(size(11), fwSemibold, false, "Segoe UI")
 	w.fontScale = zoom
 
-	// The page sets its mono labels apart with letter-spacing; without it the
-	// small caps read as a grey smear at this size.
+	// The page sets its small labels apart with letter-spacing; without it the
+	// tracked lines read as a grey smear at this size.
 	tracking := devicePixels(1, zoom)
 	if tracking < 1 {
 		tracking = 1
@@ -168,7 +184,8 @@ func (w *Window) ensureFonts(zoom float64) {
 func (w *Window) dropFonts() {
 	for _, font := range []syscall.Handle{
 		w.fonts.brand, w.fonts.display, w.fonts.italic, w.fonts.lead, w.fonts.mid,
-		w.fonts.body, w.fonts.bodyBold, w.fonts.mono, w.fonts.monoBold, w.fonts.tab,
+		w.fonts.body, w.fonts.bodyBold, w.fonts.small, w.fonts.smallBold,
+		w.fonts.mono, w.fonts.monoBold, w.fonts.tab,
 	} {
 		if font != 0 {
 			procDeleteObject.Call(uintptr(font))
@@ -329,7 +346,6 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 		audit.client = rect{0, 0, width, height}
 		audit.flags["zoom"] = int32(math.Round(zoom * 100))
 	}
-	fillPixels(dc, rect{0, 0, width, height}, paper)
 
 	w.mu.Lock()
 	w.lastClient = rect{0, 0, width, height}
@@ -343,8 +359,13 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 	notice := w.notice
 	noticeBad := w.noticeBad
 	busy := w.busy
+	updatePrompt := w.updatePrompt
 	w.hits = w.hits[:0]
 	w.mu.Unlock()
+
+	applyPalette(state.Theme == "dark")
+	w.updateFrameDecor(state.Theme)
+	backdrop(dc, width, height)
 
 	designW := int32(math.Round(float64(width) / zoom))
 	designH := int32(math.Round(float64(height) / zoom))
@@ -353,7 +374,7 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 	w.masthead(dc, designW, state)
 	w.tabs(dc, designW, margin, view)
 
-	box := rect{margin, 142, designW - margin, designH - 58}
+	box := rect{margin, 126, designW - margin, designH - 58}
 	if box.right > box.left && box.bottom > box.top {
 		switch view {
 		case paneReceive:
@@ -370,15 +391,35 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 		message = busy
 	}
 	w.footer(dc, designW, designH, margin, message, noticeBad && busy == "")
+	if updatePrompt && state.Update != nil {
+		w.updateDialog(dc, designW, designH, *state.Update, busy)
+	}
+}
+
+// backdrop lays a gentle vertical gradient over the client. It is drawn in
+// bands, which is free next to a repaint and stops the page from reading as a
+// flat beige wall behind the cards.
+func backdrop(hdc uintptr, width, height int32) {
+	const bands = 48
+	for i := int32(0); i < bands; i++ {
+		share := float64(i) / float64(bands-1)
+		fillPixels(hdc, rect{0, height * i / bands, width, height * (i + 1) / bands},
+			blendColors(backdropTop, backdropBottom, share))
+	}
 }
 
 // footer is the small print. On a narrow window the right-hand promise is the
 // first thing to go, so the notice keeps its room instead of being clipped.
 func (w *Window) footer(hdc uintptr, width, height, margin int32, message string, failed bool) {
-	line := rect{margin, height - 44, width - margin, height - 20}
+	line := rect{margin, height - 44, width - margin, height - 18}
+	fill(hdc, rect{margin, height - 54, width - margin, height - 53}, rule)
 	ink := accent
 	if failed {
 		ink = bad
+	}
+	if message != "" {
+		circle(hdc, line.left+2, line.top+11, 3, ink)
+		line.left += 12
 	}
 	w.mark("footer-right", boolValue(footerRightFits(width)))
 	if footerRightFits(width) {
@@ -396,96 +437,141 @@ func (w *Window) footer(hdc uintptr, width, height, margin int32, message string
 		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 }
 
+// updateDialog is the only modal in the window: a quiet release slip that sits
+// above the panes. The background is deliberately not dimmed with a fake
+// translucent wash; GDI has no alpha here, and a solid veil would look heavier
+// than the card itself. The shadow and the blocked pane clicks carry the
+// modal state instead.
+func (w *Window) updateDialog(hdc uintptr, width, height int32, info updateInfo, busy string) {
+	const dialogW, dialogH = int32(424), int32(246)
+	left := (width - dialogW) / 2
+	top := (height - dialogH) / 2
+	card := rect{left, top, left + dialogW, top + dialogH}
+	raisedPanel(hdc, card, paper2, ruleStrong, 18)
+	fill(hdc, rect{card.left + 18, card.top, card.right - 18, card.top + 3}, accent)
+
+	drawText(hdc, "UPDATE READY", rect{card.left + 26, card.top + 20, card.right - 92, card.top + 36},
+		w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
+	drawText(hdc, "HandDrop "+info.Version, rect{card.left + 26, card.top + 42, card.right - 90, card.top + 78},
+		w.fonts.display, ink, dtSingleLine|dtVCenter|dtNoPrefix)
+	drawText(hdc, "CURRENT  v"+info.Current, rect{card.left + 26, card.top + 82, card.right - 90, card.top + 98},
+		w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtNoPrefix)
+
+	brandMark(hdc, rect{card.right - 78, card.top + 22, card.right - 32, card.top + 60})
+
+	drawText(hdc, "A newer build is ready to install. Your photos, settings and shortcuts stay exactly where they are.",
+		rect{card.left + 26, card.top + 108, card.right - 26, card.top + 156},
+		w.fonts.body, inkSoft, dtWordBreak|dtNoPrefix)
+
+	fill(hdc, rect{card.left + 26, card.top + 168, card.right - 26, card.top + 169}, rule)
+	button := rect{card.left + 26, card.top + 184, card.left + 176, card.top + 224}
+	if busy == "" {
+		w.button(hdc, "update:now", button, "Update now", true)
+	} else {
+		panel(hdc, button, accentWash, accentSoft, buttonRadius)
+		drawText(hdc, "WORKING…", rect{button.left, button.top, button.right, button.bottom},
+			w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+	}
+	w.textButton(hdc, "update:later", rect{button.right + 24, button.top, button.right + 126, button.bottom}, "Not now")
+}
+
 // masthead is the brand line: the mark, the name, the edition and the status.
 func (w *Window) masthead(hdc uintptr, width int32, state snapshot) {
 	const left = int32(32)
 
-	mark := rect{left, 18, left + 34, 52}
+	mark := rect{left - 2, 11, left + 32, 45}
 	brandMark(hdc, deviceRect(mark))
 
-	drawText(hdc, "HandDrop", rect{left + 48, 16, left + 260, 40}, w.fonts.brand, ink, dtSingleLine|dtVCenter|dtNoPrefix)
-	drawText(hdc, "PHONE AND PC · NO APP ON THE PHONE", rect{left + 48, 40, left + 440, 56}, w.fonts.monoBold, muted,
+	drawText(hdc, "HandDrop", rect{left + 42, 8, left + 314, 48}, w.fonts.brand, ink,
 		dtSingleLine|dtVCenter|dtNoPrefix)
 
-	// The edition sits alone at the right edge; the brand line carries no
-	// status badge.
-	if label := "v" + state.Version; label != "" {
-		right := width - 32
-		wide := textWidth(hdc, label, w.fonts.monoBold)
-		box := rect{right - wide, 24, right, 48}
-		if box.left > left+460 {
-			drawText(hdc, label, box, w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtRight|dtNoPrefix)
-		}
-	}
+	// The right end of this strip is the window caption: a quiet version, the
+	// theme switch and the three window buttons. The old tagline and status
+	// pill made the masthead read like three competing headers; the mark and
+	// the wordmark are enough identity for the app itself.
+	w.brandChrome(hdc, width, state)
 
-	fill(hdc, rect{left, 62, width - 32, 64}, ink)
+	fill(hdc, rect{left, 56, width - 32, 57}, ruleStrong)
 }
 
-// tabs are tracked labels over a rule, the active one underlined in accent.
+// tabs are a segmented row of pills: the open pane is a dark chip, so the
+// window says where you are before it says anything else.
 func (w *Window) tabs(hdc uintptr, width, margin int32, view pane) {
 	x := margin
 	for _, item := range []pane{paneSend, paneReceive, paneSettings} {
 		label := strings.ToUpper(item.name())
-		wide := textWidth(hdc, label, w.fonts.tab)
-		box := rect{x, 74, x + wide + 20, 118}
-		color := muted
-		if item == view {
-			color = ink
+		wide := textWidth(hdc, label, w.fonts.tab) + 36
+		box := rect{x, 66, x + wide, 102}
+		id := "tab:" + strings.ToLower(item.name())
+		switch {
+		case item == view:
+			panel(hdc, box, accent, accent, chipRadius)
+			drawText(hdc, label, rect{box.left + 18, box.top, box.right - 18, box.bottom}, w.fonts.tab, paper2,
+				dtSingleLine|dtVCenter|dtNoPrefix)
+		case w.hover == id:
+			panel(hdc, box, accentWash, accentWash, chipRadius)
+			drawText(hdc, label, rect{box.left + 18, box.top, box.right - 18, box.bottom}, w.fonts.tab, accent,
+				dtSingleLine|dtVCenter|dtNoPrefix)
+		default:
+			drawText(hdc, label, rect{box.left + 18, box.top, box.right - 18, box.bottom}, w.fonts.tab, muted,
+				dtSingleLine|dtVCenter|dtNoPrefix)
 		}
-		drawText(hdc, label, box, w.fonts.tab, color, dtSingleLine|dtVCenter|dtNoPrefix)
-		if item == view {
-			fill(hdc, rect{x, 116, x + wide + 20, 118}, accent)
-		}
-		w.hit("tab:"+strings.ToLower(item.name()), box)
-		x += wide + 52
+		w.hit(id, box)
+		x += wide + 8
 	}
-	fill(hdc, rect{margin, 118, width - 32, 119}, rule)
+	fill(hdc, rect{margin, 112, width - 32, 113}, rule)
 }
 
 func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, drop *drop, code *frame, busy string) {
 	total := box.right - box.left
-	asideGap := int32(40)
 
 	if drop == nil {
 		// Two columns while there is room for both; the sheet takes the full
 		// width on a narrow window instead of squeezing the aside.
-		cardRight := box.right
 		showAside := asideFits(total)
 		w.mark("aside", boolValue(showAside))
+		cardWidth := total
 		if showAside {
-			cardRight = box.right - 340 - asideGap
+			cardWidth = total - 400
+			if cardWidth > 660 {
+				cardWidth = 660
+			}
 		}
-		card := rect{box.left, box.top + 6, cardRight, box.top + 300}
+		origin := box.left
+		if showAside {
+			origin += (total - (cardWidth + 40 + 340)) / 2
+		}
+		card := rect{origin, box.top + 4, origin + cardWidth, box.top + 314}
 		w.dropCard(hdc, card)
 
-		line := rect{box.left, box.top + 318, cardRight, box.top + 342}
-		prefix := "IN EXPLORER: SELECT PHOTOS, THEN PRESS"
+		line := rect{origin, card.bottom + 18, card.right, card.bottom + 42}
+		prefix := "SELECT IN EXPLORER, THEN PRESS"
 		prefixWide := textWidth(hdc, prefix, w.fonts.monoBold)
-		keyWidth := textWidth(hdc, state.Hotkey, w.fonts.monoBold) + 20
-		keyX := line.left + prefixWide + 8
-		if keyX+keyWidth > cardRight {
-			keyX = cardRight - keyWidth
-			prefixWide = keyX - 8 - line.left
+		keyWidth := textWidth(hdc, state.Hotkey, w.fonts.monoBold) + 24
+		keyX := line.left + prefixWide + 10
+		if keyX+keyWidth > card.right {
+			keyX = card.right - keyWidth
+			prefixWide = keyX - 10 - line.left
 		}
 		drawText(hdc, prefix, rect{line.left, line.top, line.left + prefixWide, line.bottom}, w.fonts.monoBold, muted,
 			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-		panel(hdc, rect{keyX, line.top + 2, keyX + keyWidth, line.bottom - 2}, paper2, ruleStrong, 2)
+		panel(hdc, rect{keyX, line.top + 3, keyX + keyWidth, line.bottom - 1}, paper2, ruleStrong, 6)
 		drawText(hdc, state.Hotkey, rect{keyX, line.top, keyX + keyWidth, line.bottom}, w.fonts.monoBold, ink,
 			dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 
 		if showAside {
-			w.howItWorks(hdc, rect{cardRight + asideGap, box.top + 6, box.right, box.top + 336}, state)
+			w.howItWorks(hdc, rect{card.right + 40, box.top + 4, card.right + 380, card.bottom}, state)
 		}
-		w.arrivals(hdc, rect{box.left, box.top + 372, box.right, box.bottom}, state)
+		w.arrivals(hdc, rect{box.left, card.bottom + 58, box.right, box.bottom}, state)
 		return
 	}
 
 	// A live drop is one card and nothing else: the code, its countdown and a
 	// way out. The window chrome stays; the pane does not compete with the
 	// thing the phone has to look at.
-	const pad = int32(24)
+	const pad = int32(28)
 	cardWidth := qrSide + pad*2
-	cardHeight := qrSide + pad*2 + 34
+	cardHeight := qrSide + pad*2 + 66
 	left := box.left + (total-cardWidth)/2
 	top := box.top + (box.bottom-box.top-cardHeight)/2
 	if left < box.left {
@@ -495,25 +581,39 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, drop *drop, cod
 		top = box.top
 	}
 	card := rect{left, top, left + cardWidth, top + cardHeight}
-	panel(hdc, card, white, ruleStrong, 1)
+	raisedPanel(hdc, card, white, rule, 18)
 
-	code4 := rect{card.left + pad, card.top + pad, card.left + pad + qrSide, card.top + pad + qrSide}
+	drawText(hdc, "SCAN WITH YOUR PHONE",
+		rect{card.left + pad, card.top + 18, card.right - pad - 24, card.top + 36},
+		w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
+
+	code4 := rect{card.left + pad, card.top + pad + 28, card.left + pad + qrSide, card.top + pad + 28 + qrSide}
 	if code != nil {
 		drawFrame(hdc, code, code4.left, code4.top, qrSide)
 	} else {
 		drawText(hdc, "DRAWING THE CODE…", rect{code4.left, code4.centerY() - 12, code4.right, code4.centerY() + 12},
 			w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 	}
-	drawText(hdc, strings.ToUpper(countdown(drop.expires)),
-		rect{card.left + pad, card.bottom - 40, card.right - pad, card.bottom - 12},
-		w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+
+	// Once a phone has opened the sheet the server grants a quiet two-hour
+	// grace period. Showing that as a countdown read as "expires in 118:40";
+	// after the scan the useful state is that the sheet is open, not a clock.
+	label := strings.ToUpper(countdown(drop.expires))
+	if drop.scanned {
+		label = "SCANNED · OPEN ON YOUR PHONE"
+	}
+	chipWidth := textWidth(hdc, label, w.fonts.monoBold) + 28
+	chip := rect{card.centerX() - chipWidth/2, card.bottom - 42, card.centerX() + chipWidth/2, card.bottom - 14}
+	panel(hdc, chip, accentWash, accentWash, chipRadius)
+	drawText(hdc, label, rect{chip.left, chip.top, chip.right, chip.bottom}, w.fonts.monoBold, accent,
+		dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 
 	// The × in the corner discards the batch and spends the link at once.
-	shut := rect{card.right - 40, card.top + 8, card.right - 8, card.top + 40}
+	shut := rect{card.right - 42, card.top + 10, card.right - 10, card.top + 42}
 	if w.hover == "send:reset" {
-		panel(hdc, shut, paper3, paper3, 2)
+		panel(hdc, shut, paper3, paper3, 16)
 	}
-	crossMark(hdc, rect{shut.left + 10, shut.top + 10, shut.right - 10, shut.bottom - 10}, ink,
+	crossMark(hdc, rect{shut.left + 11, shut.top + 11, shut.right - 11, shut.bottom - 11}, ink,
 		max32(1, devicePixels(2, gdiZoom)))
 	w.hit("send:reset", shut)
 }
@@ -532,52 +632,60 @@ func crossMark(hdc uintptr, box rect, color uintptr, width int32) {
 
 // dropCard is the big white sheet that invites a drop, as on the page.
 func (w *Window) dropCard(hdc uintptr, box rect) {
-	panel(hdc, box, paper2, ruleStrong, 1)
+	raisedPanel(hdc, box, paper2, rule, cardRadius)
 
-	center := (box.left + box.right) / 2
-	drawGlyph(hdc, rect{center - 22, box.top + 62, center + 22, box.top + 106}, ink)
+	center := box.centerX()
+	badge := rect{center - 34, box.top + 34, center + 34, box.top + 102}
+	panel(hdc, badge, accentWash, accentSoft, 34)
+	drawGlyph(hdc, rect{center - 17, box.top + 51, center + 17, box.top + 85}, accent)
 
-	title := rect{box.left + 20, box.top + 128, box.right - 20, box.top + 172}
+	title := rect{box.left + 24, box.top + 110, box.right - 24, box.top + 158}
 	drawMixed(hdc, title, w.fonts.display, []piece{
 		{"Drop ", w.fonts.display, ink},
 		{"photos", w.fonts.italic, ink},
 		{" here.", w.fonts.display, ink},
 	})
 
-	drawText(hdc, "OR CLICK TO CHOOSE FILES", rect{box.left + 20, box.top + 178, box.right - 20, box.top + 198},
+	drawText(hdc, "CLICK ANYWHERE TO CHOOSE FILES", rect{box.left + 20, box.top + 166, box.right - 20, box.top + 184},
+		w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+
+	drawText(hdc, "JPG · PNG · HEIC · GIF      UP TO 2 GB",
+		rect{box.left + 20, box.bottom - 32, box.right - 20, box.bottom - 16},
 		w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 
 	// The whole sheet is the button: that is how the page behaves too.
 	w.hit("send:choose", box)
 	if w.hover == "send:choose" {
-		stroke(hdc, box, ruleStrong, 1, 1, 1)
+		stroke(hdc, box, accent, 2, 1, cardRadius)
 	}
 }
 
 // howItWorks is the aside: kicker, a two-line serif line and three steps.
 func (w *Window) howItWorks(hdc uintptr, box rect, state snapshot) {
-	drawText(hdc, "HOW IT WORKS", rect{box.left, box.top, box.right, box.top + 18}, w.fonts.monoBold, accent,
+	fill(hdc, rect{box.left, box.top + 6, box.left + 22, box.top + 8}, accent)
+	drawText(hdc, "HOW IT WORKS", rect{box.left + 30, box.top, box.right, box.top + 18}, w.fonts.monoBold, accent,
 		dtSingleLine|dtVCenter|dtNoPrefix)
-	drawMixed(hdc, rect{box.left, box.top + 24, box.right, box.top + 84}, w.fonts.mid, []piece{
-		{"From this screen\nto your phone.", w.fonts.mid, ink},
-	})
+	drawText(hdc, "From this screen\nto your phone.", rect{box.left, box.top + 30, box.right, box.top + 92},
+		w.fonts.mid, ink, dtWordBreak|dtNoPrefix)
 
-	y := box.top + 100
+	y := box.top + 112
 	steps := [][2]string{
 		{"01", "Choose the photos here, or press the send shortcut in Explorer."},
 		{"02", "Scan the code with your phone camera."},
 		{"03", "Save them on the phone. The originals stay untouched."},
 	}
 	for _, step := range steps {
-		drawText(hdc, step[0], rect{box.left, y, box.left + 34, y + 20}, w.fonts.monoBold, accent,
-			dtSingleLine|dtVCenter|dtNoPrefix)
-		drawText(hdc, step[1], rect{box.left + 34, y, box.right, y + 42}, w.fonts.body, inkSoft,
+		badge := rect{box.left, y, box.left + 22, y + 22}
+		panel(hdc, badge, accentWash, accentWash, 11)
+		drawText(hdc, step[0], badge, w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+		drawText(hdc, step[1], rect{box.left + 34, y, box.right, y + 48}, w.fonts.small, inkSoft,
 			dtWordBreak|dtNoPrefix)
-		y += 54
+		y += 52
 	}
 
+	fill(hdc, rect{box.left, box.bottom - 48, box.right, box.bottom - 47}, rule)
 	drawText(hdc, "PHOTOS TRAVEL OVER YOUR WI-FI.\nNOTHING GOES TO THE CLOUD.",
-		rect{box.left, box.bottom - 44, box.right, box.bottom}, w.fonts.monoBold, muted, dtNoPrefix|dtWordBreak)
+		rect{box.left, box.bottom - 40, box.right, box.bottom}, w.fonts.monoBold, muted, dtNoPrefix|dtWordBreak)
 }
 
 // statusColumn shows the live side of an open drop.
@@ -587,151 +695,399 @@ func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, request *req
 		showArt := receiveArtFits(total)
 		w.mark("receive-art", boolValue(showArt))
 		textRight := box.right
+		artWidth := int32(0)
 		if showArt {
-			textRight = box.left + 430
+			artWidth = total - 500
+			if artWidth > 340 {
+				artWidth = 340
+			}
+			if artWidth < 280 {
+				artWidth = 280
+			}
+			textRight = box.right - artWidth - 48
 		}
 
-		drawText(hdc, "Receive", rect{box.left, box.top, box.left + 300, box.top + 40}, w.fonts.display, ink,
+		fill(hdc, rect{box.left, box.top + 6, box.left + 22, box.top + 8}, accent)
+		drawText(hdc, "RECEIVE", rect{box.left + 30, box.top, box.left + 300, box.top + 18}, w.fonts.monoBold, accent,
 			dtSingleLine|dtVCenter|dtNoPrefix)
-		drawText(hdc, "YOUR PHONE, ONE SCAN AWAY", rect{box.left, box.top + 42, box.left + 420, box.top + 60},
-			w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
+		drawText(hdc, "Receive", rect{box.left, box.top + 22, box.left + 320, box.top + 68}, w.fonts.display, ink,
+			dtSingleLine|dtVCenter|dtNoPrefix)
+		drawText(hdc, "Photos land in a folder on this PC. No app on the phone,\nno account, nothing in the cloud.",
+			rect{box.left, box.top + 78, textRight, box.top + 128}, w.fonts.body, inkSoft, dtWordBreak|dtNoPrefix)
 
-		drawText(hdc, "Photos land straight in a folder on this PC.\nNo app on the phone, no account, nothing in the cloud.",
-			rect{box.left, box.top + 72, textRight, box.top + 116}, w.fonts.body, inkSoft, dtWordBreak|dtNoPrefix)
-
-		w.button(hdc, "receive:start", rect{box.left, box.top + 132, box.left + 210, box.top + 176}, "Generate a code", true)
+		w.button(hdc, "receive:start", rect{box.left, box.top + 148, box.left + 220, box.top + 196}, "Generate a code", true)
 		drawText(hdc, "OR PRESS "+strings.ToUpper(state.ReceiveHotkey)+" ANYWHERE",
-			rect{box.left, box.top + 186, box.left + 360, box.top + 206},
+			rect{box.left, box.top + 206, box.left + 380, box.top + 224},
 			w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtNoPrefix)
 
 		if showArt {
-			artWidth := int32(300)
-			if total > 470 {
-				artWidth = total - 470
-			}
-			if artWidth > 420 {
-				artWidth = 420
-			}
-			art := rect{box.right - artWidth, box.top, box.right, box.top + 250}
-			panel(hdc, art, paper2, rule, 1)
-			center := (art.left + art.right) / 2
-			drawGlyph(hdc, rect{center - 26, art.top + 62, center + 26, art.top + 114}, ink)
-			drawText(hdc, "Your QR code appears here", rect{art.left + 12, art.top + 148, art.right - 12, art.top + 172},
-				w.fonts.mid, muted, dtSingleLine|dtVCenter|dtCenter|dtEndEllipse|dtNoPrefix)
+			art := rect{box.right - artWidth, box.top + 4, box.right, box.top + 320}
+			raisedPanel(hdc, art, paper2, rule, cardRadius)
+			ghost := ghostCode(art.centerX(), art.top+32, 118)
+			drawGhostQR(hdc, ghost)
+			drawText(hdc, "Your QR appears here", rect{art.left + 18, art.top + 168, art.right - 18, art.top + 194},
+				w.fonts.mid, ink, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+			drawText(hdc, "Generate one code, scan it with\nyour phone camera.",
+				rect{art.left + 24, art.top + 200, art.right - 24, art.top + 240}, w.fonts.small, muted,
+				dtWordBreak|dtNoPrefix|dtCenter)
+			pill := rect{art.centerX() - 66, art.bottom - 44, art.centerX() + 66, art.bottom - 18}
+			panel(hdc, pill, accentWash, accentWash, chipRadius)
+			drawText(hdc, "5-MINUTE CODE", rect{pill.left, pill.top, pill.right, pill.bottom}, w.fonts.monoBold, accent,
+				dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 		}
 
-		w.arrivals(hdc, rect{box.left, box.top + 288, box.right, box.bottom}, state)
+		w.arrivals(hdc, rect{box.left, box.top + 340, box.right, box.bottom}, state)
 		return
 	}
 
-	qr := rect{box.left, box.top + 6, box.left + qrSide + 40, box.top + 6 + qrSide + 40}
-	panel(hdc, qr, white, ink, 1)
+	card := rect{box.left, box.top + 6, box.left + 332, box.top + 398}
+	raisedPanel(hdc, card, white, rule, 18)
+	drawText(hdc, "SCAN WITH YOUR PHONE", rect{card.left + 36, card.top + 20, card.right - 36, card.top + 38},
+		w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
+	qr := rect{card.left + 36, card.top + 50, card.left + 36 + qrSide, card.top + 50 + qrSide}
 	if code != nil {
-		drawFrame(hdc, code, qr.left+20, qr.top+20, qrSide)
+		drawFrame(hdc, code, qr.left, qr.top, qrSide)
 	} else {
-		drawText(hdc, "DRAWING THE CODE…", rect{qr.left + 20, qr.centerY() - 15, qr.right - 20, qr.centerY() + 15},
+		drawText(hdc, "DRAWING THE CODE…", rect{qr.left, qr.centerY() - 15, qr.right, qr.centerY() + 15},
 			w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 	}
-	drawText(hdc, "Scan with your phone camera", rect{qr.left, qr.bottom + 14, qr.right, qr.bottom + 38},
-		w.fonts.bodyBold, ink, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
-	drawText(hdc, strings.ToUpper(countdown(request.expires)), rect{qr.left, qr.bottom + 40, qr.right, qr.bottom + 62},
-		w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
-	w.textButton(hdc, "receive:cancel", rect{qr.left, qr.bottom + 68, qr.left + 200, qr.bottom + 106}, "Cancel this code")
+	label := strings.ToUpper(countdown(request.expires))
+	if request.scanned {
+		label = "SCANNED · WAITING FOR PHOTOS"
+	}
+	chipWidth := textWidth(hdc, label, w.fonts.monoBold) + 28
+	chip := rect{qr.centerX() - chipWidth/2, qr.bottom + 14, qr.centerX() + chipWidth/2, qr.bottom + 42}
+	panel(hdc, chip, accentWash, accentWash, chipRadius)
+	drawText(hdc, label, rect{chip.left, chip.top, chip.right, chip.bottom}, w.fonts.monoBold, accent,
+		dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+	w.textButton(hdc, "receive:cancel", rect{card.left + 80, chip.bottom + 10, card.right - 80, chip.bottom + 34},
+		"Cancel this code")
 
-	column := rect{qr.right + 48, box.top + 10, box.right, box.bottom}
+	column := rect{card.right + 44, box.top + 10, box.right, box.bottom}
+	fill(hdc, rect{column.left, column.top + 6, column.left + 22, column.top + 8}, accent)
 	if len(request.files) > 0 {
-		drawText(hdc, "READY TO SAVE", rect{column.left, column.top, column.right, column.top + 18}, w.fonts.monoBold, accent,
+		header := "READY TO SAVE"
+		var total int64
+		for _, file := range request.files {
+			total += file.Size
+		}
+		if total > 0 {
+			header += " · " + humanSize(total)
+		}
+		drawText(hdc, header, rect{column.left + 30, column.top, column.right, column.top + 18}, w.fonts.monoBold, accent,
 			dtSingleLine|dtVCenter|dtNoPrefix)
 		drawText(hdc, fmt.Sprintf("%d %s from your phone", len(request.files), plural(len(request.files), "photo", "photos")),
-			rect{column.left, column.top + 26, column.right, column.top + 62}, w.fonts.lead, ink,
+			rect{column.left, column.top + 26, column.right, column.top + 68}, w.fonts.lead, ink,
 			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 
-		y := column.top + 76
-		for i, name := range request.files {
+		// A contact sheet makes the save decision concrete. The tiles are
+		// already-capped loopback previews, never the originals, and they are
+		// reserved even while loading so the list and buttons do not jump.
+		thumbSide := int32(84)
+		thumbGap := int32(10)
+		thumbTop := column.top + 78
+		for i := 0; i < 3; i++ {
+			tile := rect{column.left + int32(i)*(thumbSide+thumbGap), thumbTop,
+				column.left + int32(i)*(thumbSide+thumbGap) + thumbSide, thumbTop + thumbSide}
+			panel(hdc, tile, paper, rule, 10)
+			if i < len(request.thumbs) && request.thumbs[i] != nil {
+				drawFrame(hdc, request.thumbs[i], tile.left+2, tile.top+2, thumbSide-4)
+			} else {
+				drawText(hdc, "PHOTO", rect{tile.left, tile.top, tile.right, tile.bottom}, w.fonts.monoBold, muted,
+					dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+			}
+		}
+
+		y := thumbTop + thumbSide + 14
+		for i, file := range request.files {
 			if i == 5 {
 				drawText(hdc, fmt.Sprintf("and %d more", len(request.files)-5), rect{column.left, y, column.right, y + 22},
 					w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtNoPrefix)
 				break
 			}
-			drawText(hdc, filename(name), rect{column.left, y, column.right, y + 22}, w.fonts.body, inkSoft,
+			drawText(hdc, filename(file.Name), rect{column.left, y, column.right, y + 22}, w.fonts.small, inkSoft,
 				dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 			y += 24
 		}
 
-		w.button(hdc, "receive:save", rect{column.left, y + 18, column.left + 130, y + 62}, "Save", true)
-		w.button(hdc, "receive:discard", rect{column.left + 146, y + 18, column.left + 276, y + 62}, "Discard", false)
-		drawText(hdc, "Nothing has been saved to this PC yet.", rect{column.left, y + 72, column.right, y + 94},
+		// Save is a real destination choice, not a silent drop. Saying where
+		// the picker will start, and whether this batch becomes one archive,
+		// removes the only two surprises left on this screen.
+		start := request.folder
+		if start == "" {
+			start = state.ReceiveFolder
+		}
+		if start == "" {
+			start = state.Folder
+		}
+		startLine := "START IN  " + shortenMiddle(start, 52)
+		if start == "" {
+			startLine = "CHOOSE A FOLDER WHEN YOU SAVE"
+		}
+		drawText(hdc, startLine, rect{column.left, y + 2, column.right, y + 20}, w.fonts.monoBold, muted,
+			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+
+		w.button(hdc, "receive:save", rect{column.left, y + 26, column.left + 132, y + 70}, "Save", true)
+		w.button(hdc, "receive:discard", rect{column.left + 146, y + 26, column.left + 274, y + 70}, "Discard", false)
+		drawText(hdc, "One ZIP file", rect{column.left, y + 80, column.left + 104, y + 102}, w.fonts.body, inkSoft,
+			dtSingleLine|dtVCenter|dtNoPrefix)
+		w.switchButton(hdc, "receive:zip", rect{column.left + 112, y + 78, column.left + 158, y + 104}, request.zip)
+		drawText(hdc, "Nothing has been saved to this PC yet.", rect{column.left, y + 110, column.right, y + 130},
 			w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtNoPrefix)
 		return
 	}
 
-	drawText(hdc, "WAITING FOR YOUR PHONE", rect{column.left, column.top, column.right, column.top + 18}, w.fonts.monoBold, accent,
+	drawText(hdc, "WAITING FOR YOUR PHONE", rect{column.left + 30, column.top, column.right, column.top + 18}, w.fonts.monoBold, accent,
 		dtSingleLine|dtVCenter|dtNoPrefix)
-	drawText(hdc, "The code is\nready.", rect{column.left, column.top + 26, column.right, column.top + 92}, w.fonts.lead, ink,
+	drawText(hdc, "The code is\nready.", rect{column.left, column.top + 30, column.right, column.top + 98}, w.fonts.lead, ink,
 		dtNoPrefix|dtWordBreak)
 	drawText(hdc, "Scan it with the phone camera, then choose the photos there.",
-		rect{column.left, column.top + 104, column.right - 40, column.top + 146}, w.fonts.body, muted, dtWordBreak|dtNoPrefix)
+		rect{column.left, column.top + 110, column.right - 30, column.top + 148}, w.fonts.body, muted, dtWordBreak|dtNoPrefix)
 
-	w.arrivals(hdc, rect{column.left, column.top + 200, column.right, box.bottom}, state)
+	w.arrivals(hdc, rect{column.left, column.top + 180, column.right, box.bottom}, state)
 }
 
-// arrivals is the "Received photos" section: a hard rule, a heading, the
-// folder actions and the list, exactly like the page's footer section.
+// arrivals is the "Received photos" card. Every row reserves its thumbnail,
+// name and two actions before the image arrives, so new previews never shove
+// the list around. The card scrolls by whole rows, which keeps the crop and
+// the action hitboxes aligned at every display scale.
 func (w *Window) arrivals(hdc uintptr, box rect, state snapshot) {
-	if box.bottom-box.top < 60 {
+	w.mu.Lock()
+	w.arrivalsBox = box
+	w.arrivalsTotal = len(state.Received)
+	w.arrivalsVisible = 0
+	w.mu.Unlock()
+	if box.bottom-box.top < 56 {
+		w.mu.Lock()
+		previous := w.shimmerTicking
+		w.shimmerTicking = false
+		w.mu.Unlock()
+		w.syncShimmerTimer(previous, false)
 		return
 	}
-	fill(hdc, rect{box.left, box.top, box.right, box.top + 2}, ink)
-	drawText(hdc, "Received photos", rect{box.left, box.top + 12, box.left + 220, box.top + 40}, w.fonts.mid, ink,
-		dtSingleLine|dtVCenter|dtNoPrefix)
+	raisedPanel(hdc, box, paper2, rule, 14)
 
-	right := box.right
+	count := ""
+	if len(state.Received) > 0 {
+		count = fmt.Sprintf("  ·  %d", len(state.Received))
+	}
+	drawText(hdc, "Received photos"+count, rect{box.left + 18, box.top + 7, box.right - 210, box.top + 31}, w.fonts.mid, ink,
+		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+	titleWidth := textWidth(hdc, "Received photos"+count, w.fonts.mid)
+
+	right := box.right - 18
 	for _, action := range []struct {
 		id, label string
 	}{
-		{"received:clear", "Clear history"},
-		{"received:open", "Open received folder"},
+		{"received:clear", "Clear"},
+		{"received:open", "Open folder"},
 	} {
-		wide := textWidth(hdc, strings.ToUpper(action.label), w.fonts.monoBold)
-		rectBox := rect{right - wide - 12, box.top + 10, right, box.top + 40}
+		label := strings.ToUpper(action.label)
+		wide := textWidth(hdc, label, w.fonts.monoBold)
+		rectBox := rect{right - wide, box.top + 9, right, box.top + 31}
 		color := muted
 		if w.hover == action.id {
 			color = accent
 		}
-		drawText(hdc, strings.ToUpper(action.label), rectBox, w.fonts.monoBold, color, dtSingleLine|dtVCenter|dtNoPrefix)
-		fill(hdc, rect{rectBox.left, rectBox.bottom - 3, rectBox.right, rectBox.bottom - 2}, color)
+		drawText(hdc, label, rectBox, w.fonts.monoBold, color, dtSingleLine|dtVCenter|dtNoPrefix)
+		fill(hdc, rect{rectBox.left, rectBox.bottom - 4, rectBox.right, rectBox.bottom - 3}, color)
 		w.hit(action.id, rectBox)
-		right = rectBox.left - 24
+		right = rectBox.left - 22
+	}
+	if len(state.Received) > 0 {
+		hint := "↑↓ · ENTER OPEN · R REVEAL"
+		hintX := box.left + 18 + titleWidth + 18
+		hintWide := textWidth(hdc, hint, w.fonts.mono)
+		if hintX+hintWide < right-14 {
+			drawText(hdc, hint, rect{hintX, box.top + 9, hintX + hintWide, box.top + 31}, w.fonts.mono, muted,
+				dtSingleLine|dtVCenter|dtNoPrefix)
+		}
 	}
 
-	y := box.top + 48
-	if len(state.Received) == 0 {
-		drawText(hdc, "No received photos yet. Photos you save from your phone will appear here.",
-			rect{box.left, y, box.right, y + 24}, w.fonts.body, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+	contentTop := box.top + 35
+	contentBottom := box.bottom - 6
+	if contentBottom-contentTop < 28 {
+		w.mu.Lock()
+		previous := w.shimmerTicking
+		w.shimmerTicking = false
+		w.mu.Unlock()
+		w.syncShimmerTimer(previous, false)
 		return
 	}
-	for i, item := range state.Received {
-		if i == 4 {
-			drawText(hdc, fmt.Sprintf("and %d more", len(state.Received)-4), rect{box.left, y, box.right, y + 22},
-				w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtNoPrefix)
-			break
+	const rowHeight = 30
+	const tileSide = 28
+	visible := int((contentBottom - contentTop) / rowHeight)
+	if visible < 1 {
+		visible = 1
+	}
+	if visible > len(state.Received) {
+		visible = len(state.Received)
+	}
+
+	w.mu.Lock()
+	w.arrivalsVisible = visible
+	w.reconcileReceivedSelectionLocked()
+	selected := w.receivedIndexLocked()
+	offset := clampReceivedScroll(w.receivedScroll, len(state.Received), visible)
+	w.receivedScroll = offset
+	if offset != w.receivedPruneAt || visible != w.receivedPruneFor {
+		w.pruneReceivedPreviewWindowLocked(offset, visible)
+		w.receivedPruneAt = offset
+		w.receivedPruneFor = visible
+	}
+	if w.receivedPreview == nil {
+		w.receivedPreview = make(map[string]receivedPreviewState)
+	}
+	shots := make([]*frame, visible)
+	loading := make([]bool, visible)
+	failed := make([]bool, visible)
+	needsThumbs := false
+	loadingCount, failedCount := 0, 0
+	for i := 0; i < visible; i++ {
+		item := state.Received[offset+i]
+		shots[i] = w.receivedThumbs[item.ID]
+		previewState := w.receivedPreview[item.ID]
+		if shots[i] == nil && previewState == 0 && w.receivedInflight[item.ID] {
+			// The request is still running after a quick scroll away/back;
+			// show the stable placeholder again instead of spawning an empty
+			// ensure job on every paint.
+			previewState = receivedPreviewLoading
+			w.receivedPreview[item.ID] = previewState
 		}
-		entry := fmt.Sprintf("%s  ·  %s", filename(item.Name), humanSize(item.Size))
-		if when, err := time.Parse(time.RFC3339, item.At); err == nil {
-			entry += "  ·  " + ago(when)
+		loading[i] = shots[i] == nil && previewState == receivedPreviewLoading
+		failed[i] = shots[i] == nil && previewState == receivedPreviewFailed
+		if loading[i] {
+			loadingCount++
 		}
-		drawText(hdc, entry, rect{box.left, y, box.right, y + 22}, w.fonts.body, inkSoft,
+		if failed[i] {
+			failedCount++
+		}
+		if shots[i] == nil && previewState == 0 && (item.Thumb != "" || item.Preview != "") {
+			needsThumbs = true
+		}
+	}
+	previousShimmer := w.shimmerTicking
+	w.receivedShimmer = advanceReceivedShimmer(w.receivedShimmer, loadingCount)
+	w.shimmerTicking = loadingCount > 0
+	phase := w.receivedShimmer
+	candidates := len(receivedThumbOrder(len(state.Received), selected, offset, visible, receivedMargin, w.receivedDir))
+	w.mu.Unlock()
+	w.mark("received-selected-row", int32(selected))
+	w.mark("received-rows-visited", int32(visible))
+	w.mark("received-row-height", rowHeight)
+	w.mark("received-order-candidates", int32(candidates))
+	w.mark("received-loading-rows", int32(loadingCount))
+	w.mark("received-failed-rows", int32(failedCount))
+	w.mark("received-shimmer-rows", int32(loadingCount))
+	w.mark("received-shimmer-phase", int32(phase))
+	w.syncShimmerTimer(previousShimmer, loadingCount > 0)
+	if needsThumbs {
+		// A resize can reveal rows that the last poll did not need. The paint
+		// schedules the fetch; it never waits for the network itself.
+		go w.ensureReceivedThumbs()
+	}
+
+	if len(state.Received) == 0 {
+		message := "Nothing here yet — photos you save from your phone appear here."
+		if state.Err != "" {
+			message = state.Err
+		}
+		drawText(hdc, message, rect{box.left + 18, contentTop, box.right - 18, contentTop + 22}, w.fonts.small, muted,
 			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-		y += 24
+		return
+	}
+
+	if visible > 0 {
+		for i := 0; i < visible; i++ {
+			item := state.Received[offset+i]
+			rowTop := contentTop + int32(i)*rowHeight
+			rowRect := rect{box.left + 10, rowTop - 1, box.right - 14, rowTop + rowHeight - 1}
+			rowID := "received:select:" + item.ID
+			isSelected := offset+i == selected
+			if isSelected {
+				panel(hdc, rowRect, accentWash, accentSoft, 8)
+			} else if w.hover == rowID {
+				panel(hdc, rowRect, paper3, rule, 8)
+			}
+			tile := rect{box.left + 16, rowTop + 1, box.left + 16 + tileSide, rowTop + 1 + tileSide}
+			panel(hdc, tile, paper, rule, 6)
+			if shots[i] != nil {
+				drawFrame(hdc, shots[i], tile.left+2, tile.top+2, tileSide-4)
+			} else if loading[i] {
+				drawReceivedShimmer(hdc, tile, phase)
+			} else if failed[i] {
+				drawReceivedFailure(hdc, tile)
+			} else {
+				drawText(hdc, "IMG", rect{tile.left + 1, tile.top, tile.right - 1, tile.bottom}, w.fonts.mono, muted,
+					dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+			}
+
+			actionRight := box.right - 20
+			for _, action := range []struct {
+				id, label string
+			}{
+				{"received:reveal:" + item.ID, "Reveal"},
+				{"received:open:" + item.ID, "Open"},
+			} {
+				label := strings.ToUpper(action.label)
+				wide := textWidth(hdc, label, w.fonts.monoBold)
+				rectBox := rect{actionRight - wide, rowTop + 5, actionRight, rowTop + 25}
+				color := muted
+				if w.hover == action.id {
+					color = accent
+				}
+				drawText(hdc, label, rectBox, w.fonts.monoBold, color, dtSingleLine|dtVCenter|dtNoPrefix)
+				fill(hdc, rect{rectBox.left, rectBox.bottom - 4, rectBox.right, rectBox.bottom - 3}, color)
+				w.hit(action.id, rectBox)
+				actionRight = rectBox.left - 14
+			}
+			rowHit := rect{rowRect.left, rowRect.top, actionRight, rowRect.bottom}
+			w.hit(rowID, rowHit)
+
+			meta := humanSize(item.Size)
+			if when, err := time.Parse(time.RFC3339, item.At); err == nil {
+				meta += "  ·  " + ago(when)
+			}
+			metaRight := actionRight - 12
+			metaWide := textWidth(hdc, meta, w.fonts.mono)
+			metaLeft := metaRight - metaWide
+			if metaLeft < tile.right+40 {
+				metaLeft = tile.right + 40
+			}
+			drawText(hdc, meta, rect{metaLeft, rowTop, metaRight, rowTop + rowHeight}, w.fonts.mono, muted,
+				dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+			nameRight := metaLeft - 12
+			drawText(hdc, filename(item.Name), rect{tile.right + 10, rowTop, nameRight, rowTop + rowHeight}, w.fonts.smallBold, inkSoft,
+				dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+		}
+	}
+
+	// A slim scrollbar is the visible proof that more rows exist. Wheel input
+	// and the scrollbar use the same row offset, so they cannot disagree.
+	if len(state.Received) > visible && visible > 0 {
+		track := rect{box.right - 9, contentTop + 4, box.right - 7, contentBottom - 4}
+		fill(hdc, track, rule)
+		height := track.bottom - track.top
+		thumbHeight := height * int32(visible) / int32(len(state.Received))
+		if thumbHeight < 18 {
+			thumbHeight = 18
+		}
+		maxOffset := len(state.Received) - visible
+		pos := int32(0)
+		if maxOffset > 0 {
+			pos = (height - thumbHeight) * int32(offset) / int32(maxOffset)
+		}
+		fill(hdc, rect{track.left - 1, track.top + pos, track.right + 1, track.top + pos + thumbHeight}, accentSoft)
 	}
 }
 
 // settingsPane is the page's Settings drawer, laid out in two columns. The
 // columns share whatever width the window has instead of assuming 1000px.
 func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pin string) {
-	drawText(hdc, "PREFERENCES", rect{box.left, box.top, box.left + 300, box.top + 18}, w.fonts.monoBold, accent,
+	fill(hdc, rect{box.left, box.top + 6, box.left + 22, box.top + 8}, accent)
+	drawText(hdc, "PREFERENCES", rect{box.left + 30, box.top, box.left + 300, box.top + 18}, w.fonts.monoBold, accent,
 		dtSingleLine|dtVCenter|dtNoPrefix)
-	drawText(hdc, "Settings", rect{box.left, box.top + 22, box.left + 300, box.top + 58}, w.fonts.lead, ink,
+	drawText(hdc, "Settings", rect{box.left, box.top + 22, box.left + 340, box.top + 68}, w.fonts.display, ink,
 		dtSingleLine|dtVCenter|dtNoPrefix)
 
 	total := box.right - box.left
@@ -746,12 +1102,21 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pin string)
 		// of two islands with a hole between them.
 		origin = box.left + (total-pair)/2
 	}
-	left := origin
-	right := left + columnWidth
-	column := origin + columnWidth + settingsGap
-	colRight := column + columnWidth
 	w.mark("settings-column", columnWidth)
-	y := box.top + 82
+
+	// Two sheets, not a ladder of hairlines: each card owns a whole column and
+	// the sections inside it share the same rhythm.
+	sheetTop := box.top + 74
+	sheetLeft := rect{origin, sheetTop, origin + columnWidth, box.bottom}
+	sheetRight := rect{origin + columnWidth + settingsGap, sheetTop,
+		origin + columnWidth + settingsGap + columnWidth, box.bottom}
+	raisedPanel(hdc, sheetLeft, paper2, rule, cardRadius)
+	raisedPanel(hdc, sheetRight, paper2, rule, cardRadius)
+	left := sheetLeft.left + 20
+	right := sheetLeft.right - 20
+	column := sheetRight.left + 20
+	colRight := sheetRight.right - 20
+	y := sheetTop + 16
 
 	y = w.section(hdc, left, y, right, "TRANSFERS", "01")
 
@@ -764,7 +1129,7 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pin string)
 	w.textButton(hdc, "settings:folder", rect{right - folderWide, y, right, y + 24}, "Choose folder")
 	drawText(hdc, shortenMiddle(state.ReceiveFolder, 52), rect{left, y + 26, right, y + 48}, w.fonts.body, inkSoft,
 		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-	y += 62
+	y += 60
 
 	fill(hdc, rect{left, y - 10, right, y - 9}, rule)
 	zipSwitch := rect{right - 76, y + 1, right, y + 33}
@@ -773,7 +1138,7 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pin string)
 	w.switchButton(hdc, "settings:zip", zipSwitch, state.ReceiveZip)
 	drawText(hdc, "Bundle a batch into one archive.", rect{left, y + 34, right, y + 56}, w.fonts.body, muted,
 		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-	y += 84
+	y += 80
 	y = w.section(hdc, left, y, right, "SECURITY", "02")
 
 	// A settings row puts its control at the column's right edge, so label,
@@ -813,12 +1178,12 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pin string)
 	}
 	drawText(hdc, value, rect{valueLeft, y, valueRight, y + 24}, w.fonts.body, muted,
 		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-	y += 34
+	y += 32
 
 	if w.pinEditing {
 		// Six boxes say "six digits" without a sentence; the next empty box
 		// holds the caret, so the field reads as ready for the keyboard.
-		const boxWidth, boxHeight, gap = int32(28), int32(36), int32(6)
+		const boxWidth, boxHeight, gap = int32(25), int32(34), int32(5)
 		newPinInk := muted
 		if w.pinInvalid {
 			newPinInk = bad
@@ -846,9 +1211,9 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pin string)
 		}
 		boxesRight := left + 6*(boxWidth+gap) - gap
 		if right-boxesRight >= 212 {
-			save := rect{boxesRight + 16, y, boxesRight + 116, y + boxHeight}
+			save := rect{boxesRight + 14, y, boxesRight + 110, y + boxHeight}
 			w.button(hdc, "settings:pin", save, "Save PIN", len(pin) == 6)
-			w.button(hdc, "settings:pin-cancel", rect{save.right + 10, y, save.right + 94, y + boxHeight}, "Cancel", false)
+			w.button(hdc, "settings:pin-cancel", rect{save.right + 8, y, save.right + 90, y + boxHeight}, "Cancel", false)
 		} else {
 			save := rect{left, y + boxHeight + 10, left + 100, y + boxHeight*2 + 10}
 			w.button(hdc, "settings:pin", save, "Save PIN", len(pin) == 6)
@@ -858,7 +1223,7 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pin string)
 		y += boxHeight + 8
 	}
 
-	y2 := w.section(hdc, column, box.top+82, colRight, "SHORTCUTS", "03")
+	y2 := w.section(hdc, column, sheetTop+16, colRight, "SHORTCUTS", "03")
 	y2 = w.shortcutRow(hdc, column, y2, colRight, "Send shortcut", state.Hotkey, "send")
 	y2 = w.shortcutRow(hdc, column, y2, colRight, "Receive shortcut", state.ReceiveHotkey, "receive")
 
@@ -887,9 +1252,10 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pin string)
 
 	y2 = w.section(hdc, column, y2+26, colRight, "ABOUT", "05")
 	drawText(hdc, "HandDrop "+state.Version, rect{column, y2, colRight, y2 + 22}, w.fonts.body, ink, dtSingleLine|dtVCenter|dtNoPrefix)
-	drawText(hdc, "No app on the phone. Nothing leaves your Wi-Fi.", rect{column, y2 + 24, colRight, y2 + 46},
+	drawText(hdc, "No app on the phone. Nothing in the cloud.", rect{column, y2 + 24, colRight, y2 + 46},
 		w.fonts.body, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 	w.textButton(hdc, "settings:log", rect{column, y2 + 54, column + 130, y2 + 86}, "Open log")
+	w.textButton(hdc, "settings:update", rect{column + 150, y2 + 54, column + 338, y2 + 86}, "Check for updates")
 	// The notice itself is the footer's job; drawing it here would put it on
 	// top of the PIN field as soon as the window is short.
 }
@@ -905,26 +1271,31 @@ func (w *Window) shortcutRow(hdc uintptr, left, y, right int32, label, keys, whi
 		return y + 30
 	}
 	keysWide := textWidth(hdc, keys, w.fonts.monoBold) + 20
-	keysBox := rect{right - 78 - keysWide, y + 2, right - 78, y + 26}
-	panel(hdc, keysBox, paper2, ruleStrong, 2)
+	keysBox := rect{right - 74 - keysWide, y + 2, right - 74, y + 26}
+	panel(hdc, keysBox, paper2, ruleStrong, 6)
 	drawText(hdc, keys, rect{keysBox.left, keysBox.top, keysBox.right, keysBox.bottom}, w.fonts.monoBold, ink,
 		dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
-	w.textButton(hdc, "shortcut:"+which, rect{right - 68, y, right, y + 24}, "Change")
+	w.textButton(hdc, "shortcut:"+which, rect{right - 64, y, right, y + 24}, "Change")
 	return y + 30
 }
 
-// section is a drawer section head: small tracked title, number, hard rule.
+// section is a settings section head: small tracked title, a numbered chip and
+// a hairline under both. It sits inside the card, so the card owns the outer
+// edge and the section only owns its row.
 func (w *Window) section(hdc uintptr, left, y, right int32, title, number string) int32 {
-	fill(hdc, rect{left, y, right, y + 1}, rule)
-	drawText(hdc, title, rect{left, y + 8, left + 240, y + 28}, w.fonts.monoBold, ink, dtSingleLine|dtVCenter|dtNoPrefix)
-	drawText(hdc, number, rect{right - 30, y + 8, right, y + 28}, w.fonts.monoBold, ruleStrong,
-		dtSingleLine|dtVCenter|dtRight|dtNoPrefix)
-	return y + 40
+	drawText(hdc, title, rect{left, y, left + 260, y + 20}, w.fonts.monoBold, ink, dtSingleLine|dtVCenter|dtNoPrefix)
+	if number != "" {
+		chip := rect{right - 28, y + 2, right, y + 18}
+		panel(hdc, chip, paper3, paper3, 8)
+		drawText(hdc, number, chip, w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+	}
+	fill(hdc, rect{left, y + 24, right, y + 25}, rule)
+	return y + 38
 }
 
-// button is the page's filled or ghost button: 4px corners, 44px tall.
+// button is the page's filled or ghost button: 9px corners, 44px tall.
 func (w *Window) button(hdc uintptr, id string, box rect, label string, primary bool) {
-	background, text, border := accent, paper2, accent
+	background, text, border := accent, white, accent
 	if !primary {
 		background, text, border = paper2, ink, ruleStrong
 	}
@@ -936,7 +1307,7 @@ func (w *Window) button(hdc uintptr, id string, box rect, label string, primary 
 		}
 	}
 	panel(hdc, box, background, border, buttonRadius)
-	drawText(hdc, label, rect{box.left + 8, box.top, box.right - 8, box.bottom}, w.fonts.bodyBold, text,
+	drawText(hdc, label, rect{box.left + 10, box.top, box.right - 10, box.bottom}, w.fonts.bodyBold, text,
 		dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 	w.hit(id, box)
 }
@@ -955,16 +1326,16 @@ func (w *Window) textButton(hdc uintptr, id string, box rect, label string) {
 	w.hit(id, box)
 }
 
-// switchButton is a small on/off pill for the Settings rows.
+// switchButton is a real on/off track: the knob is a blended disc, so it
+// stays round at every display scale.
 func (w *Window) switchButton(hdc uintptr, id string, box rect, on bool) {
+	track := rect{box.centerX() - 23, box.centerY() - 13, box.centerX() + 23, box.centerY() + 13}
 	if on {
-		panel(hdc, box, accent, accent, buttonRadius)
-		drawText(hdc, "ON", rect{box.left, box.top, box.right, box.bottom}, w.fonts.monoBold, paper2,
-			dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+		panel(hdc, track, accent, accent, chipRadius)
+		circle(hdc, track.right-13, track.centerY(), 8, paper2)
 	} else {
-		panel(hdc, box, paper2, ruleStrong, buttonRadius)
-		drawText(hdc, "OFF", rect{box.left, box.top, box.right, box.bottom}, w.fonts.monoBold, muted,
-			dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+		panel(hdc, track, paper3, ruleStrong, chipRadius)
+		circle(hdc, track.left+13, track.centerY(), 8, paper2)
 	}
 	w.hit(id, box)
 }
@@ -1211,6 +1582,58 @@ func penFor(color uintptr, width int32) uintptr {
 	handle, _, _ := procCreatePen.Call(0, uintptr(width), color)
 	penCache[key] = handle
 	return handle
+}
+
+// raisedPanel is the card shape: a soft offset shadow under a rounded sheet.
+// One layer is enough to lift the cards off the paper without turning the
+// window into a drop-shadow exercise.
+func raisedPanel(hdc uintptr, box rect, background, border uintptr, radius int32) {
+	shade := rect{box.left + 2, box.top + 5, box.right + 2, box.bottom + 5}
+	panel(hdc, shade, shadow, shadow, radius)
+	panel(hdc, box, background, border, radius)
+}
+
+// centerX is the horizontal middle of a rectangle.
+func (r rect) centerX() int32 { return (r.left + r.right) / 2 }
+
+// ghostCode is the square the decorative QR motif is drawn into.
+func ghostCode(cx, top, side int32) rect {
+	return rect{cx - side/2, top, cx + side/2, top + side}
+}
+
+// drawGhostQR is the placeholder code on the Receive pane: a quiet, patterned
+// square that says "a QR will appear here" before any code exists. It is
+// deterministic, so the frame proofs stay pixel-stable.
+func drawGhostQR(hdc uintptr, box rect) {
+	const modules = 15
+	cell := (box.right - box.left) / modules
+	if cell < 2 {
+		return
+	}
+	finder := func(x, y int32) bool {
+		for _, origin := range [][2]int32{{0, 0}, {modules - 5, 0}, {0, modules - 5}} {
+			dx, dy := x-origin[0], y-origin[1]
+			if dx >= 0 && dx < 5 && dy >= 0 && dy < 5 {
+				return dx == 0 || dx == 4 || dy == 0 || dy == 4 || (dx == 2 && dy == 2)
+			}
+		}
+		return false
+	}
+	for y := int32(0); y < modules; y++ {
+		for x := int32(0); x < modules; x++ {
+			on := finder(x, y)
+			color := accentSoft
+			if !on {
+				if (x*7+y*11+3)%7 > 2 {
+					continue
+				}
+				color = accentWash
+			}
+			left := box.left + x*cell + 1
+			top := box.top + y*cell + 1
+			fill(hdc, rect{left, top, left + cell - 2, top + cell - 2}, color)
+		}
+	}
 }
 
 // panel fills a rounded rectangle and strokes it. This is the page's card and

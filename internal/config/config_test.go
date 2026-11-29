@@ -40,6 +40,9 @@ func TestDefaultsAreUsable(t *testing.T) {
 	if cfg.ReceiveHotkey != "Ctrl+Shift+R" {
 		t.Fatalf("unexpected default receive hotkey: %q", cfg.ReceiveHotkey)
 	}
+	if cfg.Theme != "light" {
+		t.Fatalf("unexpected default theme: %q", cfg.Theme)
+	}
 	if cfg.SessionTTL() != 10*time.Minute {
 		t.Fatalf("unexpected session ttl: %s", cfg.SessionTTL())
 	}
@@ -59,6 +62,7 @@ func TestNormalizeKeepsValidValues(t *testing.T) {
 		DropMinutes:    5,
 		RememberDays:   7,
 		DeviceName:     "Portatil",
+		Theme:          "dark",
 	}
 
 	normalized := cfg.Normalize()

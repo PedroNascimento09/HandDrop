@@ -1,11 +1,25 @@
 package discovery
 
 import (
+	"errors"
 	"fmt"
 	"math/rand"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestDiscoveryNoteExplainsTheBusyPortAndTheWayAroundIt(t *testing.T) {
+	note := Note(errors.New("mDNS unavailable: UDP 5353 is already in use by another mDNS responder"))
+	for _, want := range []string{"QR code", "direct LAN URL", "UDP 5353", "optional"} {
+		if !strings.Contains(note, want) {
+			t.Fatalf("note is missing %q: %s", want, note)
+		}
+	}
+	if strings.Count(note, "mDNS unavailable") != 1 {
+		t.Fatalf("the prefix was repeated: %s", note)
+	}
+}
 
 func TestAdvertiseAndFind(t *testing.T) {
 	if testing.Short() {

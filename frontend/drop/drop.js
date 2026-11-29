@@ -28,6 +28,7 @@
     savedSub: $('savedSub'),
     savedPreview: $('savedPreview'),
     retryDownload: $('retryDownload'),
+    backToAsk: $('backToAsk'),
     galleryNotice: $('galleryNotice'),
     galleryNav: $('galleryNav'),
     galleryPrev: $('galleryPrev'),
@@ -126,6 +127,10 @@
   const isAndroid = /Android/i.test(navigator.userAgent);
   const totalBytes = () => state.files.reduce((sum, file) => sum + (Number(file.size) || 0), 0);
   const imagesOnly = () => state.files.every(isImage);
+  // HEIC is converted on the PC to a full-resolution JPEG: phones cannot
+  // display or reliably save HEIC, and an embedded thumbnail is what made
+  // gallery copies look soft. Other formats keep their original URL.
+  const imageUrl = (file) => file.jpeg || file.url;
 
   // Previews are a convenience, not a reason to make the phone download four
   // 25 MB originals before the person even taps Save. Skip oversized images
@@ -135,7 +140,7 @@
     let bytes = 0;
     for (const file of files) {
       if (shown.length >= PREVIEW_MAX_FILES) break;
-      if (isImage(file)) {
+      if (isImage(file) && !file.preview) {
         const size = Number(file.size) || 0;
         if (size > PREVIEW_MAX_FILE || bytes + size > PREVIEW_MAX_BYTES) continue;
         bytes += size;
@@ -192,6 +197,14 @@
     while (used.has(candidate)) candidate = `${stem}-${++suffix}${ext}`;
     used.add(candidate);
     return candidate;
+  };
+
+  // A HEIC photo arrives as a JPEG, so its saved name must say .jpg too;
+  // otherwise Android may hand a perfectly good JPEG to a HEIC-only viewer.
+  const saveName = (file, index, used) => {
+    if (!file.jpeg) return safeName(file, index, used);
+    const stem = String(file.name || '').replace(/\.(heic|heif)$/i, '') || `photo-${index + 1}`;
+    return safeName({ ...file, name: `${stem}.jpg` }, index, used);
   };
 
   const buildZip = async (files) => {
@@ -265,11 +278,12 @@
   };
 
   const fetchDropFiles = async () => {
-    const files = await Promise.all(state.files.map(async (file) => {
-      const response = await fetch(file.url, { cache: 'default' });
+    const used = new Set();
+    const files = await Promise.all(state.files.map(async (file, index) => {
+      const response = await fetch(imageUrl(file), { cache: 'default' });
       if (!response.ok) throw new Error('fetch failed');
       const blob = await response.blob();
-      return new File([blob], file.name || 'photo', {
+      return new File([blob], saveName(file, index, used), {
         type: blob.type || file.type || 'application/octet-stream',
       });
     }));
@@ -463,6 +477,7 @@
       ? `If it did not start, tap ${retry}. Check Downloads or Files.`
       : `Your browser did not start it. Tap ${retry}.`;
     el.savedHint.textContent = note ? `${note} ${stateHint}` : stateHint;
+    el.backToAsk.hidden = true;
     clearSavedImages();
     el.galleryNotice.hidden = true;
     el.galleryNav.hidden = true;
@@ -509,6 +524,7 @@
     el.savedHint.textContent = state.files.length === 1
       ? 'The share sheet decides where the photo goes — Photos, Files or another app.'
       : 'The share sheet decides where the photos go — Photos, Files or another app.';
+    el.backToAsk.hidden = true;
     clearSavedImages();
     el.galleryNotice.hidden = true;
     el.galleryNav.hidden = true;
@@ -529,17 +545,19 @@
     const count = state.files.length;
     const action = isIOS ? 'Save to Photos' : 'Download image';
     const one = mode === 'carousel' || oneAtATime();
-    el.savedTitle.textContent = 'One last step';
+    const converted = state.files.some((file) => file.jpeg);
+    el.savedTitle.textContent = count === 1 ? 'Save your photo' : 'Save your photos';
     el.savedSub.textContent = count === 1
-      ? 'The photo is ready below.'
-      : (mode === 'carousel' ? `${count} photos are ready, one at a time.` : 'The photos are ready below.');
+      ? 'The full-size photo is ready below.'
+      : (mode === 'carousel' ? `${count} photos are ready, one at a time.` : 'The full-size photos are ready below.');
     if (isIOS) {
       el.savedHint.textContent = count === 1
-        ? `Press and hold the photo, then choose “${action}”.`
-        : `Press and hold each photo, then choose “${action}”.${one ? ' Use Next for the ones that follow.' : ''}`;
+        ? `Press and hold the photo, then choose “${action}”.${converted ? ' HEIC was converted to a full-resolution JPEG.' : ''}`
+        : `Press and hold each photo, then choose “${action}”.${one ? ' Use Next for the ones that follow.' : ''}${converted ? ' HEIC photos are full-resolution JPEGs.' : ''}`;
     } else {
-      el.savedHint.textContent = `Tap Save to Gallery under each photo. Press and hold a photo → “${action}” also works.${one ? ' Use Next for the ones that follow.' : ''}`;
+      el.savedHint.textContent = `Tap Save to Gallery under each photo. Press and hold a photo → “${action}” also works.${one ? ' Use Next for the ones that follow.' : ''}${converted ? ' HEIC was converted to a full-resolution JPEG.' : ''}`;
     }
+    el.backToAsk.hidden = false;
     el.downloadAll.textContent = count === 1 ? 'Download photo instead' : 'Download all (ZIP)';
     el.downloadAll.disabled = false;
     el.downloadAll.hidden = false;
@@ -549,14 +567,17 @@
     if (navigator.vibrate) navigator.vibrate(14);
   };
 
-  const downloadUrlFor = (file) => `${file.url}${file.url.includes('?') ? '&' : '?'}download=1`;
+  const downloadUrlFor = (file) => {
+    const url = imageUrl(file);
+    return `${url}${url.includes('?') ? '&' : '?'}download=1`;
+  };
 
   const deliverDownload = async (note) => {
     const count = state.files.length;
 
     if (count === 1 && !state.zip) {
       const file = state.files[0];
-      const name = safeName(file, 0, new Set());
+      const name = saveName(file, 0, new Set());
       const url = downloadUrlFor(file);
       const started = triggerDownload(url, name);
       finishDownload({ url, name, kind: 'single', autoStarted: started, note });
@@ -621,23 +642,31 @@
     const used = new Set();
 
     // These images are handed to iOS/Android to save, so they must be the
-    // original files, not the small preview derivatives.
+    // full-resolution files, not the small preview derivatives.
     for (const file of visible) {
       const figure = document.createElement('figure');
       const img = document.createElement('img');
-      img.src = file.url;
+      img.src = imageUrl(file);
       img.alt = file.name || 'Photo';
       img.loading = 'eager';
       img.decoding = 'async';
+      let retried = false;
       img.addEventListener('error', () => {
+        // A full-size image can still fail on a very old browser; the preview
+        // proves the photo is there and keeps the save link usable.
+        if (!retried && file.preview) {
+          retried = true;
+          img.src = file.preview;
+          return;
+        }
         img.hidden = true;
         const note = document.createElement('p');
         note.className = 'galleryFallback';
-        note.textContent = 'This browser cannot preview the original. Use the download button below.';
+        note.textContent = 'This browser cannot preview the photo. Use the download button below.';
         figure.append(note);
         if (el.galleryNotice.hidden) {
           el.galleryNotice.hidden = false;
-          el.galleryNotice.textContent = 'One original cannot be shown here. The download button below keeps the full file.';
+          el.galleryNotice.textContent = 'One photo cannot be shown here. The download button below keeps the full file.';
         }
       });
       figure.append(img);
@@ -648,7 +677,7 @@
         const link = document.createElement('a');
         link.className = 'gallerySaveOne';
         link.href = downloadUrlFor(file);
-        link.download = safeName(file, state.files.indexOf(file), used);
+        link.download = saveName(file, state.files.indexOf(file), used);
         link.textContent = 'Save to Gallery';
         link.setAttribute('aria-label', `Save ${file.name || 'photo'} to Gallery`);
         figure.append(link);
@@ -673,7 +702,7 @@
     if (carousel && !large && state.galleryIndex + 1 < count) {
       state.preload = new Image();
       state.preload.decoding = 'async';
-      state.preload.src = state.files[state.galleryIndex + 1].url;
+      state.preload.src = imageUrl(state.files[state.galleryIndex + 1]);
     }
   };
 
@@ -734,6 +763,7 @@
     el.galleryNotice.hidden = true;
     el.galleryNav.hidden = true;
     el.downloadAll.hidden = true;
+    el.backToAsk.hidden = true;
     clearGuide();
 
     el.pcName.textContent = pc;
@@ -746,9 +776,10 @@
 
     el.preview.textContent = '';
     el.preview.classList.toggle('single', count === 1);
-    // Android's single-photo shortcut must show the original that the button
-    // downloads, not a preview that a long press would save instead.
-    const directOriginal = isAndroid && imagesOnly() && count === 1;
+    // One photo is small enough to show at full resolution. That is the image
+    // people pinch-zoom before saving, so it must be the original, not the
+    // preview derivative. Android also needs this for its long-press save.
+    const directOriginal = imagesOnly() && count === 1;
     el.preview.classList.toggle('original', directOriginal);
 
     const shown = directOriginal ? state.files : previewFiles(state.files);
@@ -756,7 +787,7 @@
       const figure = document.createElement('figure');
       if (isImage(file)) {
         const img = document.createElement('img');
-        img.src = directOriginal ? file.url : (file.preview || file.url);
+        img.src = directOriginal ? imageUrl(file) : (file.preview || imageUrl(file));
         img.alt = file.name || 'Photo';
         img.loading = 'eager';
         img.addEventListener('error', () => {
@@ -933,6 +964,16 @@
     render(data);
   };
 
+  el.backToAsk.addEventListener('click', () => {
+    if (state.saving) return;
+    state.over = false;
+    state.saving = false;
+    el.save.disabled = false;
+    el.backToAsk.hidden = true;
+    clearSavedImages();
+    syncFormat();
+    show('ask');
+  });
   el.save.addEventListener('click', save);
   el.discard.addEventListener('click', discard);
   el.downloadAll.addEventListener('click', downloadGallery);

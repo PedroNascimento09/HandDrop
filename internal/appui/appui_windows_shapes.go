@@ -262,8 +262,12 @@ func ringAA(hdc uintptr, box rect, radius int32, color, wall uintptr) {
 		pix := make([]uint32, side*side)
 		for y := int32(0); y < side; y++ {
 			for x := int32(0); x < side; x++ {
-				outer := roundedCoverage(x, y, 0, 0, float64(width), float64(height), float64(radius))
-				inner := roundedCoverage(x, y, float64(edge), float64(edge),
+				// Coverage is measured in the panel's coordinates, not in the
+				// corner's local ones: that is what mirrors the curve correctly
+				// in all four corners instead of only the top-left one.
+				px, py := corner.left+x, corner.top+y
+				outer := roundedCoverage(px, py, 0, 0, float64(width), float64(height), float64(radius))
+				inner := roundedCoverage(px, py, float64(edge), float64(edge),
 					float64(width-edge), float64(height-edge), float64(innerRadius))
 				share := outer - inner
 				if share < 0 {
@@ -295,80 +299,4 @@ func discAA(hdc uintptr, cx, cy, radius int32, color uintptr) {
 		}
 	}
 	blitBits(hdc, left, top, side, side, pix)
-}
-
-// brandMark draws the mark exactly as the icon does: a rounded evergreen
-// square, four paper corner brackets and a paper dot, every edge sampled.
-func brandMark(hdc uintptr, box rect) {
-	width := box.right - box.left
-	height := box.bottom - box.top
-	if width <= 0 || height <= 0 {
-		return
-	}
-	size := float64(width)
-	radius := size * 15 / 64
-	inset := size * 14 / 64
-	arm := size * 11 / 64
-	stroke := size * 4.6 / 64
-	dot := size * 5.4 / 64
-	cx := float64(box.left) + float64(width)/2
-	cy := float64(box.top) + float64(height)/2
-
-	inBracket := func(px, py float64) bool {
-		lx, ly := px-float64(box.left), py-float64(box.top)
-		near := func(value, low, high float64) bool { return value >= low && value <= high }
-		// Four corners, mirrored: an arm along each edge plus the stroke that
-		// turns the corner.
-		if near(lx, inset, inset+stroke) && near(ly, inset, inset+arm) {
-			return true
-		}
-		if near(ly, inset, inset+stroke) && near(lx, inset, inset+arm) {
-			return true
-		}
-		if near(lx, size-inset-stroke, size-inset) && near(ly, inset, inset+arm) {
-			return true
-		}
-		if near(ly, inset, inset+stroke) && near(lx, size-inset-arm, size-inset) {
-			return true
-		}
-		if near(lx, inset, inset+stroke) && near(ly, size-inset-arm, size-inset) {
-			return true
-		}
-		if near(ly, size-inset-stroke, size-inset) && near(lx, inset, inset+arm) {
-			return true
-		}
-		if near(lx, size-inset-stroke, size-inset) && near(ly, size-inset-arm, size-inset) {
-			return true
-		}
-		if near(ly, size-inset-stroke, size-inset) && near(lx, size-inset-arm, size-inset) {
-			return true
-		}
-		return false
-	}
-
-	pix := make([]uint32, width*height)
-	for y := int32(0); y < height; y++ {
-		for x := int32(0); x < width; x++ {
-			square, inkShare := 0, 0
-			for sy := 0; sy < shapeSamples; sy++ {
-				for sx := 0; sx < shapeSamples; sx++ {
-					px := float64(box.left+x) + (float64(sx)+0.5)/shapeSamples
-					py := float64(box.top+y) + (float64(sy)+0.5)/shapeSamples
-					if insideRounded(px, py, float64(box.left), float64(box.top),
-						float64(box.right), float64(box.bottom), radius) {
-						square++
-						dx, dy := px-cx, py-cy
-						if inBracket(px, py) || dx*dx+dy*dy <= dot*dot {
-							inkShare++
-						}
-					}
-				}
-			}
-			total := float64(shapeSamples * shapeSamples)
-			paint := blendColors(paper, accent, float64(square)/total)
-			paint = blendColors(paint, paper2, float64(inkShare)/total)
-			pix[y*width+x] = pixelFor(paint)
-		}
-	}
-	blitBits(hdc, box.left, box.top, width, height, pix)
 }

@@ -69,6 +69,10 @@ First public release. Everything below ships in it.
 
 ### Fixed
 
+- **Interrupted uploads are no longer treated as complete batches.** A truncated multipart body now returns a retryable error instead of a false success. Receive codes reopen with their staging removed; a linked phone keeps the complete files that arrived before the break, and a retry does not duplicate them. Interrupted share uploads remove their partial files instead of leaving orphans.
+- **Storage failures explain themselves.** Disk-full, permission and missing-folder errors now use short actionable messages (with `507` for insufficient storage) instead of raw filesystem text or a generic failure. The receive and linked-phone pages show how to recover without restarting the app.
+- **Batch limits fail honestly.** The 2 GiB boundary is checked before multipart parsing, and the 1,000-file limit is enforced and explained. A batch at exactly 2 GiB is accepted; one byte over is refused without reading the body.
+- **Extreme names and large batches are covered.** Server tests cover traversal-style client names, 1,000 small files, 16 concurrent linked-phone uploads, interrupted receive/phone/share uploads and retry deduplication.
 - A partial receive save can be retried without deleting files already moved to the destination; a discard or expiry only removes staged bytes. A slow download pins its drop so the TTL sweep cannot remove the directory mid-transfer. The mDNS TXT record no longer exposes the Access PIN or URL.
 - HEIC downloads no longer return a converted JPEG: the original `.heic` is canonical, while `?preview=1` and the desktop thumbnail use the JPEG. This closes the last place where a photo could lose quality on the PC-to-phone path.
 - Opened receive and phone success copy no longer claims the default HandDrop folder when the user chose another folder or a ZIP.

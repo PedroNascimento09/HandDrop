@@ -8,8 +8,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -17,6 +19,17 @@ var ErrDuplicate = errors.New("duplicate file")
 var ErrEmpty = errors.New("empty file")
 
 const maxSeen = 20000
+
+const (
+	// The preview directory is temporary, but a long-running desktop session
+	// can still collect thousands of revisions after files are replaced or
+	// cleared. These are the explicit housekeeping limits: every 32 cache
+	// writes, remove entries older than previewMaxAge and then the oldest
+	// entries above previewMaxEntries.
+	previewMaxAge     = 6 * time.Hour
+	previewMaxEntries = 1200
+	previewPruneEvery = 32
+)
 
 type Converter interface {
 	ConvertHEIC(src, dst string) error
@@ -38,29 +51,41 @@ type Saved struct {
 }
 
 type Store struct {
-	root         string
-	converter    Converter
-	mu           sync.Mutex
-	seen         map[string]struct{}
-	seenOrder    []string
-	pending      map[string]struct{}
-	counter      int
-	previewMu    sync.Mutex
-	previewDir   string
-	previewLocks sync.Map
+	root          string
+	converter     Converter
+	mu            sync.Mutex
+	seen          map[string]struct{}
+	seenOrder     []string
+	pending       map[string]struct{}
+	counter       int
+	previewMu     sync.Mutex
+	previewDir    string
+	previewLocks  sync.Map
+	previewWrites int
+	lastPrune     time.Time
+	prewarm       *prewarmer
+
+	// Preview diagnostics are updated by the cache hot paths. They are
+	// counters, never a place to record a source path or a client identity.
+	tilesBuilt    atomic.Int64
+	tileCacheHits atomic.Int64
+	tileFailures  atomic.Int64
+	tileCoalesced atomic.Int64
 }
 
 func New(root string, converter Converter) (*Store, error) {
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return nil, err
 	}
-	return &Store{
+	store := &Store{
 		root:       root,
 		converter:  converter,
 		seen:       make(map[string]struct{}),
 		pending:    make(map[string]struct{}),
 		previewDir: filepath.Join(os.TempDir(), "handdrop-previews"),
-	}, nil
+	}
+	store.prewarm = newPrewarmer(2, store.buildTile)
+	return store, nil
 }
 
 // SetPreviewDir keeps thumbnails out of the user's destination. The server
@@ -76,6 +101,118 @@ func (s *Store) SetPreviewDir(dir string) {
 
 func (s *Store) Root() string {
 	return s.root
+}
+
+// WarmTiles queues small previews for files that have just been registered as
+// received. It returns after a short queue operation; the fixed worker pool
+// does the decoding. Non-images are ignored here, and a closed store simply
+// drops the request instead of starting a goroutine that outlives shutdown.
+func (s *Store) WarmTiles(paths []string) {
+	s.warmTiles(paths, false)
+}
+
+// WarmTilesFirst promotes paths the desktop is showing. A path already in
+// the backlog is moved into the high queue without changing the order of the
+// other visible rows; a path already decoding is left alone.
+func (s *Store) WarmTilesFirst(paths []string) {
+	s.warmTiles(paths, true)
+}
+
+func (s *Store) warmTiles(paths []string, first bool) {
+	if s == nil || s.prewarm == nil {
+		return
+	}
+	filtered := make([]string, 0, len(paths))
+	for _, path := range paths {
+		if isRaster(path) || isHEIC(path) {
+			filtered = append(filtered, path)
+		}
+	}
+	if len(filtered) > 0 {
+		s.prewarm.add(filtered, first)
+	}
+}
+
+// StopPreviews closes the queue and waits for any preview already being
+// decoded. It must run before the server removes the temporary preview
+// directory, or a worker could recreate it during shutdown.
+func (s *Store) StopPreviews() {
+	if s == nil || s.prewarm == nil {
+		return
+	}
+	s.prewarm.close()
+}
+
+func (s *Store) buildTile(path string) {
+	_, _, _ = s.TileFor(path)
+}
+
+func cachePath(dir, revision, source, suffix string) (string, bool) {
+	info, err := os.Stat(source)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", false
+	}
+	identity := fmt.Sprintf("%s\x00%d\x00%d", filepath.Clean(source), info.ModTime().UnixNano(), info.Size())
+	sum := sha256.Sum256([]byte(revision + "\x00" + identity))
+	return filepath.Join(dir, hex.EncodeToString(sum[:])+suffix), true
+}
+
+// notePreviewWrite keeps cache housekeeping off the hot path. The queue and
+// the handlers only pay a counter increment; every 32 completed previews (or
+// after ten quiet minutes) the oldest excess and stale files are removed.
+func (s *Store) notePreviewWrite(dir string) {
+	s.previewMu.Lock()
+	s.previewWrites++
+	due := s.previewWrites%previewPruneEvery == 0 || time.Since(s.lastPrune) >= 10*time.Minute
+	if due {
+		s.lastPrune = time.Now()
+	}
+	s.previewMu.Unlock()
+	if due {
+		s.prunePreviews(dir, previewMaxAge, previewMaxEntries)
+	}
+}
+
+// prunePreviews applies the explicit cache policy: files older than maxAge
+// are removed, then the oldest files above maxEntries are removed. A deleted
+// original cannot be detected from a hashed cache name, so the age and cap are
+// intentionally source-agnostic and bounded. The directory is also removed
+// wholesale when the server shuts down.
+func (s *Store) prunePreviews(dir string, maxAge time.Duration, maxEntries int) int {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0
+	}
+	type cacheEntry struct {
+		path string
+		mod  time.Time
+	}
+	files := make([]cacheEntry, 0, len(entries))
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".jpg") || strings.Contains(name, ".part") {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		files = append(files, cacheEntry{path: filepath.Join(dir, name), mod: info.ModTime()})
+	}
+	sort.Slice(files, func(i, j int) bool { return files[i].mod.Before(files[j].mod) })
+	removed := 0
+	for index, file := range files {
+		remaining := len(files) - index
+		stale := maxAge > 0 && time.Since(file.mod) > maxAge
+		excess := maxEntries >= 0 && remaining > maxEntries
+		if !stale && !excess {
+			continue
+		}
+		if err := os.Remove(file.path); err == nil {
+			removed++
+		}
+	}
+	return removed
 }
 
 func (s *Store) Save(r io.Reader, device, original string) (Saved, error) {
@@ -228,8 +365,10 @@ func (s *Store) PreviewFor(path string) (string, string, bool) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", "", false
 	}
-	sum := sha256.Sum256([]byte(filepath.Clean(path)))
-	final := filepath.Join(dir, hex.EncodeToString(sum[:])+".jpg")
+	final, ok := cachePath(dir, previewRevision, path, ".jpg")
+	if !ok {
+		return "", "", false
+	}
 	lockValue, _ := s.previewLocks.LoadOrStore(final, &sync.Mutex{})
 	lock := lockValue.(*sync.Mutex)
 	lock.Lock()
@@ -247,6 +386,17 @@ func (s *Store) PreviewFor(path string) (string, string, bool) {
 		if err := s.converter.ConvertHEIC(path, tmp); err != nil {
 			_ = os.Remove(tmp)
 			return "", "", false
+		}
+		// The converter writes the full frame; the card wants a crisp but
+		// bounded thumbnail, so the converted JPEG is scaled here too. A
+		// 1024 px preview is sharp on a 3x phone instead of looking soft.
+		// If the converter produced a JPEG this decoder cannot read, still
+		// hand it to the browser instead of losing the preview entirely.
+		if thumb, err := thumbnailJPEG(tmp); err == nil {
+			if err := os.WriteFile(tmp, thumb, 0o600); err != nil {
+				_ = os.Remove(tmp)
+				return "", "", false
+			}
 		}
 	} else {
 		thumb, err := thumbnailJPEG(path)
@@ -266,6 +416,119 @@ func (s *Store) PreviewFor(path string) (string, string, bool) {
 		_ = os.Remove(tmp)
 		return "", "", false
 	}
+	s.notePreviewWrite(dir)
+	return final, "image/jpeg", true
+}
+
+// TileFor builds (or reuses) the small preview used by compact received rows.
+// It derives from PreviewFor, so orientation is already applied and the
+// original is never decoded a second time just to fill a 32 px square. If the
+// small cache cannot be built the caller keeps a safe fallback: the large
+// preview still exists and can be served instead.
+func (s *Store) TileFor(path string) (string, string, bool) {
+	if !isHEIC(path) && !isRaster(path) {
+		return "", "", false
+	}
+	fail := func() (string, string, bool) {
+		s.tileFailures.Add(1)
+		return "", "", false
+	}
+	s.previewMu.Lock()
+	dir := s.previewDir
+	s.previewMu.Unlock()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fail()
+	}
+
+	final, ok := cachePath(dir, tileRevision, path, "-tile.jpg")
+	if !ok {
+		return fail()
+	}
+	lockValue, _ := s.previewLocks.LoadOrStore(final, &sync.Mutex{})
+	lock := lockValue.(*sync.Mutex)
+	if !lock.TryLock() {
+		// Another request is already building this exact cache entry. Join
+		// that completion instead of decoding the source a second time.
+		s.tileCoalesced.Add(1)
+		lock.Lock()
+	}
+	defer lock.Unlock()
+
+	if info, err := os.Stat(final); err == nil && info.Size() > 0 {
+		s.tileCacheHits.Add(1)
+		return final, "image/jpeg", true
+	}
+	preview, _, available := s.PreviewFor(path)
+	if !available {
+		return fail()
+	}
+	tile, err := tileJPEG(preview)
+	if err != nil {
+		return fail()
+	}
+	tmp := final + ".part.jpg"
+	_ = os.Remove(tmp)
+	if err := os.WriteFile(tmp, tile, 0o600); err != nil {
+		_ = os.Remove(tmp)
+		return fail()
+	}
+	if info, err := os.Stat(tmp); err != nil || info.Size() == 0 {
+		_ = os.Remove(tmp)
+		return fail()
+	}
+	if err := os.Rename(tmp, final); err != nil {
+		_ = os.Remove(tmp)
+		return fail()
+	}
+	s.tilesBuilt.Add(1)
+	s.notePreviewWrite(dir)
+	return final, "image/jpeg", true
+}
+
+// FullJPEGFor converts a HEIC photo to a full-resolution JPEG, which is what
+// phones that cannot decode HEIC need for the gallery. The conversion is
+// cached in the preview directory; the HEIC original is never modified.
+func (s *Store) FullJPEGFor(path string) (string, string, bool) {
+	if !isHEIC(path) {
+		return "", "", false
+	}
+
+	s.previewMu.Lock()
+	dir := s.previewDir
+	s.previewMu.Unlock()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", "", false
+	}
+	final, ok := cachePath(dir, "full-jpeg-v1", path, "-full.jpg")
+	if !ok {
+		return "", "", false
+	}
+	lockValue, _ := s.previewLocks.LoadOrStore(final, &sync.Mutex{})
+	lock := lockValue.(*sync.Mutex)
+	lock.Lock()
+	defer lock.Unlock()
+
+	if info, err := os.Stat(final); err == nil && info.Size() > 0 {
+		return final, "image/jpeg", true
+	}
+	if s.converter == nil {
+		return "", "", false
+	}
+	tmp := final + ".part.jpg"
+	_ = os.Remove(tmp)
+	if err := s.converter.ConvertHEIC(path, tmp); err != nil {
+		_ = os.Remove(tmp)
+		return "", "", false
+	}
+	if info, err := os.Stat(tmp); err != nil || info.Size() == 0 {
+		_ = os.Remove(tmp)
+		return "", "", false
+	}
+	if err := os.Rename(tmp, final); err != nil {
+		_ = os.Remove(tmp)
+		return "", "", false
+	}
+	s.notePreviewWrite(dir)
 	return final, "image/jpeg", true
 }
 

@@ -42,8 +42,7 @@
   flex: none;
   display: grid;
   place-items: center;
-  color: var(--paper);
-  background: var(--accent);
+  background: transparent;
 }
 
 .wordmarkText {
@@ -906,7 +905,8 @@ body.modal-open {
   width: 2.1rem;
   height: 2.1rem;
   border: 0;
-  border-radius: .56rem;
+  border-radius: 0;
+  background: transparent;
   box-shadow: none;
   transform: none;
 }

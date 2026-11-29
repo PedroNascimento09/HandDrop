@@ -7,13 +7,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"image/png"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -211,6 +217,27 @@ func TestOversizedBodyIsRejectedBeforeMultipartParsing(t *testing.T) {
 	}
 	if strings.Contains(rec.Body.String(), "invalid form") {
 		t.Fatalf("body should be refused before parsing: %s", rec.Body.String())
+	}
+}
+
+func TestUploadLimitBoundaryIsInclusive(t *testing.T) {
+	// Do not allocate two gigabytes here: Content-Length is enough to test
+	// the cheap gate that runs before the multipart parser and temp files.
+	req := httptest.NewRequest(http.MethodPost, "/api/drop", nil)
+	req.ContentLength = maxUpload
+	rec := httptest.NewRecorder()
+	if rejectBodyTooLarge(rec, req) {
+		t.Fatal("an upload exactly at the limit was refused")
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/api/drop", nil)
+	req.ContentLength = maxUpload + 1
+	rec = httptest.NewRecorder()
+	if !rejectBodyTooLarge(rec, req) {
+		t.Fatal("an upload one byte over the limit was accepted")
+	}
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("limit response: %d", rec.Code)
 	}
 }
 
@@ -701,6 +728,170 @@ func TestHEICUploadKeepsOriginalAndServesPreview(t *testing.T) {
 	if !bytes.Equal(preview.Body.Bytes(), jpegBytes) {
 		t.Fatal("preview is not the converted jpeg")
 	}
+
+	thumb := h.local(http.MethodGet, "/received/"+received[0].ID+"?thumb=1", nil, nil)
+	if thumb.Code != http.StatusOK || thumb.Header().Get("Content-Type") != "image/jpeg" {
+		t.Fatalf("tile fallback failed: %d %s", thumb.Code, thumb.Header().Get("Content-Type"))
+	}
+	if !bytes.Equal(thumb.Body.Bytes(), jpegBytes) {
+		t.Fatal("a broken small preview must fall back to the large preview")
+	}
+}
+
+func TestReceivedTileIsSmallAndSeparateFromTheOriginal(t *testing.T) {
+	h := newHarness(t)
+	source := image.NewRGBA(image.Rect(0, 0, 900, 600))
+	for y := 0; y < 600; y++ {
+		for x := 0; x < 900; x++ {
+			source.SetRGBA(x, y, color.RGBA{R: uint8(x % 256), G: uint8(y % 256), B: 120, A: 255})
+		}
+	}
+	var body bytes.Buffer
+	if err := png.Encode(&body, source); err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+	rec := h.request(http.MethodPost, "/api/upload?t="+h.sess.Token(), body.Bytes(), map[string]string{
+		"X-Device":   "Test phone",
+		"X-Filename": "foto.png",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("upload: %d %s", rec.Code, rec.Body.String())
+	}
+	received := h.sess.Received()
+	if len(received) != 1 {
+		t.Fatalf("received = %+v", received)
+	}
+	item := received[0]
+	endpoint := "/received/" + url.PathEscape(item.ID)
+
+	listing := h.local(http.MethodGet, "/api/received", nil, nil)
+	if !strings.Contains(listing.Body.String(), "\"thumb\"") || !strings.Contains(listing.Body.String(), "?thumb=1") {
+		t.Fatalf("the listing must advertise the small preview: %s", listing.Body.String())
+	}
+	small := h.local(http.MethodGet, endpoint+"?thumb=1", nil, nil)
+	if small.Code != http.StatusOK || small.Header().Get("Content-Type") != "image/jpeg" {
+		t.Fatalf("small preview: %d %s", small.Code, small.Header().Get("Content-Type"))
+	}
+	config, err := jpeg.DecodeConfig(bytes.NewReader(small.Body.Bytes()))
+	if err != nil {
+		t.Fatalf("small preview is not a jpeg: %v", err)
+	}
+	if config.Width > 320 || config.Height > 320 {
+		t.Fatalf("small preview = %dx%d, want at most 320 px", config.Width, config.Height)
+	}
+	if bytes.Equal(small.Body.Bytes(), body.Bytes()) {
+		t.Fatal("a tile must never serve the original upload")
+	}
+	large := h.local(http.MethodGet, endpoint+"?preview=1", nil, nil)
+	if large.Code != http.StatusOK || bytes.Equal(small.Body.Bytes(), large.Body.Bytes()) {
+		t.Fatal("the dedicated small preview should differ from the large preview")
+	}
+}
+
+func TestReceivedUploadQueuesTileWarmingAfterRegistration(t *testing.T) {
+	h := newHarness(t)
+	old := warmPaths
+	defer func() { warmPaths = old }()
+	var queued []string
+	warmPaths = func(_ *storage.Store, paths []string) {
+		queued = append(queued, paths...)
+	}
+
+	rec := h.request(http.MethodPost, "/api/upload?t="+h.sess.Token(), pngBytes, map[string]string{
+		"X-Device":   "Test phone",
+		"X-Filename": "warm.png",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("upload: %d %s", rec.Code, rec.Body.String())
+	}
+	received := h.sess.Received()
+	if len(received) != 1 {
+		t.Fatalf("received = %+v", received)
+	}
+	if len(queued) != 1 || queued[0] != received[0].Path {
+		t.Fatalf("warm queue = %v, want %q", queued, received[0].Path)
+	}
+}
+
+func TestReceivedWarmPromotesVisibleIDsInOrderAndHidesPaths(t *testing.T) {
+	h := newHarness(t)
+	old := prioritizePaths
+	defer func() { prioritizePaths = old }()
+	var got []string
+	prioritizePaths = func(_ *storage.Store, paths []string) {
+		got = append(got, paths...)
+	}
+	root := harnessDir(t)
+	first := filepath.Join(root, "first.png")
+	second := filepath.Join(root, "second.png")
+	h.sess.AddReceived(
+		session.File{ID: "first", Name: "first.png", Path: first, Type: "image/png"},
+		session.File{ID: "second", Name: "second.png", Path: second, Type: "image/png"},
+	)
+	body, _ := json.Marshal(map[string]any{"ids": []string{"second", "missing", "first", "second"}})
+	rec := h.local(http.MethodPost, "/api/received/warm", body, jsonHeader())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("warm visible: %d %s", rec.Code, rec.Body.String())
+	}
+	if fmt.Sprint(got) != fmt.Sprint([]string{second, first}) {
+		t.Fatalf("priority paths = %v, want the two known IDs once each", got)
+	}
+	if strings.Contains(rec.Body.String(), root) {
+		t.Fatalf("the visible warm reply leaked a local path: %s", rec.Body.String())
+	}
+}
+
+func TestReceivedActionsUseTheExactLocalPathAndStayOnLoopback(t *testing.T) {
+	h := newHarness(t)
+	folder := filepath.Join(harnessDir(t), "Fotos João", "com espaço")
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(folder, "imagem com açúcar e espaços.jpg")
+	if err := os.WriteFile(target, jpegBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	id := filepath.Base(target)
+	h.sess.AddReceived(session.File{
+		ID: id, Name: id, Path: target, Size: int64(len(jpegBytes)), Type: "image/jpeg", At: time.Now(),
+	})
+
+	oldOpen, oldReveal := openTarget, revealTarget
+	defer func() { openTarget, revealTarget = oldOpen, oldReveal }()
+	var opened, revealed string
+	openTarget = func(path string) error { opened = path; return nil }
+	revealTarget = func(path string) error { revealed = path; return nil }
+
+	endpoint := "/api/received/" + url.PathEscape(id)
+	if rec := h.local(http.MethodPost, endpoint+"/open", nil, nil); rec.Code != http.StatusOK {
+		t.Fatalf("open action: %d %s", rec.Code, rec.Body.String())
+	}
+	if opened != target {
+		t.Fatalf("open received %q, want %q", opened, target)
+	}
+	if rec := h.local(http.MethodPost, endpoint+"/reveal", nil, nil); rec.Code != http.StatusOK {
+		t.Fatalf("reveal action: %d %s", rec.Code, rec.Body.String())
+	}
+	if revealed != target {
+		t.Fatalf("reveal received %q, want %q", revealed, target)
+	}
+
+	if rec := h.request(http.MethodPost, endpoint+"/open", nil, nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("a remote request must not launch a local file: %d", rec.Code)
+	}
+	if rec := h.local(http.MethodPost, "/api/received/missing/open", nil, nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("unknown ids must be 404, got %d", rec.Code)
+	}
+	if err := os.Remove(target); err != nil {
+		t.Fatal(err)
+	}
+	opened = ""
+	if rec := h.local(http.MethodPost, endpoint+"/open", nil, nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("a vanished file must be 404, got %d", rec.Code)
+	}
+	if opened != "" {
+		t.Fatal("a vanished file must not launch anything")
+	}
 }
 
 func TestHEICUploadKeepsOriginalWhenConversionFails(t *testing.T) {
@@ -817,6 +1008,32 @@ func TestShareUploadThenDownload(t *testing.T) {
 	}
 }
 
+func TestInterruptedShareUploadLeavesNoOrphanFiles(t *testing.T) {
+	h := newHarness(t)
+
+	form, contentType := truncatedBatchWithOneCompleteFile(t)
+	rec := h.local(http.MethodPost, "/api/share/upload", form, map[string]string{"Content-Type": contentType})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("interrupted share upload must fail: %d %s", rec.Code, rec.Body.String())
+	}
+	if len(h.sess.Shared()) != 0 {
+		t.Fatalf("interrupted share upload entered the session: %d", len(h.sess.Shared()))
+	}
+
+	// The first complete file is written before the cut, but a failed batch
+	// must remove it rather than leave an invisible file in the share folder.
+	leftovers := 0
+	filepath.WalkDir(h.server.tempDir, func(_ string, entry os.DirEntry, err error) error {
+		if err == nil && entry != nil && !entry.IsDir() {
+			leftovers++
+		}
+		return nil
+	})
+	if leftovers > 0 {
+		t.Fatalf("interrupted share upload left %d partial files", leftovers)
+	}
+}
+
 func TestResetClearsSharedAndToken(t *testing.T) {
 	h := newHarness(t)
 	oldToken := h.sess.Token()
@@ -847,6 +1064,60 @@ func multipartPhoto(t *testing.T, name string, body []byte) ([]byte, string) {
 	}
 	part.Write(body)
 	writer.Close()
+	return form.Bytes(), writer.FormDataContentType()
+}
+
+// truncatedMultipartPhoto deliberately omits the closing boundary, which is
+// what a browser or Wi-Fi link leaves behind when it dies mid-upload.
+func truncatedMultipartPhoto(t *testing.T, name string, body []byte) ([]byte, string) {
+	t.Helper()
+
+	var form bytes.Buffer
+	writer := multipart.NewWriter(&form)
+	part, err := writer.CreateFormFile("file", name)
+	if err != nil {
+		t.Fatalf("form: %v", err)
+	}
+	part.Write(body)
+	return form.Bytes(), writer.FormDataContentType()
+}
+
+func truncatedBatchWithOneCompleteFile(t *testing.T) ([]byte, string) {
+	t.Helper()
+
+	var form bytes.Buffer
+	writer := multipart.NewWriter(&form)
+	first, err := writer.CreateFormFile("file", "before-the-break.png")
+	if err != nil {
+		t.Fatalf("form: %v", err)
+	}
+	first.Write(pngBytes)
+	second, err := writer.CreateFormFile("file", "cut-off.png")
+	if err != nil {
+		t.Fatalf("form: %v", err)
+	}
+	second.Write(jpegBytes[:40])
+	// No writer.Close: the second part and the closing boundary are missing.
+	return form.Bytes(), writer.FormDataContentType()
+}
+
+func multipartSmallFiles(t *testing.T, count int) ([]byte, string) {
+	t.Helper()
+
+	var form bytes.Buffer
+	writer := multipart.NewWriter(&form)
+	for index := 0; index < count; index++ {
+		part, err := writer.CreateFormFile("file", fmt.Sprintf("small-%04d.txt", index))
+		if err != nil {
+			t.Fatalf("form: %v", err)
+		}
+		if _, err := fmt.Fprintf(part, "file-%04d", index); err != nil {
+			t.Fatalf("part: %v", err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatalf("close form: %v", err)
+	}
 	return form.Bytes(), writer.FormDataContentType()
 }
 
@@ -917,6 +1188,25 @@ func TestDropIsOneScreenshotWithItsOwnLink(t *testing.T) {
 	}
 	if gone := h.request(http.MethodGet, "/d/"+id+"/photo", nil, nil); gone.Code != http.StatusGone {
 		t.Fatalf("discarded photo still answers: %d", gone.Code)
+	}
+}
+
+func TestExtremeClientNamesAreSanitisedBeforeTheyReachDisk(t *testing.T) {
+	h := newHarness(t)
+
+	form, contentType := multipartPhoto(t, `..\..\pasta/..\CON:<>|?.png`, pngBytes)
+	rec := h.local(http.MethodPost, "/api/drop", form, map[string]string{"Content-Type": contentType})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("extreme name was refused: %d %s", rec.Code, rec.Body.String())
+	}
+	var body map[string]any
+	json.Unmarshal(rec.Body.Bytes(), &body)
+	name, _ := body["name"].(string)
+	if name == "" {
+		t.Fatal("drop did not return a display name")
+	}
+	if strings.ContainsAny(name, `/\`) || strings.Contains(name, "..") || strings.ContainsAny(name, `<>:|?*`) {
+		t.Fatalf("client name escaped sanitisation: %q", name)
 	}
 }
 
@@ -1082,6 +1372,9 @@ func TestReceiveQRRoundTrip(t *testing.T) {
 	if !ok || first["path"] == nil || first["preview"] == nil {
 		t.Fatalf("the PC pending view needs a path and preview: %v", first)
 	}
+	if thumb, _ := first["thumb"].(string); !strings.Contains(thumb, "thumb=1") {
+		t.Fatalf("the PC pending view needs its small preview: %v", first)
+	}
 	if len(h.sess.Received()) != 0 {
 		t.Fatal("staged photos must not appear in arrivals before Save")
 	}
@@ -1116,6 +1409,176 @@ func TestReceiveQRRoundTrip(t *testing.T) {
 	}
 	if len(h.sess.Received()) != 1 {
 		t.Fatal("a second send must not duplicate the photo")
+	}
+}
+
+func TestInterruptedReceiveUploadReopensTheCodeForRetry(t *testing.T) {
+	h := newHarness(t)
+
+	created := h.local(http.MethodPost, "/api/receive", nil, nil)
+	var body map[string]any
+	json.Unmarshal(created.Body.Bytes(), &body)
+	id, _ := body["id"].(string)
+	if id == "" {
+		t.Fatal("receive code was not created")
+	}
+
+	// The first part is complete but the closing multipart boundary never
+	// arrives: the equivalent of closing the browser or losing Wi-Fi.
+	truncated, contentType := truncatedMultipartPhoto(t, "interrupted.png", pngBytes)
+	sent := h.request(http.MethodPost, "/r/"+id+"/send", truncated, map[string]string{
+		"Content-Type": contentType,
+		"X-Device":     "iPhone",
+	})
+	if sent.Code != http.StatusBadRequest {
+		t.Fatalf("an interrupted upload must fail, got %d: %s", sent.Code, sent.Body.String())
+	}
+	var failure map[string]any
+	json.Unmarshal(sent.Body.Bytes(), &failure)
+	if failure["retryable"] != true || !strings.Contains(fmt.Sprint(failure["error"]), "interrupted") {
+		t.Fatalf("interruption response is not actionable: %s", sent.Body.String())
+	}
+	if _, err := os.Stat(h.server.stagingDir(id)); !os.IsNotExist(err) {
+		t.Fatalf("a refused partial upload left its staging folder behind: %v", err)
+	}
+
+	// The code must still be open, and the same phone can send the complete
+	// batch without creating another QR code.
+	state := h.local(http.MethodGet, "/api/receive/"+id, nil, nil)
+	if state.Code != http.StatusOK || !strings.Contains(state.Body.String(), "\"open\"") {
+		t.Fatalf("interrupted retry lost the receive code: %d %s", state.Code, state.Body.String())
+	}
+	complete, completeType := multipartPhoto(t, "retried.png", pngBytes)
+	retried := h.request(http.MethodPost, "/r/"+id+"/send", complete, map[string]string{
+		"Content-Type": completeType,
+		"X-Device":     "iPhone",
+	})
+	if retried.Code != http.StatusOK || !strings.Contains(retried.Body.String(), "\"count\":1") {
+		t.Fatalf("the retry did not stage the photo: %d %s", retried.Code, retried.Body.String())
+	}
+
+	if discarded := h.local(http.MethodPost, "/api/receive/"+id+"/discard", nil, nil); discarded.Code != http.StatusOK {
+		t.Fatalf("discard retried receive: %d", discarded.Code)
+	}
+}
+
+func TestInterruptedLinkedPhoneUploadKeepsArrivedFilesAndRetriesSafely(t *testing.T) {
+	h := newHarness(t)
+	token, _, err := h.pairs.Issue("Test phone")
+	if err != nil {
+		t.Fatalf("pair phone: %v", err)
+	}
+	cookie := &http.Cookie{Name: phoneCookie, Value: token}
+
+	truncated, contentType := truncatedBatchWithOneCompleteFile(t)
+	sent := h.requestWithCookie(http.MethodPost, "/api/phone/upload", truncated, map[string]string{
+		"Content-Type": contentType,
+	}, cookie)
+	if sent.Code != http.StatusBadRequest {
+		t.Fatalf("interrupted phone upload must report the break, got %d: %s", sent.Code, sent.Body.String())
+	}
+	var failure map[string]any
+	json.Unmarshal(sent.Body.Bytes(), &failure)
+	if failure["retryable"] != true || failure["count"] != float64(1) {
+		t.Fatalf("the phone was not told what arrived: %s", sent.Body.String())
+	}
+	if len(h.sess.Received()) != 1 {
+		t.Fatalf("the complete file before the break was not kept: %d", len(h.sess.Received()))
+	}
+	if _, err := os.Stat(h.sess.Received()[0].Path); err != nil {
+		t.Fatalf("the kept file is not on disk: %v", err)
+	}
+
+	// A retry of the same batch is safe: the duplicate is recognised and the
+	// phone does not end up with two copies in the PC session.
+	complete, completeType := multipartPhoto(t, "arrived.png", pngBytes)
+	retried := h.requestWithCookie(http.MethodPost, "/api/phone/upload", complete, map[string]string{
+		"Content-Type": completeType,
+	}, cookie)
+	if retried.Code != http.StatusOK {
+		t.Fatalf("retry after an interrupted phone upload failed: %d %s", retried.Code, retried.Body.String())
+	}
+	if len(h.sess.Received()) != 1 {
+		t.Fatalf("the retry duplicated the already-saved file: %d", len(h.sess.Received()))
+	}
+}
+
+func TestReceiveAcceptsThousandSmallFilesInOneBatch(t *testing.T) {
+	h := newHarness(t)
+
+	created := h.local(http.MethodPost, "/api/receive", nil, nil)
+	var body map[string]any
+	json.Unmarshal(created.Body.Bytes(), &body)
+	id, _ := body["id"].(string)
+	if id == "" {
+		t.Fatal("receive code was not created")
+	}
+
+	form, contentType := multipartSmallFiles(t, config.MaxBatchFiles)
+	sent := h.request(http.MethodPost, "/r/"+id+"/send", form, map[string]string{
+		"Content-Type": contentType,
+		"X-Device":     "Android",
+	})
+	if sent.Code != http.StatusOK {
+		t.Fatalf("1,000-file batch was refused: %d %s", sent.Code, sent.Body.String())
+	}
+	if !strings.Contains(sent.Body.String(), fmt.Sprintf("\"count\":%d", config.MaxBatchFiles)) {
+		t.Fatalf("1,000-file batch lost files: %s", sent.Body.String())
+	}
+
+	if discarded := h.local(http.MethodPost, "/api/receive/"+id+"/discard", nil, nil); discarded.Code != http.StatusOK {
+		t.Fatalf("discard 1,000 files: %d", discarded.Code)
+	}
+}
+
+func TestConcurrentLinkedPhoneUploadsStayIndependent(t *testing.T) {
+	h := newHarness(t)
+	token, _, err := h.pairs.Issue("Concurrent phone")
+	if err != nil {
+		t.Fatalf("pair phone: %v", err)
+	}
+	cookie := &http.Cookie{Name: phoneCookie, Value: token}
+
+	const uploads = 16
+	var wait sync.WaitGroup
+	errors := make(chan string, uploads)
+	for index := 0; index < uploads; index++ {
+		wait.Add(1)
+		go func(index int) {
+			defer wait.Done()
+			payload := []byte(fmt.Sprintf("concurrent-%02d", index))
+			form, contentType := multipartPhoto(t, fmt.Sprintf("parallel-%02d.txt", index), payload)
+			rec := h.requestWithCookie(http.MethodPost, "/api/phone/upload", form, map[string]string{
+				"Content-Type": contentType,
+			}, cookie)
+			if rec.Code != http.StatusOK {
+				errors <- fmt.Sprintf("upload %d: %d %s", index, rec.Code, rec.Body.String())
+			}
+		}(index)
+	}
+	wait.Wait()
+	close(errors)
+	for failure := range errors {
+		t.Error(failure)
+	}
+	if len(h.sess.Received()) != uploads {
+		t.Fatalf("concurrent uploads lost files: got %d, want %d", len(h.sess.Received()), uploads)
+	}
+}
+
+func TestUploadFailuresExplainDiskAndPermissionProblems(t *testing.T) {
+	if status, message := uploadStatus(errUploadInterrupted), uploadMessage(errUploadInterrupted); status != http.StatusBadRequest || !strings.Contains(message, "interrupted") {
+		t.Fatalf("interruption message: %d %q", status, message)
+	}
+	if status, message := uploadStatus(os.ErrPermission), uploadMessage(os.ErrPermission); status != http.StatusInternalServerError || !strings.Contains(message, "permissions") {
+		t.Fatalf("permission message: %d %q", status, message)
+	}
+	disk := errors.New("write C:\\photos\\a.jpg: There is not enough space on the disk.")
+	if status, message := uploadStatus(disk), uploadMessage(disk); status != http.StatusInsufficientStorage || !strings.Contains(message, "disk space") {
+		t.Fatalf("disk-full message: %d %q", status, message)
+	}
+	if strings.Contains(uploadMessage(disk), "photos") {
+		t.Fatal("a phone-facing error leaked a local path")
 	}
 }
 
@@ -1168,6 +1631,8 @@ func TestReceiveAssetsAreServed(t *testing.T) {
 		"/receive.css": "text/css; charset=utf-8",
 		"/receive.js":  "text/javascript; charset=utf-8",
 		"/icon.svg":    "image/svg+xml",
+		"/icon.png":    "image/png",
+		"/hand.png":    "image/png",
 	} {
 		rec := h.request(http.MethodGet, path, nil, nil)
 		if rec.Code != http.StatusOK {
@@ -1254,6 +1719,23 @@ func TestThemeAssetsAreServed(t *testing.T) {
 	}
 	if !strings.Contains(js.Body.String(), "handdrop.theme") {
 		t.Fatal("theme js does not persist the choice")
+	}
+	if !strings.Contains(js.Body.String(), `window.HANDDROP_THEME="light"`) {
+		t.Fatal("theme js does not start in the desktop's light mode")
+	}
+
+	changed := h.local(http.MethodPost, "/api/settings", []byte(`{"theme":"dark"}`),
+		map[string]string{"Content-Type": "application/json"})
+	if changed.Code != http.StatusOK {
+		t.Fatalf("set dark theme: %d %s", changed.Code, changed.Body.String())
+	}
+	js = h.request(http.MethodGet, "/theme.js", nil, nil)
+	if !strings.Contains(js.Body.String(), `window.HANDDROP_THEME="dark"`) {
+		t.Fatal("theme js did not follow the desktop's dark mode")
+	}
+	state := h.local(http.MethodGet, "/api/state", nil, nil)
+	if !strings.Contains(state.Body.String(), `"theme":"dark"`) {
+		t.Fatal("state does not report the desktop theme")
 	}
 
 	font := h.request(http.MethodGet, "/fonts/newsreader.woff2", nil, nil)
@@ -1766,8 +2248,8 @@ func TestDropHEICSavesOriginalAndPreviewsJPEG(t *testing.T) {
 	if state.Code != http.StatusOK {
 		t.Fatalf("drop state: %d", state.Code)
 	}
-	if !strings.Contains(state.Body.String(), "IMG_7777.heic") || !strings.Contains(state.Body.String(), "preview") {
-		t.Fatalf("state did not expose the original and its preview: %s", state.Body.String())
+	if !strings.Contains(state.Body.String(), "IMG_7777.heic") || !strings.Contains(state.Body.String(), "preview") || !strings.Contains(state.Body.String(), "jpeg") {
+		t.Fatalf("state did not expose the original, its jpeg and its preview: %s", state.Body.String())
 	}
 
 	original := h.request(http.MethodGet, "/d/"+id+"/photo?i=0", nil, nil)
@@ -1780,6 +2262,13 @@ func TestDropHEICSavesOriginalAndPreviewsJPEG(t *testing.T) {
 	}
 	if !bytes.Equal(preview.Body.Bytes(), jpegBytes) {
 		t.Fatal("preview is not the generated jpeg")
+	}
+	full := h.request(http.MethodGet, "/d/"+id+"/photo?i=0&jpeg=1", nil, nil)
+	if full.Code != http.StatusOK || full.Header().Get("Content-Type") != "image/jpeg" {
+		t.Fatalf("full jpeg: %d %s", full.Code, full.Header().Get("Content-Type"))
+	}
+	if !bytes.Equal(full.Body.Bytes(), jpegBytes) {
+		t.Fatal("full jpeg is not the converted original")
 	}
 }
 
@@ -1845,6 +2334,19 @@ func TestStateSupportsConditionalRequests(t *testing.T) {
 	second := h.local(http.MethodGet, "/api/state", nil, map[string]string{"If-None-Match": etag})
 	if second.Code != http.StatusNotModified || second.Body.Len() != 0 {
 		t.Fatalf("conditional state = %d, %d bytes", second.Code, second.Body.Len())
+	}
+}
+
+func TestStateExplainsUnavailableDiscovery(t *testing.T) {
+	h := newHarness(t)
+	note := "mDNS unavailable — use the QR code or the direct LAN URL; UDP 5353 is busy"
+	h.server.SetDiscoveryNote(note)
+	rec := h.local(http.MethodGet, "/api/state", nil, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("state: %d", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "discovery_note") || !strings.Contains(rec.Body.String(), "QR code") {
+		t.Fatalf("state does not explain discovery: %s", rec.Body.String())
 	}
 }
 

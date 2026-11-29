@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/PedroNascimento09/handdrop/internal/pinauth"
@@ -30,6 +31,9 @@ type Config struct {
 	DropMinutes    int    `json:"drop_minutes"`
 	RememberDays   int    `json:"remember_days"`
 	DeviceName     string `json:"device_name"`
+	// Theme is the desktop window's palette, mirrored by the phone pages so
+	// the hand-off opens in the same light or dark room as the PC.
+	Theme string `json:"theme"`
 	// SecurityMode makes every remote hand-off ask for the current six-digit
 	// Access PIN, in both directions, even when a phone has a remembered
 	// device cookie. It is opt-in and off by default.
@@ -66,6 +70,7 @@ func Default() Config {
 		DropMinutes:    5,
 		RememberDays:   30,
 		DeviceName:     "HandDrop",
+		Theme:          "light",
 		SecurityMode:   false,
 		ReceiveZip:     false,
 	}
@@ -149,7 +154,11 @@ func Load() (Config, error) {
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		return Default(), err
 	}
+	legacyName := strings.EqualFold(cfg.DeviceName, "FotoShare")
 	cfg = cfg.Normalize()
+	if legacyName {
+		_ = cfg.Save()
+	}
 	// Migrate an old config that still contains the PIN in plaintext. The
 	// migration is best effort: if the hash cannot be written, the in-memory
 	// config still uses the hash and the next successful Save completes it.
@@ -215,8 +224,11 @@ func (c Config) Normalize() Config {
 	if c.ReceiveHotkey == "" {
 		c.ReceiveHotkey = "Ctrl+Shift+R"
 	}
-	if c.DeviceName == "" {
+	if c.DeviceName == "" || strings.EqualFold(c.DeviceName, "FotoShare") {
 		c.DeviceName = "HandDrop"
+	}
+	if c.Theme != "dark" {
+		c.Theme = "light"
 	}
 	if c.Destination == "" {
 		c.Destination = Default().Destination

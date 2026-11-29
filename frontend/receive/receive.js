@@ -7,6 +7,7 @@
   const base = `/r/${encodeURIComponent(id)}`;
 
   const $ = (name) => document.getElementById(name);
+  const MAX_PHOTOS = 1000;
   const el = {
     loading: $('loading'),
     pick: $('pick'),
@@ -151,7 +152,7 @@
   };
 
   const choose = (fileList) => {
-    const files = Array.from(fileList || []);
+    let files = Array.from(fileList || []);
     if (!files.length) return;
 
     if (state.over) {
@@ -163,8 +164,19 @@
       return;
     }
 
+    // The 1,000-file limit belongs to the whole batch, so trim before the
+    // FormData is built instead of uploading files the PC will never keep.
+    let clipped = 0;
+    if (files.length > MAX_PHOTOS) {
+      clipped = files.length - MAX_PHOTOS;
+      files = files.slice(0, MAX_PHOTOS);
+    }
+
     state.files = files;
     renderThumbs();
+    if (clipped) {
+      el.confirm.querySelector('.sub').textContent += ` · only the first ${MAX_PHOTOS} fit`;
+    }
     el.error.hidden = true;
     show('confirm');
   };
@@ -274,6 +286,27 @@
           show('done');
           return;
         }
+      }
+
+      if (xhr.status === 400 || xhr.status === 500 || xhr.status === 507) {
+        let body = null;
+        try { body = JSON.parse(xhr.responseText); } catch { body = null; }
+        if (body && body.retryable) {
+          el.error.textContent = body.error || 'Transfer interrupted. The code is still open; try again.';
+          el.error.hidden = false;
+          markRetry();
+          show('confirm');
+          return;
+        }
+        if (xhr.status === 507) {
+          el.error.textContent = 'The PC is out of disk space. Free some space and try again.';
+        } else {
+          el.error.textContent = 'The PC could not save the photos. Try again.';
+        }
+        el.error.hidden = false;
+        markRetry();
+        show('confirm');
+        return;
       }
 
       el.error.textContent = xhr.status === 413

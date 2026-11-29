@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"image"
+	"image/color"
 	_ "image/gif"
 	"image/jpeg"
 	_ "image/png"
@@ -14,14 +15,37 @@ import (
 )
 
 const (
-	thumbnailEdge   = 512
-	thumbnailPixels = 40 * 1000 * 1000
+	// 2048 px keeps a phone's pinch-zoom and the PC's preview sharp, while
+	// staying bounded for a 3x display. The original is still the download.
+	thumbnailEdge    = 2048
+	thumbnailQuality = 92
+	thumbnailPixels  = 40 * 1000 * 1000
+	// tileEdge is what the 32-40 px received rows can actually show. Decoding
+	// a 2048 px preview for every row is wasted work and wasted memory: the
+	// small cache is derived once, then reused for as long as the temporary
+	// preview directory lives.
+	tileEdge    = 320
+	tileQuality = 84
+	// previewRevision is part of the cache key: a cached 1024 px preview from
+	// an older build must not be served after the quality bump.
+	previewRevision = "thumb-2048-q92"
+	tileRevision    = "tile-320-q84-" + previewRevision
 )
 
 // thumbnailJPEG decodes a raster image and returns a small JPEG suitable for
 // a desktop or phone card. It deliberately refuses enormous images: decoding
-// a 200 MP photo just to draw a 512 px thumbnail can cost hundreds of MB.
+// a 200 MP photo just to draw a 2048 px thumbnail can cost hundreds of MB.
 func thumbnailJPEG(path string) ([]byte, error) {
+	return scaledJPEG(path, thumbnailEdge, thumbnailQuality)
+}
+
+// tileJPEG is the small, already-oriented JPEG used by the received rows.
+// Its input is always the cached 2048 px preview, never the original.
+func tileJPEG(path string) ([]byte, error) {
+	return scaledJPEG(path, tileEdge, tileQuality)
+}
+
+func scaledJPEG(path string, edge, quality int) ([]byte, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -53,8 +77,8 @@ func thumbnailJPEG(path string) ([]byte, error) {
 	if orientation >= 5 && orientation <= 8 {
 		displayWidth, displayHeight = height, width
 	}
-	scale := float64(thumbnailEdge) / float64(displayWidth)
-	if vertical := float64(thumbnailEdge) / float64(displayHeight); vertical < scale {
+	scale := float64(edge) / float64(displayWidth)
+	if vertical := float64(edge) / float64(displayHeight); vertical < scale {
 		scale = vertical
 	}
 	if scale >= 1 {
@@ -63,18 +87,50 @@ func thumbnailJPEG(path string) ([]byte, error) {
 	outWidth := max(1, int(float64(width)*scale))
 	outHeight := max(1, int(float64(height)*scale))
 
+	// Average the source pixels that fall inside each output pixel. Nearest
+	// neighbour turned a one-pixel highlight into a flat block when a 48 MP
+	// photo was reduced for the card; an area average keeps the detail that
+	// makes a zoomed preview look like the photo rather than an upscale.
 	target := image.NewRGBA(image.Rect(0, 0, outWidth, outHeight))
 	for y := 0; y < outHeight; y++ {
-		sy := bounds.Min.Y + y*height/outHeight
+		y0 := bounds.Min.Y + y*height/outHeight
+		y1 := bounds.Min.Y + (y+1)*height/outHeight
+		if y1 <= y0 {
+			y1 = y0 + 1
+		}
 		for x := 0; x < outWidth; x++ {
-			sx := bounds.Min.X + x*width/outWidth
-			target.Set(x, y, source.At(sx, sy))
+			x0 := bounds.Min.X + x*width/outWidth
+			x1 := bounds.Min.X + (x+1)*width/outWidth
+			if x1 <= x0 {
+				x1 = x0 + 1
+			}
+			var red, green, blue, alpha uint64
+			var count uint64
+			for sy := y0; sy < y1; sy++ {
+				for sx := x0; sx < x1; sx++ {
+					r, g, b, a := source.At(sx, sy).RGBA()
+					red += uint64(r)
+					green += uint64(g)
+					blue += uint64(b)
+					alpha += uint64(a)
+					count++
+				}
+			}
+			if count == 0 {
+				continue
+			}
+			target.SetRGBA(x, y, color.RGBA{
+				R: uint8(red / count >> 8),
+				G: uint8(green / count >> 8),
+				B: uint8(blue / count >> 8),
+				A: uint8(alpha / count >> 8),
+			})
 		}
 	}
 	target = orientImage(target, orientation)
 
 	var out bytes.Buffer
-	if err := jpeg.Encode(&out, target, &jpeg.Options{Quality: 82}); err != nil {
+	if err := jpeg.Encode(&out, target, &jpeg.Options{Quality: quality}); err != nil {
 		return nil, err
 	}
 	return out.Bytes(), nil

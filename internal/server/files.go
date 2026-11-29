@@ -5,6 +5,7 @@ package server
 import (
 	"archive/zip"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,10 +13,8 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -315,6 +314,72 @@ func (s *Server) handleReceived(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "received": s.receivedPayload()})
 }
 
+// warmReceived starts small-preview work only after the received list has
+// been updated. WarmTiles only enqueues; it never decodes in the request path.
+func (s *Server) warmReceived(files []session.File) {
+	if s.store == nil || len(files) == 0 {
+		return
+	}
+	paths := make([]string, 0, len(files))
+	for _, file := range files {
+		if file.Path != "" {
+			paths = append(paths, file.Path)
+		}
+	}
+	warmPaths(s.store, paths)
+}
+
+// warmPaths is an indirection for the receive-handler test. Production always
+// uses Store.WarmTiles, which only enqueues work.
+var warmPaths = func(store *storage.Store, paths []string) {
+	store.WarmTiles(paths)
+}
+
+// prioritizePaths is the visible-row promotion used by the desktop list.
+// IDs are resolved against the session here, so a browser never supplies a
+// filesystem path. It is a variable for the same reason as warmPaths: tests
+// need to observe the resolved order without decoding a real image.
+var prioritizePaths = func(store *storage.Store, paths []string) {
+	store.WarmTilesFirst(paths)
+}
+
+// handleReceivedWarm promotes the rows the desktop is currently showing (and
+// its small margin) ahead of the rest of a large receive batch. The body is
+// only IDs; unknown or cleared IDs are ignored, and the response never echoes
+// a local path.
+func (s *Server) handleReceivedWarm(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		IDs []string `json:"ids"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid body"})
+		return
+	}
+	if len(body.IDs) > 256 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "too many ids"})
+		return
+	}
+	byID := make(map[string]session.File, len(body.IDs))
+	for _, file := range s.session.Received() {
+		byID[file.ID] = file
+	}
+	paths := make([]string, 0, len(body.IDs))
+	seen := make(map[string]bool, len(body.IDs))
+	for _, id := range body.IDs {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		if file, ok := byID[id]; ok && file.Path != "" {
+			paths = append(paths, file.Path)
+		}
+	}
+	if len(paths) > 0 {
+		prioritizePaths(s.store, paths)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "queued": len(paths)})
+}
+
 func (s *Server) handleClearReceived(w http.ResponseWriter, r *http.Request) {
 	s.session.ClearReceived()
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -324,6 +389,21 @@ func (s *Server) handleReceivedFile(w http.ResponseWriter, r *http.Request) {
 	id := path.Base(r.PathValue("id"))
 	for _, file := range s.session.Received() {
 		if file.ID == id {
+			if r.URL.Query().Get("thumb") == "1" {
+				if thumb, thumbType, ok := s.store.TileFor(file.Path); ok {
+					serveInline(w, r, thumb, filepath.Base(thumb), thumbType)
+					return
+				}
+				// The small cache is optional. Falling back to the large preview
+				// keeps old or exotic images visible without ever serving the
+				// full original as a thumbnail.
+				if preview, previewType, ok := s.store.PreviewFor(file.Path); ok {
+					serveInline(w, r, preview, filepath.Base(preview), previewType)
+					return
+				}
+				writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "no preview"})
+				return
+			}
 			if r.URL.Query().Get("preview") == "1" {
 				if preview, previewType, ok := s.store.PreviewFor(file.Path); ok {
 					serveInline(w, r, preview, filepath.Base(preview), previewType)
@@ -335,6 +415,37 @@ func (s *Server) handleReceivedFile(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "not found"})
+}
+
+// handleReceivedAction opens or reveals one received file. IDs, not client
+// paths, cross the wire; the server resolves the path from its own session.
+func (s *Server) handleReceivedAction(w http.ResponseWriter, r *http.Request) {
+	id := path.Base(r.PathValue("id"))
+	var target string
+	for _, file := range s.session.Received() {
+		if file.ID == id {
+			target = file.Path
+			break
+		}
+	}
+	if target == "" {
+		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "not found"})
+		return
+	}
+	if info, err := os.Stat(target); err != nil || info.IsDir() {
+		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "that file is no longer on disk"})
+		return
+	}
+	launch := openTarget
+	if strings.HasSuffix(r.URL.Path, "/reveal") {
+		launch = revealTarget
+	}
+	if err := launch(target); err != nil {
+		log.Printf("received action %s: %v", r.URL.Path, err)
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not use the file"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) handleOpenFolder(w http.ResponseWriter, r *http.Request) {
@@ -368,24 +479,6 @@ func (s *Server) handleOpenLog(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "path": applog.Path()})
 }
 
-// openWithSystem hands a file or folder to the desktop's default handler.
-func openWithSystem(target string) error {
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "windows":
-		cmd = exec.Command("explorer", target)
-	case "darwin":
-		cmd = exec.Command("open", target)
-	default:
-		cmd = exec.Command("xdg-open", target)
-	}
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	go cmd.Wait()
-	return nil
-}
-
 func (s *Server) sharedPayload() []map[string]any {
 	files := s.session.Shared()
 	out := make([]map[string]any, 0, len(files))
@@ -414,6 +507,7 @@ func (s *Server) receivedPayload() []map[string]any {
 		}
 		if strings.HasPrefix(file.Type, "image/") {
 			entry["preview"] = "/received/" + url.PathEscape(file.ID) + "?preview=1"
+			entry["thumb"] = "/received/" + url.PathEscape(file.ID) + "?thumb=1"
 		}
 		out = append(out, entry)
 	}

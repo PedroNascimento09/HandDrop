@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"image"
+	"image/jpeg"
 	"image/png"
 	"io"
 	"mime/multipart"
@@ -33,29 +34,68 @@ const (
 	windowW = designWidth
 	windowH = designHeight
 
-	wmDestroy    = 0x0002
-	wmClose      = 0x0010
-	wmPaint      = 0x000F
-	wmEraseBkgnd = 0x0014
-	wmKeyDown    = 0x0100
-	wmChar       = 0x0102
-	wmLButtonUp  = 0x0202
-	wmMouseMove  = 0x0200
-	wmDropFiles  = 0x0233
-	wmApp        = 0x8000
+	wmDestroy       = 0x0002
+	wmSetIcon       = 0x0080
+	wmNCCalcSize    = 0x0083
+	wmNCHitTest     = 0x0084
+	wmNCActivate    = 0x0086
+	wmNCPaint       = 0x0085
+	wmClose         = 0x0010
+	wmSize          = 0x0005
+	wmEnterSizeMove = 0x0231
+	wmPaint         = 0x000F
+	wmEraseBkgnd    = 0x0014
+	wmKeyDown       = 0x0100
+	wmSysKeyDown    = 0x0104
+	wmSysChar       = 0x0106
+	wmChar          = 0x0102
+	wmLButtonUp     = 0x0202
+	wmMouseMove     = 0x0200
+	wmMouseWheel    = 0x020A
+	wmDropFiles     = 0x0233
+	wmApp           = 0x8000
 
-	wmAppRefresh = wmApp + 1
+	wmAppRefresh  = wmApp + 1
+	wmAppEntrance = wmApp + 6
+	wmTimer       = 0x0113
 
 	// wmAppDpiHook is how a probe asks for a display change: Windows refuses
 	// to deliver a WM_DPICHANGED it did not send itself, so the request comes
 	// in as a private message and the window hands itself the real one.
 	wmAppDpiHook = wmApp + 5
 
-	wsOverlappedWindow = 0x00CF0000
-	wsVisible          = 0x10000000
-	cwUseDefault       = 0x80000000
+	// The caption is ours: a borderless top-level window with a sizing frame.
+	// WM_NCCALCSIZE gives the whole window to the client, and WM_NCHITTEST
+	// re-creates the resize edges and the drag strip the caption used to give.
+	wsPopup        = 0x80000000
+	wsThickFrame   = 0x00040000
+	wsMinimizeBox  = 0x00020000
+	wsMaximizeBox  = 0x00010000
+	wsSysMenu      = 0x00080000
+	wsClipSiblings = 0x04000000
+	windowStyle    = wsPopup | wsThickFrame | wsMinimizeBox | wsMaximizeBox | wsSysMenu | wsClipSiblings
+	wsVisible      = 0x10000000
+	cwUseDefault   = 0x80000000
 
-	swRestore = 9
+	swShowNormal = 1
+	swShow       = 5
+	swRestore    = 9
+	swMinimize   = 6
+	swMaximize   = 3
+
+	htClient      = 1
+	htCaption     = 2
+	htLeft        = 10
+	htRight       = 11
+	htTop         = 12
+	htTopLeft     = 13
+	htTopRight    = 14
+	htBottom      = 15
+	htBottomLeft  = 16
+	htBottomRight = 17
+
+	iconSmall = 0
+	iconBig   = 1
 
 	idcArrow = 32512
 	idcHand  = 32649
@@ -86,6 +126,13 @@ const (
 	vkControl     = 0x11
 	vkMenu        = 0x12
 	vkEscape      = 0x1B
+	vkPrior       = 0x21
+	vkNext        = 0x22
+	vkEnd         = 0x23
+	vkHome        = 0x24
+	vkUp          = 0x26
+	vkR           = 0x52
+	vkDown        = 0x28
 	vkLShift      = 0xA0
 	vkRShift      = 0xA1
 	vkLControl    = 0xA2
@@ -123,6 +170,7 @@ type Options struct {
 	BaseURL string
 	Width   int
 	Height  int
+	Theme   string
 }
 
 // ErrUnsupported is returned on systems without a native window.
@@ -136,14 +184,41 @@ type Window struct {
 	send    *drop
 	receive *request
 
-	qr     *frame
-	qrFor  string
-	recvQR *frame
-	recvID string
+	qr *frame
+
+	// thumbs are keyed by received file ID, not by cursor position. The list
+	// can scroll, poll, or gain new arrivals without making an old image appear
+	// on a different photo's row.
+	receivedThumbs   map[string]*frame
+	receivedPreview  map[string]receivedPreviewState
+	receivedInflight map[string]bool
+	receivedSel      string
+	receivedScroll   int
+	receivedDir      int8
+	receivedIndex    map[string]int
+	receivedIndexLen int
+	receivedPruneAt  int
+	receivedPruneFor int
+	receivedShimmer  uint8
+	shimmerTicking   bool
+	arrivalsBox      rect
+	arrivalsVisible  int
+	arrivalsTotal    int
+	qrFor            string
+	recvQR           *frame
+	recvID           string
+
+	// stateETag is the last /api/state validator. Sending it back keeps an
+	// idle window from downloading and decoding the same JSON every second.
+	stateETag string
 
 	base string
-	pane pane
-	pin  string
+	// theme is the last theme the window knows, used before the first state
+	// fetch and whenever the server cannot answer. Without it a failed launch
+	// paints the light room even though the user saved dark.
+	theme string
+	pane  pane
+	pin   string
 	// pinEditing shows the six-box PIN editor; the row that opens it is the
 	// only thing visible while it is closed. pinInvalid turns the editor red
 	// when the PIN was asked for and is not six digits yet.
@@ -152,9 +227,15 @@ type Window struct {
 	// recording is the shortcut row waiting for keys: "send", "receive" or
 	// empty when nothing is listening.
 	recording string
-	noticeBad bool
-	notice    string
-	busy      string
+	recordSeq uint64
+	// updatePrompt is the one modal the window owns. updateDismissed remembers
+	// the release the user put off, so the same version does not reopen on every
+	// state poll.
+	updatePrompt    bool
+	updateDismissed string
+	noticeBad       bool
+	notice          string
+	busy            string
 
 	hwnd  syscall.Handle
 	once  sync.Once
@@ -177,28 +258,65 @@ type Window struct {
 	// must agree with the frame the user is looking at.
 	lastClient rect
 
+	// cornerMode is 0 until the window knows whether DWM can round it, 1 when
+	// DWM owns the corners and 2 when a window region is the fallback.
+	cornerMode int
+	decorTheme string
+
+	// The entrance is a short fade-and-lift after the first launch and after
+	// the tray restores the window. It is driven by the window's own timer, so
+	// the paint thread and the animation can never disagree about the frame.
+	entranceActive bool
+	entranceFrame  int
+	entranceTarget rect
+	entranceLift   int32
+	// moved is set as soon as the user starts dragging the window. Windows'
+	// initial WM_DPICHANGED can arrive after the entrance and carry a suggested
+	// rectangle that is not where the user expects the window; until a drag,
+	// the window keeps its own centred position and only adopts the new scale.
+	moved bool
+
 	fast *http.Client
 }
 
 // snapshot is what /api/state reports, narrowed to the fields the window uses.
 type snapshot struct {
-	PC            string    `json:"pc"`
-	Version       string    `json:"version"`
-	PinSet        bool      `json:"pin_set"`
-	SecurityMode  bool      `json:"security_mode"`
-	ReceiveZip    bool      `json:"receive_zip"`
-	Address       string    `json:"address"`
-	URL           string    `json:"url"`
-	Folder        string    `json:"folder"`
-	ReceiveFolder string    `json:"receive_folder"`
-	Hotkey        string    `json:"hotkey"`
-	ReceiveHotkey string    `json:"receive_hotkey"`
-	Drop          *batch    `json:"drop"`
-	Shared        []file    `json:"shared"`
-	Received      []file    `json:"received"`
-	Pairs         []pair    `json:"pairs"`
-	Err           string    `json:"-"`
-	At            time.Time `json:"-"`
+	PC            string      `json:"pc"`
+	Version       string      `json:"version"`
+	PinSet        bool        `json:"pin_set"`
+	SecurityMode  bool        `json:"security_mode"`
+	ReceiveZip    bool        `json:"receive_zip"`
+	Theme         string      `json:"theme"`
+	Address       string      `json:"address"`
+	URL           string      `json:"url"`
+	Folder        string      `json:"folder"`
+	ReceiveFolder string      `json:"receive_folder"`
+	Hotkey        string      `json:"hotkey"`
+	ReceiveHotkey string      `json:"receive_hotkey"`
+	Drop          *batch      `json:"drop"`
+	Shared        []file      `json:"shared"`
+	Received      []file      `json:"received"`
+	Pairs         []pair      `json:"pairs"`
+	Update        *updateInfo `json:"update"`
+	DiscoveryNote string      `json:"discovery_note"`
+	Err           string      `json:"-"`
+	At            time.Time   `json:"-"`
+}
+
+// updateInfo is the slice of the release check the window paints. The server
+// only exposes an update when both the installer and its checksum are already
+// attached to the release.
+type updateInfo struct {
+	Available   bool      `json:"available"`
+	Current     string    `json:"current"`
+	Version     string    `json:"version"`
+	URL         string    `json:"url"`
+	AssetURL    string    `json:"asset_url"`
+	AssetName   string    `json:"asset_name"`
+	ChecksumURL string    `json:"checksum_url"`
+	Notes       string    `json:"notes"`
+	PublishedAt time.Time `json:"published_at"`
+	CanInstall  bool      `json:"can_install"`
 }
 
 // batch is the open PC-to-phone drop the server is holding. The window adopts
@@ -213,9 +331,13 @@ type batch struct {
 }
 
 type file struct {
-	Name string `json:"name"`
-	Size int64  `json:"size"`
-	At   string `json:"at"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Size    int64  `json:"size"`
+	Type    string `json:"type"`
+	At      string `json:"at"`
+	Preview string `json:"preview"`
+	Thumb   string `json:"thumb"`
 }
 
 type pair struct {
@@ -234,12 +356,46 @@ type drop struct {
 	devices  int
 }
 
+// receiveFile is one staged photo as /api/receive reports it. The server
+// sends objects (name, size, type, path, preview), not bare path strings.
+type receiveFile struct {
+	Name    string `json:"name"`
+	Size    int64  `json:"size"`
+	Type    string `json:"type"`
+	Path    string `json:"path"`
+	Preview string `json:"preview"`
+	Thumb   string `json:"thumb"`
+}
+
+// receiveState is the loopback answer the window polls. Keeping the shape in
+// one named type makes a server change (files used to be bare strings) a test
+// failure here instead of a Save button that never appears.
+type receiveState struct {
+	State   string        `json:"state"`
+	Files   []receiveFile `json:"files"`
+	Expired bool          `json:"expired"`
+	Scanned bool          `json:"scanned"`
+}
+
 // request is the current phone→PC code.
 type request struct {
 	id      string
 	expires time.Time
-	files   []string
+	files   []receiveFile
+	// folder and zip are the options the code was created with. Save always
+	// sends the confirmed folder, and the strip above the buttons can say
+	// whether this batch becomes one archive.
+	folder string
+	zip    bool
+	// etag is the last valid receive-state response, so a large staged batch
+	// is not downloaded again on every one-second tick.
+	etag string
+	// thumbs is the small contact sheet the receive pane draws while the
+	// originals wait for Save. It is filled asynchronously from the loopback
+	// preview route and never replaces the original bytes.
+	thumbs  []*frame
 	state   string
+	scanned bool
 }
 
 // frame is a square of BGRA pixels ready for StretchDIBits.
@@ -278,14 +434,19 @@ func Open(opts Options) (*Window, error) {
 	if opts.BaseURL == "" {
 		return nil, errors.New("no server to show")
 	}
+	if opts.Theme != "dark" {
+		opts.Theme = "light"
+	}
 
 	w := &Window{
 		base:   strings.TrimRight(opts.BaseURL, "/"),
+		theme:  opts.Theme,
 		forced: scaleOverrideFromEnv(os.Getenv(scaleEnv)),
 		done:   make(chan struct{}),
 		stop:   make(chan struct{}),
 		fast:   &http.Client{Timeout: 1200 * time.Millisecond},
 	}
+	w.state.Theme = opts.Theme
 
 	ready := make(chan error, 1)
 	go func() {
@@ -294,7 +455,11 @@ func Open(opts Options) (*Window, error) {
 		defer runtime.UnlockOSThread()
 
 		instance, _, _ := procGetModuleHandleW.Call(0)
-		if err := registerClass(syscall.Handle(instance)); err != nil {
+		// The palette and the window class background must already be the saved
+		// room before the first visible frame; fetching /api/state afterwards is
+		// only allowed to confirm it.
+		applyPalette(opts.Theme == "dark")
+		if err := registerClass(syscall.Handle(instance), opts.Theme); err != nil {
 			ready <- err
 			return
 		}
@@ -306,7 +471,9 @@ func Open(opts Options) (*Window, error) {
 			0,
 			uintptr(unsafe.Pointer(class)),
 			uintptr(unsafe.Pointer(title)),
-			wsOverlappedWindow|wsVisible,
+			// The window is shown only after the first state fetch, so the
+			// entrance animation never begins with a flash of unlaid-out UI.
+			windowStyle,
 			uintptr(x), uintptr(y),
 			uintptr(wantW), uintptr(wantH),
 			0, 0, instance, 0,
@@ -316,16 +483,38 @@ func Open(opts Options) (*Window, error) {
 			return
 		}
 		w.hwnd = syscall.Handle(handle)
+		// The class already carries both icons; setting them on the window as
+		// well makes the taskbar switch immediately instead of waiting for a
+		// shell refresh.
+		big, small := windowIcons()
+		if big != 0 {
+			procSendMessageW.Call(handle, wmSetIcon, iconBig, uintptr(big))
+		}
+		if small != 0 {
+			procSendMessageW.Call(handle, wmSetIcon, iconSmall, uintptr(small))
+		}
 		w.mu.Lock()
 		w.dpi = dpiForWindow(w.hwnd)
 		w.mu.Unlock()
+		w.applyRoundedCorners()
+		w.updateFrameDecor(opts.Theme)
 		procDragAcceptFiles.Call(handle, 1)
 
 		activeMu.Lock()
 		active = w
 		activeMu.Unlock()
 
-		w.fetch()
+		if w.fetch() {
+			w.repaint()
+		}
+
+		// CreateWindowEx does not show the window above. Start the entrance
+		// before ShowWindow so the first visible frame is already translucent
+		// and a few pixels low; Windows restores the final position when the
+		// timer reaches its last frame.
+		w.beginEntrance()
+		procShowWindow.Call(handle, swShowNormal)
+		procSetForegroundWindow.Call(handle)
 		ready <- nil
 
 		var message msg
@@ -383,12 +572,31 @@ func Activate() bool {
 	if handle == 0 {
 		return false
 	}
-	procShowWindow.Call(handle, swRestore)
+	iconic, _, _ := procIsIconic.Call(handle)
+	visible, _, _ := procIsWindowVisible.Call(handle)
+	restoring := iconic != 0 || visible == 0
+	if restoring {
+		// Layered at zero alpha before the restore, so the restored frame
+		// cannot appear fully painted for one frame before the fade starts.
+		prepareEntrance(handle)
+		// SW_RESTORE on a normal or maximized window would undo its size.
+		// Only a minimized/hidden window needs ShowWindow here.
+		if iconic != 0 {
+			procShowWindow.Call(handle, swRestore)
+		} else {
+			procShowWindow.Call(handle, swShowNormal)
+		}
+	}
 	procSetForegroundWindow.Call(handle)
 	// SetForegroundWindow is refused when the caller is in the background; the
 	// shell's own "switch to this window" is what a taskbar click uses, and it
 	// raises the window anyway.
 	procSwitchToThisWindow.Call(handle, 1)
+	if restoring {
+		// The window thread owns the timer. Posting the entrance keeps the
+		// animation on the same thread as painting.
+		procPostMessageW.Call(handle, wmAppEntrance, 0, 0)
+	}
 	return true
 }
 
@@ -415,7 +623,7 @@ func HideConsoleIfOwned() {
 
 func className() string { return "HandDropApp" }
 
-func registerClass(instance syscall.Handle) error {
+func registerClass(instance syscall.Handle, theme string) error {
 	activeMu.Lock()
 	done := classSet
 	activeMu.Unlock()
@@ -425,12 +633,18 @@ func registerClass(instance syscall.Handle) error {
 
 	name, _ := syscall.UTF16PtrFromString(className())
 	cursor, _, _ := procLoadCursorW.Call(0, idcArrow)
+	big, small := windowIcons()
 	class := wndClassEx{
 		size:      uint32(unsafe.Sizeof(wndClassEx{})),
 		wndProc:   syscall.NewCallback(windowProc),
 		instance:  instance,
+		icon:      big,
+		iconSmall: small,
 		cursor:    syscall.Handle(cursor),
 		className: name,
+	}
+	if brush, _, _ := procCreateSolidBrush.Call(paper); brush != 0 {
+		class.background = syscall.Handle(brush)
 	}
 	if ok, _, err := procRegisterClassExW.Call(uintptr(unsafe.Pointer(&class))); ok == 0 {
 		return err
@@ -447,8 +661,61 @@ func windowProc(handle syscall.Handle, message uint32, wParam, lParam uintptr) u
 	case wmPaint:
 		paintWindow(handle)
 		return 0
+	case wmSize:
+		// Windows does not always invalidate a borderless client while the
+		// sizing loop is running. Repaint synchronously on every size event so
+		// the layout follows the drag instead of waiting for the mouse release.
+		if wParam != 1 { // SIZE_MINIMIZED
+			if w := current(); w != nil {
+				w.resizeDecor()
+			}
+			procInvalidateRect.Call(uintptr(handle), 0, 0)
+			procUpdateWindow.Call(uintptr(handle))
+		}
+		return 0
+	case wmEnterSizeMove:
+		// From now on the window is where the user put it; a DPI change may use
+		// Windows' suggested rectangle instead of preserving the old centre.
+		if w := current(); w != nil {
+			w.mu.Lock()
+			w.moved = true
+			w.mu.Unlock()
+		}
+		return 0
+	case wmNCCalcSize:
+		// With a custom caption the client is the whole window. The resize
+		// edges are re-created in WM_NCHITTEST instead of by the frame.
+		if wParam != 0 {
+			return 0
+		}
+	case wmNCActivate:
+		// Suppress the native caption painting; the masthead is already there.
+		return 1
+	case wmNCPaint:
+		return 0
+	case wmNCHitTest:
+		if w := current(); w != nil {
+			return w.nonClientHit(lParam)
+		}
 	case wmAppRefresh:
 		procInvalidateRect.Call(uintptr(handle), 0, 0)
+		return 0
+	case wmAppEntrance:
+		if w := current(); w != nil {
+			w.beginEntrance()
+		}
+		return 0
+	case wmTimer:
+		if w := current(); w != nil {
+			switch wParam {
+			case entranceTimerID:
+				w.stepEntrance()
+				return 0
+			case shimmerTimerID:
+				w.stepShimmer()
+				return 0
+			}
+		}
 		return 0
 	case wmEraseBkgnd:
 		// paintWindow fills the whole client itself; letting Windows erase
@@ -457,6 +724,17 @@ func windowProc(handle syscall.Handle, message uint32, wParam, lParam uintptr) u
 	case wmMouseMove:
 		if w := current(); w != nil {
 			w.point(int32(int16(lParam&0xFFFF)), int32(int16((lParam>>16)&0xFFFF)))
+		}
+		return 0
+	case wmMouseWheel:
+		if w := current(); w != nil {
+			// lParam is in screen coordinates for the wheel message, unlike
+			// the client coordinates used by clicks.
+			x, y := int32(int16(lParam&0xFFFF)), int32(int16((lParam>>16)&0xFFFF))
+			point := struct{ x, y int32 }{x, y}
+			procScreenToClient.Call(uintptr(handle), uintptr(unsafe.Pointer(&point)))
+			delta := int32(int16((wParam >> 16) & 0xFFFF))
+			w.scrollArrivals(point.x, point.y, delta)
 		}
 		return 0
 	case wmAppDpiHook:
@@ -500,8 +778,22 @@ func windowProc(handle syscall.Handle, message uint32, wParam, lParam uintptr) u
 			w.minimumSize(lParam)
 		}
 		return 0
+	case wmSysChar:
+		// Alt+letter is a system character; while recording it must not beep
+		// or open a menu, and the shortcut handler already saw the key below.
+		// Outside recording, let Windows handle it: Alt+F4 still closes us.
+		if w := current(); w != nil && w.recordingKeys() {
+			return 0
+		}
+	case wmSysKeyDown:
+		if w := current(); w != nil && w.keyPressed(uint32(wParam)) {
+			return 0
+		}
 	case wmKeyDown:
 		if w := current(); w != nil && w.keyPressed(uint32(wParam)) {
+			return 0
+		}
+		if w := current(); w != nil && w.listKey(uint32(wParam)) {
 			return 0
 		}
 		switch wParam {
@@ -523,6 +815,8 @@ func windowProc(handle syscall.Handle, message uint32, wParam, lParam uintptr) u
 		procDestroyWindow.Call(uintptr(handle))
 		return 0
 	case wmDestroy:
+		procKillTimer.Call(uintptr(handle), entranceTimerID)
+		procKillTimer.Call(uintptr(handle), shimmerTimerID)
 		activeMu.Lock()
 		if active != nil {
 			closeOnce(active.stop)
@@ -549,6 +843,25 @@ func (w *Window) poll() {
 		case <-w.stop:
 			return
 		case <-ticker.C:
+			// While minimized nobody can see the pane change; the native tray
+			// keeps watching the inbox. Keep the session alive, skip the state
+			// round-trip and repaint, then catch up on the next restore.
+			if w.hwnd != 0 {
+				if iconic, _, _ := procIsIconic.Call(uintptr(w.hwnd)); iconic != 0 {
+					// A receive code still has to notice the upload and raise the
+					// window; every other pane can stay asleep while minimized.
+					w.mu.Lock()
+					waiting := w.receive != nil
+					w.mu.Unlock()
+					if !waiting {
+						if time.Since(since) > 45*time.Second {
+							since = time.Now()
+							go w.post("/api/keepalive", nil)
+						}
+						continue
+					}
+				}
+			}
 			dirty := w.fetch()
 			if time.Since(since) > 45*time.Second {
 				since = time.Now()
@@ -583,19 +896,66 @@ func (w *Window) fetch() bool {
 	changed := false
 	var next snapshot
 
-	response, err := client.Get(w.base + "/api/state")
-	if err != nil {
+	request, requestErr := http.NewRequest(http.MethodGet, w.base+"/api/state", nil)
+	if requestErr != nil {
 		next.Err = "HandDrop is not answering on this PC."
 	} else {
-		err = json.NewDecoder(response.Body).Decode(&next)
-		response.Body.Close()
-		if err != nil {
-			next.Err = "HandDrop sent something this window could not read."
+		w.mu.Lock()
+		etag := w.stateETag
+		// If a code's image did not arrive on the previous 200, force a
+		// fresh state response so the normal branch below can retry it
+		// instead of a 304 loop leaving the card empty forever.
+		if (w.send != nil && w.qrFor != w.send.id) || (w.receive != nil && w.recvID != w.receive.id) {
+			etag = ""
+		}
+		w.mu.Unlock()
+		if etag != "" {
+			request.Header.Set("If-None-Match", etag)
+		}
+		response, err := client.Do(request)
+		switch {
+		case err != nil:
+			next.Err = "HandDrop is not answering on this PC."
+		case response.StatusCode == http.StatusNotModified:
+			// Nothing the window paints changed. Keep the last good state,
+			// but still poll the open code because its files and status live
+			// on a separate endpoint.
+			response.Body.Close()
+			w.mu.Lock()
+			sendID, receiveID := w.openCodeIDs()
+			w.mu.Unlock()
+			if receiveID != "" {
+				w.pollReceive(client, receiveID)
+			}
+			if sendID != "" {
+				if w.pollDrop(client, sendID) {
+					return true
+				}
+			}
+			return false
+		default:
+			w.mu.Lock()
+			w.stateETag = response.Header.Get("ETag")
+			w.mu.Unlock()
+			err = json.NewDecoder(response.Body).Decode(&next)
+			response.Body.Close()
+			if err != nil {
+				next.Err = "HandDrop sent something this window could not read."
+			}
 		}
 	}
 	next.At = time.Now()
 
 	w.mu.Lock()
+	// A failed or partial state response must not erase the saved room. The
+	// fallback is the theme this window started with, or the last good one.
+	if next.Theme == "" {
+		next.Theme = w.theme
+	}
+	if next.Theme != "dark" {
+		next.Theme = "light"
+	}
+	w.theme = next.Theme
 	// One source of truth: whatever the server says is open is what the pane
 	// shows, whether it came from this window, the hotkey or the tray.
 	switch {
@@ -618,28 +978,11 @@ func (w *Window) fetch() bool {
 		changed = true
 	}
 
-	sendID, receiveID := "", ""
-	if w.send != nil {
-		sendID = w.send.id
-	}
-	if w.receive != nil {
-		receiveID = w.receive.id
-	}
+	sendID, receiveID := w.openCodeIDs()
 	w.mu.Unlock()
 
 	if sendID != "" {
-		if status, ok := w.dropStatus(client, sendID); ok {
-			w.mu.Lock()
-			if w.send != nil && w.send.id == sendID {
-				w.send.scanned = status.Scanned
-				w.send.unlocked = status.Unlocked
-				w.send.devices = status.Devices
-				if status.Expired {
-					w.send = nil
-				}
-			}
-			w.mu.Unlock()
-		}
+		w.pollDrop(client, sendID)
 	}
 
 	if receiveID != "" {
@@ -675,9 +1018,24 @@ func (w *Window) fetch() bool {
 	}
 
 	w.mu.Lock()
+	if next.Update == nil || !next.Update.Available {
+		if w.busy == "" {
+			w.updatePrompt = false
+		}
+	} else if next.Update.Version != "" && next.Update.Version != w.updateDismissed && !w.updatePrompt {
+		w.updatePrompt = true
+		changed = true
+	}
 	dirty := changed || !sameSnapshot(w.state, next)
+	receivedChanged := !reflect.DeepEqual(w.state.Received, next.Received)
 	w.state = next
+	if receivedChanged || w.receivedIndex == nil || w.receivedIndexLen != len(next.Received) {
+		w.rebuildReceivedIndexLocked()
+		w.dropMissingReceivedPreviewsLocked()
+	}
+	w.reconcileReceivedSelectionLocked()
 	w.mu.Unlock()
+	w.ensureReceivedThumbs()
 	return dirty
 }
 
@@ -691,10 +1049,16 @@ func sameSnapshot(a, b snapshot) bool {
 	if a.PinSet != b.PinSet || a.SecurityMode != b.SecurityMode || a.ReceiveZip != b.ReceiveZip {
 		return false
 	}
+	if a.Theme != b.Theme {
+		return false
+	}
 	if a.Address != b.Address || a.URL != b.URL || a.Folder != b.Folder || a.ReceiveFolder != b.ReceiveFolder {
 		return false
 	}
 	if a.Hotkey != b.Hotkey || a.ReceiveHotkey != b.ReceiveHotkey {
+		return false
+	}
+	if !reflect.DeepEqual(a.Update, b.Update) {
 		return false
 	}
 	if (a.Drop == nil) != (b.Drop == nil) {
@@ -704,6 +1068,9 @@ func sameSnapshot(a, b snapshot) bool {
 		return false
 	}
 	if !reflect.DeepEqual(a.Received, b.Received) || !reflect.DeepEqual(a.Pairs, b.Pairs) {
+		return false
+	}
+	if a.DiscoveryNote != b.DiscoveryNote {
 		return false
 	}
 	return len(a.Shared) == len(b.Shared)
@@ -716,6 +1083,43 @@ type dropStatus struct {
 	Unlocked bool
 	Devices  int
 	Expired  bool
+}
+
+// openCodeIDs returns the ids the caller must poll. The window lock must be
+// held by the caller.
+func (w *Window) openCodeIDs() (sendID, receiveID string) {
+	if w.send != nil {
+		sendID = w.send.id
+	}
+	if w.receive != nil {
+		receiveID = w.receive.id
+	}
+	return sendID, receiveID
+}
+
+// pollDrop refreshes one send code's phone status and reports whether the code
+// expired, which is the only change that needs a repaint when /api/state was
+// not modified.
+func (w *Window) pollDrop(client *http.Client, id string) bool {
+	status, ok := w.dropStatus(client, id)
+	if !ok {
+		return false
+	}
+	expired := false
+	w.mu.Lock()
+	if w.send != nil && w.send.id == id {
+		w.send.scanned = status.Scanned
+		w.send.unlocked = status.Unlocked
+		w.send.devices = status.Devices
+		if status.Expired {
+			w.send = nil
+			w.qr = nil
+			w.qrFor = ""
+			expired = true
+		}
+	}
+	w.mu.Unlock()
+	return expired
 }
 
 func (w *Window) dropStatus(client *http.Client, id string) (dropStatus, bool) {
@@ -741,18 +1145,30 @@ func (w *Window) dropStatus(client *http.Client, id string) (dropStatus, bool) {
 
 // pollReceive keeps the receive code's state in the window.
 func (w *Window) pollReceive(client *http.Client, id string) {
-	response, err := client.Get(w.base + "/api/receive/" + id)
+	w.mu.Lock()
+	etag := ""
+	if w.receive != nil && w.receive.id == id {
+		etag = w.receive.etag
+	}
+	w.mu.Unlock()
+
+	request, err := http.NewRequest(http.MethodGet, w.base+"/api/receive/"+id, nil)
+	if err != nil {
+		return
+	}
+	if etag != "" {
+		request.Header.Set("If-None-Match", etag)
+	}
+	response, err := client.Do(request)
 	if err != nil {
 		return
 	}
 	defer response.Body.Close()
-
-	var body struct {
-		State   string   `json:"state"`
-		Files   []string `json:"files"`
-		Expired bool     `json:"expired"`
-		Scanned bool     `json:"scanned"`
+	if response.StatusCode == http.StatusNotModified {
+		return
 	}
+
+	var body receiveState
 	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
 		return
 	}
@@ -769,8 +1185,20 @@ func (w *Window) pollReceive(client *http.Client, id string) {
 		w.notice = "That receive code expired."
 		return
 	}
+	w.receive.etag = response.Header.Get("ETag")
+	arrived := len(body.Files) > 0 && len(w.receive.files) == 0
 	w.receive.state = body.State
+	w.receive.scanned = body.Scanned
 	w.receive.files = body.Files
+	if arrived {
+		// The phone has just finished. Show the receive pane and raise the PC
+		// window so the Save / Discard choice is in front of the person
+		// instead of behind the window they were using while photos uploaded.
+		w.pane = paneReceive
+		go Activate()
+		files := append([]receiveFile(nil), body.Files...)
+		go w.loadReceiveThumbs(id, files)
+	}
 }
 
 func (w *Window) image(client *http.Client, path string) *frame {
@@ -788,6 +1216,230 @@ func (w *Window) image(client *http.Client, path string) *frame {
 		return nil
 	}
 	return toBGRA(picture, qrSize)
+}
+
+// photoFrame fetches one loopback preview and center-crops it for the contact
+// sheet. The preview route already caps the image at 2048 px, so three of them
+// stay inexpensive and the original is never decoded here.
+func (w *Window) photoFrame(client *http.Client, path string, size int) *frame {
+	response, err := client.Get(w.base + path)
+	if err != nil {
+		return nil
+	}
+	defer response.Body.Close()
+	encoded := new(bytes.Buffer)
+	if _, err := encoded.ReadFrom(response.Body); err != nil {
+		return nil
+	}
+	picture, err := jpeg.Decode(bytes.NewReader(encoded.Bytes()))
+	if err != nil {
+		picture, err = png.Decode(bytes.NewReader(encoded.Bytes()))
+		if err != nil {
+			return nil
+		}
+	}
+	return toSquareBGRA(picture, size)
+}
+
+// photoFrameFallback asks for the compact preview first and only touches the
+// 2048 px preview when the small cache is missing. Either way the original is
+// never requested for a tile.
+func (w *Window) photoFrameFallback(client *http.Client, thumbPath, previewPath string, size int) *frame {
+	if thumbPath != "" {
+		if thumb := w.photoFrame(client, thumbPath, size); thumb != nil {
+			return thumb
+		}
+	}
+	if previewPath == "" {
+		return nil
+	}
+	return w.photoFrame(client, previewPath, size)
+}
+
+// ensureReceivedThumbs loads only the rows near the viewport. The visible rows
+// come first in the job list, followed by the look-ahead and look-behind
+// margins. The same IDs are promoted in the server's prewarm queue before the
+// first request, so a 200-photo batch fills what the user is looking at first.
+// A row is marked loading while its request is in flight; neither the one-
+// second poll nor a repaint can enqueue it a second time.
+func (w *Window) ensureReceivedThumbs() {
+	w.mu.Lock()
+	if len(w.state.Received) == 0 {
+		w.mu.Unlock()
+		return
+	}
+	if w.receivedThumbs == nil {
+		w.receivedThumbs = make(map[string]*frame)
+	}
+	if w.receivedPreview == nil {
+		w.receivedPreview = make(map[string]receivedPreviewState)
+	}
+	if w.receivedInflight == nil {
+		w.receivedInflight = make(map[string]bool)
+	}
+	jobs := w.receivedThumbJobsLocked()
+	for _, item := range jobs {
+		w.receivedPreview[item.ID] = receivedPreviewLoading
+		w.receivedInflight[item.ID] = true
+	}
+	w.mu.Unlock()
+	if len(jobs) == 0 {
+		return
+	}
+	go func() {
+		// One HTTP request at a time: a first visit to a folder should not ask
+		// the server to decode a page of images simultaneously. The server
+		// prewarm pool is also bounded, so this never becomes one goroutine per
+		// row.
+		w.prioritizeReceived(jobs)
+		for _, item := range jobs {
+			w.loadReceivedThumb(item)
+		}
+	}()
+}
+
+// receivedThumbJobsLocked returns the rows that still need a request, in
+// display order: the viewport, then ahead, then the margin behind. It is a
+// pure read so the 200-item work-bound test can count candidates without
+// touching the network. The caller holds w.mu.
+func (w *Window) receivedThumbJobsLocked() []file {
+	if len(w.state.Received) == 0 {
+		return nil
+	}
+	visible := w.receivedVisibleLocked()
+	offset := clampReceivedScroll(w.receivedScroll, len(w.state.Received), visible)
+	selected := w.receivedIndexLocked()
+	order := receivedThumbOrder(len(w.state.Received), selected, offset, visible, receivedMargin, w.receivedDir)
+	jobs := make([]file, 0, len(order))
+	seen := make(map[string]bool, len(order))
+	add := func(index int) {
+		item := w.state.Received[index]
+		if seen[item.ID] || w.receivedThumbs[item.ID] != nil || w.receivedPreview[item.ID] != 0 || w.receivedInflight[item.ID] ||
+			(item.Thumb == "" && item.Preview == "") {
+			return
+		}
+		seen[item.ID] = true
+		jobs = append(jobs, item)
+	}
+	for _, index := range order {
+		add(index)
+	}
+	return jobs
+}
+
+func (w *Window) prioritizeReceived(jobs []file) {
+	if len(jobs) == 0 || w.base == "" {
+		return
+	}
+	ids := make([]string, 0, len(jobs))
+	for _, item := range jobs {
+		ids = append(ids, item.ID)
+	}
+	_, _ = w.postTimeout("/api/received/warm", map[string]any{"ids": ids}, 2*time.Second)
+}
+
+func (w *Window) loadReceivedThumb(item file) {
+	client := &http.Client{Timeout: 12 * time.Second}
+	thumb := w.photoFrameFallback(client, item.Thumb, item.Preview, 64)
+	w.mu.Lock()
+	if w.receivedThumbs == nil {
+		w.receivedThumbs = make(map[string]*frame)
+	}
+	if w.receivedPreview == nil {
+		w.receivedPreview = make(map[string]receivedPreviewState)
+	}
+	if w.receivedInflight == nil {
+		w.receivedInflight = make(map[string]bool)
+	}
+	delete(w.receivedInflight, item.ID)
+	delete(w.receivedPreview, item.ID)
+	if thumb == nil {
+		if w.receivedItemInWindowLocked(item.ID) {
+			w.receivedPreview[item.ID] = receivedPreviewFailed
+		}
+	} else {
+		w.receivedThumbs[item.ID] = thumb
+	}
+	w.mu.Unlock()
+	w.repaint()
+}
+
+// scrollArrivals handles the wheel only inside the received card. The scroll
+// is a row offset, so it stays correct when the window is resized and the
+// number of visible rows changes.
+func (w *Window) scrollArrivals(x, y int32, delta int32) {
+	zoom := w.clientZoom()
+	x, y = designPixels(x, zoom), designPixels(y, zoom)
+	w.mu.Lock()
+	if w.pane == paneSettings || !inside(w.arrivalsBox, x, y) || w.arrivalsTotal <= w.arrivalsVisible || w.arrivalsVisible <= 0 {
+		w.mu.Unlock()
+		return
+	}
+	step := int(-delta / 120)
+	if step == 0 {
+		if delta > 0 {
+			step = -1
+		} else {
+			step = 1
+		}
+	}
+	next := clampReceivedScroll(w.receivedScroll+step, w.arrivalsTotal, w.arrivalsVisible)
+	changed := next != w.receivedScroll
+	if changed {
+		if next > w.receivedScroll {
+			w.receivedDir = receivedDirectionDown
+		} else {
+			w.receivedDir = receivedDirectionUp
+		}
+	}
+	w.receivedScroll = next
+	w.mu.Unlock()
+	if changed {
+		w.ensureReceivedThumbs()
+		w.repaint()
+	}
+}
+
+func clampReceivedScroll(offset, total, visible int) int {
+	maxOffset := total - visible
+	if maxOffset < 0 {
+		maxOffset = 0
+	}
+	if offset < 0 {
+		return 0
+	}
+	if offset > maxOffset {
+		return maxOffset
+	}
+	return offset
+}
+
+// loadReceiveThumbs fills the contact sheet after the phone has finished. It
+// runs off the polling goroutine so the Save / Discard buttons appear at once,
+// and it only publishes the result if the same code is still open.
+func (w *Window) loadReceiveThumbs(id string, files []receiveFile) {
+	if len(files) == 0 {
+		return
+	}
+	client := &http.Client{Timeout: 12 * time.Second}
+	thumbs := make([]*frame, 0, 3)
+	for _, file := range files {
+		if len(thumbs) == 3 {
+			break
+		}
+		if thumb := w.photoFrameFallback(client, file.Thumb, file.Preview, 96); thumb != nil {
+			thumbs = append(thumbs, thumb)
+		}
+	}
+	if len(thumbs) == 0 {
+		return
+	}
+	w.mu.Lock()
+	if w.receive != nil && w.receive.id == id {
+		w.receive.thumbs = thumbs
+	}
+	w.mu.Unlock()
+	w.repaint()
 }
 
 // writeParts copies the files into the multipart body on its own goroutine,
@@ -835,8 +1487,42 @@ func toBGRA(src image.Image, size int) *frame {
 	return &frame{pix: pix, size: size}
 }
 
+// toSquareBGRA center-crops before scaling, so a landscape photo in the
+// contact sheet is not stretched into a square.
+func toSquareBGRA(src image.Image, size int) *frame {
+	bounds := src.Bounds()
+	sw, sh := bounds.Dx(), bounds.Dy()
+	if sw <= 0 || sh <= 0 || size <= 0 {
+		return nil
+	}
+	side := sw
+	if sh < side {
+		side = sh
+	}
+	ox := bounds.Min.X + (sw-side)/2
+	oy := bounds.Min.Y + (sh-side)/2
+	pix := make([]byte, size*size*4)
+	for y := 0; y < size; y++ {
+		sy := oy + y*side/size
+		for x := 0; x < size; x++ {
+			sx := ox + x*side/size
+			r, g, b, a := src.At(sx, sy).RGBA()
+			i := (y*size + x) * 4
+			pix[i] = byte(b >> 8)
+			pix[i+1] = byte(g >> 8)
+			pix[i+2] = byte(r >> 8)
+			pix[i+3] = byte(a >> 8)
+		}
+	}
+	return &frame{pix: pix, size: size}
+}
+
 // post sends JSON to the server and returns the decoded reply.
 func (w *Window) post(path string, payload any) (map[string]any, error) {
+	return w.postTimeout(path, payload, 30*time.Second)
+}
+
+func (w *Window) postTimeout(path string, payload any, timeout time.Duration) (map[string]any, error) {
 	var body *bytes.Reader
 	if payload == nil {
 		body = bytes.NewReader(nil)
@@ -852,7 +1538,7 @@ func (w *Window) post(path string, payload any) (map[string]any, error) {
 		return nil, err
 	}
 	request.Header.Set("Content-Type", "application/json")
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := &http.Client{Timeout: timeout}
 	response, err := client.Do(request)
 	if err != nil {
 		return nil, err

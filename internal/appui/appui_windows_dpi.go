@@ -119,15 +119,10 @@ func initialPlacement(width, height int, forced float64) (x, y, w, h int32) {
 	availableW := area.right - area.left - room
 	availableH := area.bottom - area.top - room
 
-	// width and height are the client the layout expects; the frame is added
-	// around it, or the window would open a few pixels short of the design and
-	// every frame would be slightly scaled to compensate.
-	clientW := devicePixels(int32(width), scale)
-	clientH := devicePixels(int32(height), scale)
-	frame := rect{0, 0, clientW, clientH}
-	procAdjustWindowRectEx.Call(uintptr(unsafe.Pointer(&frame)), wsOverlappedWindow, 0, 0)
-	wantW := frame.right - frame.left
-	wantH := frame.bottom - frame.top
+	// width and height are the client the layout expects. The custom caption
+	// gives every window pixel to the client, so no frame is added around it.
+	wantW := devicePixels(int32(width), scale)
+	wantH := devicePixels(int32(height), scale)
 
 	if wantW > availableW {
 		wantW = availableW
@@ -141,18 +136,42 @@ func initialPlacement(width, height int, forced float64) (x, y, w, h int32) {
 }
 
 // setDPI adopts a new monitor scale. Windows suggests the window rectangle that
-// keeps the same physical size; honouring it is what stops the window jumping
-// or keeping the old size when it is dragged to another display.
+// keeps the same physical size; honouring it is what stops the window keeping
+// the old size when it is dragged to another display. Before the first drag,
+// however, the suggested rectangle can arrive after the entrance with a
+// surprising position (notably on per-monitor DPI displays). Keep the window's
+// own centre in that phase and only adopt the suggested size.
 func (w *Window) setDPI(dpi int32, suggested rect) {
 	w.adoptDPI(dpi)
 
 	w.mu.Lock()
 	hwnd := w.hwnd
+	moved := w.moved
 	w.mu.Unlock()
 	if hwnd == 0 {
 		return
 	}
 	if suggested.right > suggested.left && suggested.bottom > suggested.top {
+		if !moved {
+			var current rect
+			if ok, _, _ := procGetWindowRect.Call(uintptr(hwnd), uintptr(unsafe.Pointer(&current))); ok != 0 && current.right > current.left && current.bottom > current.top {
+				width := suggested.right - suggested.left
+				height := suggested.bottom - suggested.top
+				centreX := current.left + (current.right-current.left)/2
+				centreY := current.top + (current.bottom-current.top)/2
+				suggested.left = centreX - width/2
+				suggested.top = centreY - height/2
+				suggested.right = suggested.left + width
+				suggested.bottom = suggested.top + height
+			}
+		}
+		// The entrance finishes by restoring its saved rectangle. Let it finish
+		// at the new scale and position instead of snapping back to the old one.
+		w.mu.Lock()
+		if w.entranceActive {
+			w.entranceTarget = suggested
+		}
+		w.mu.Unlock()
 		procSetWindowPos.Call(uintptr(hwnd), 0,
 			uintptr(suggested.left), uintptr(suggested.top),
 			uintptr(suggested.right-suggested.left), uintptr(suggested.bottom-suggested.top),
@@ -216,12 +235,15 @@ func (w *Window) minimumSize(info uintptr) {
 		scale = 1
 	}
 
-	clientW := devicePixels(minDesignWidth, scale)
-	clientH := devicePixels(minDesignHeight, scale)
-	frame := rect{0, 0, clientW, clientH}
-	procAdjustWindowRectEx.Call(uintptr(unsafe.Pointer(&frame)), wsOverlappedWindow, 0, 0)
-
 	size := (*minMaxInfo)(pointerAt(info))
-	size.minTrack.x = frame.right - frame.left
-	size.minTrack.y = frame.bottom - frame.top
+	size.minTrack.x = devicePixels(minDesignWidth, scale)
+	size.minTrack.y = devicePixels(minDesignHeight, scale)
+
+	// A maximized borderless window must stop at the taskbar. The default
+	// maximized rectangle belongs to the native frame we removed.
+	area := windowWorkArea(w.hwnd)
+	size.maxPosition.x = area.left
+	size.maxPosition.y = area.top
+	size.maxSize.x = area.right - area.left
+	size.maxSize.y = area.bottom - area.top
 }

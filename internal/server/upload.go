@@ -4,10 +4,13 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"mime/multipart"
 	"net/http"
+	"os"
+	"strings"
 
 	"github.com/PedroNascimento09/handdrop/internal/config"
 	"github.com/PedroNascimento09/handdrop/internal/drops"
@@ -19,6 +22,10 @@ var (
 	errTooLarge     = errors.New("file too large")
 	errTooManyFiles = errors.New("too many photos")
 	errEmptyFile    = storage.ErrEmpty
+	// errUploadInterrupted means the multipart stream ended before the
+	// client's declared/expected body was complete. It is deliberately
+	// separate from a malformed form: the phone may retry the same code.
+	errUploadInterrupted = errors.New("upload interrupted")
 )
 
 // receiveParts streams a multipart body into dir and returns one entry per
@@ -43,7 +50,7 @@ func (s *Server) receiveParts(w http.ResponseWriter, r *http.Request, dir string
 			if errors.As(err, &tooLarge) {
 				return nil, errTooLarge
 			}
-			return nil, errInvalidForm
+			return nil, describeUploadError(err)
 		}
 
 		name := part.FileName()
@@ -62,6 +69,9 @@ func (s *Server) receiveParts(w http.ResponseWriter, r *http.Request, dir string
 			var tooLarge *http.MaxBytesError
 			if errors.As(err, &tooLarge) {
 				return nil, errTooLarge
+			}
+			if errors.Is(err, io.ErrUnexpectedEOF) {
+				return nil, describeUploadError(err)
 			}
 			return nil, err
 		}
@@ -93,9 +103,61 @@ func uploadStatus(err error) int {
 		return http.StatusBadRequest
 	case errors.Is(err, errEmptyFile):
 		return http.StatusBadRequest
+	case errors.Is(err, errUploadInterrupted):
+		return http.StatusBadRequest
 	default:
+		if diskFull(err) {
+			return http.StatusInsufficientStorage
+		}
 		return http.StatusInternalServerError
 	}
+}
+
+// uploadMessage keeps raw filesystem paths and operating-system wording out
+// of a phone response. The phone gets a short, actionable explanation; the
+// detailed error is still available to the PC's log/tests.
+func uploadMessage(err error) string {
+	switch {
+	case errors.Is(err, errUploadInterrupted):
+		return "Upload interrupted. Try again; files already on the PC will not be duplicated."
+	case errors.Is(err, errTooLarge):
+		return "That batch is too large. Try fewer or smaller files."
+	case errors.Is(err, errTooManyFiles):
+		return "That batch has too many files. The limit is 1,000."
+	case errors.Is(err, errEmptyFile):
+		return "An empty file was not saved."
+	case diskFull(err):
+		return "The PC is out of disk space. Free some space and try again."
+	case err != nil && (os.IsPermission(err) || strings.Contains(strings.ToLower(err.Error()), "access is denied")):
+		return "The PC cannot write to the save folder. Choose another folder or fix its permissions."
+	case errors.Is(err, errInvalidForm):
+		return "The upload form was incomplete. Try again."
+	default:
+		return "The PC could not save the files. Try again."
+	}
+}
+
+func diskFull(err error) bool {
+	if err == nil {
+		return false
+	}
+	text := strings.ToLower(err.Error())
+	return strings.Contains(text, "no space left on device") ||
+		strings.Contains(text, "not enough space on the disk") ||
+		strings.Contains(text, "disk full") ||
+		strings.Contains(text, "insufficient storage")
+}
+
+func writeUploadFailure(w http.ResponseWriter, err error, retryable bool) {
+	status := uploadStatus(err)
+	if errors.Is(err, errUploadInterrupted) {
+		retryable = true
+	}
+	writeJSON(w, status, map[string]any{
+		"ok":        false,
+		"error":     uploadMessage(err),
+		"retryable": retryable,
+	})
 }
 
 // rejectBodyTooLarge is the cheap door in front of a multipart parser. A
@@ -112,4 +174,13 @@ func rejectBodyTooLarge(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	return false
+}
+
+// describeUploadError is used by tests and by the multipart parsers that
+// need to keep the cause while returning a stable sentinel to the caller.
+func describeUploadError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("%w: %w", errUploadInterrupted, err)
 }

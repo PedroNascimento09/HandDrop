@@ -44,7 +44,10 @@ func (s *Server) handleShareUpload(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"ok": false, "error": "too large"})
 				return
 			}
-			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid form"})
+			for _, file := range added {
+				_ = os.Remove(file.Path)
+			}
+			writeUploadFailure(w, describeUploadError(err), true)
 			return
 		}
 
@@ -59,7 +62,7 @@ func (s *Server) handleShareUpload(w http.ResponseWriter, r *http.Request) {
 				os.Remove(file.Path)
 			}
 			writeJSON(w, http.StatusBadRequest, map[string]any{
-				"ok": false, "error": "too many photos", "limit": config.MaxBatchFiles,
+				"ok": false, "error": uploadMessage(errTooManyFiles), "limit": config.MaxBatchFiles,
 			})
 			return
 		}
@@ -76,10 +79,14 @@ func (s *Server) handleShareUpload(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if errors.Is(err, storage.ErrEmpty) {
-				writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "empty file"})
+				writeUploadFailure(w, err, false)
 				return
 			}
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "write failed"})
+			if errors.Is(err, io.ErrUnexpectedEOF) {
+				writeUploadFailure(w, describeUploadError(err), true)
+				return
+			}
+			writeUploadFailure(w, err, true)
 			return
 		}
 		added = append(added, saved)

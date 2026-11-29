@@ -4,6 +4,7 @@ package appui
 
 import (
 	"fmt"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -14,7 +15,19 @@ import (
 // click runs whatever button is under the pointer. Painting records the
 // rectangles, so the two can never disagree about where a button is.
 func (w *Window) click(x, y int32) {
-	if id := w.hotspotAt(x, y); id != "" {
+	w.mu.Lock()
+	prompt := w.updatePrompt
+	w.mu.Unlock()
+	id := w.hotspotAt(x, y)
+	if prompt {
+		// The update card is modal for the panes, but the caption's own
+		// controls remain usable so the window never traps the user.
+		if strings.HasPrefix(id, "update:") || strings.HasPrefix(id, "win:") || strings.HasPrefix(id, "theme:") {
+			w.run(id)
+		}
+		return
+	}
+	if id != "" {
 		w.run(id)
 	}
 }
@@ -83,6 +96,13 @@ func (w *Window) pressed() {
 // cancelled is Escape: it closes the PIN editor without saving.
 func (w *Window) cancelled() {
 	w.mu.Lock()
+	prompt := w.updatePrompt
+	w.mu.Unlock()
+	if prompt {
+		w.dismissUpdate()
+		return
+	}
+	w.mu.Lock()
 	editing := w.pinEditing
 	w.pinEditing = false
 	w.pin = ""
@@ -97,13 +117,20 @@ func (w *Window) cancelled() {
 func (w *Window) run(id string) {
 	switch {
 	case id == "tab:send" || id == "tab:receive" || id == "tab:settings":
+		wasRecording := false
 		w.mu.Lock()
+		if w.recording != "" {
+			wasRecording = true
+		}
 		if id != "tab:settings" && w.pinEditing && len(w.pin) != 6 {
 			// Half a PIN is not something to walk away from: the editor turns
 			// red and the window stays on Settings until it is finished or
 			// cancelled.
 			w.pinInvalid = true
 			w.mu.Unlock()
+			if wasRecording {
+				w.resumeHotkeys()
+			}
 			w.setError("Finish the six-digit PIN, or cancel it.")
 			w.repaint()
 			return
@@ -125,6 +152,9 @@ func (w *Window) run(id string) {
 		w.notice = ""
 		w.noticeBad = false
 		w.mu.Unlock()
+		if wasRecording {
+			w.resumeHotkeys()
+		}
 		w.repaint()
 	case strings.HasPrefix(id, "pair:"):
 		w.delete("/api/pairs/" + strings.TrimPrefix(id, "pair:"))
@@ -159,13 +189,37 @@ func (w *Window) run(id string) {
 		w.finishReceive("/save", "Saved to your PC.")
 	case id == "receive:discard":
 		w.finishReceive("/discard", "Those photos were discarded.")
+	case id == "receive:zip":
+		w.mu.Lock()
+		if w.receive != nil {
+			w.receive.zip = !w.receive.zip
+		}
+		w.mu.Unlock()
+		w.repaint()
 	case id == "received:open":
 		w.notice = ""
 		if _, err := w.post("/api/received/open", nil); err != nil {
 			w.setNotice(err.Error())
 		}
 		w.repaint()
+	case strings.HasPrefix(id, "received:select:"):
+		w.selectReceived(strings.TrimPrefix(id, "received:select:"))
+	case strings.HasPrefix(id, "received:open:"):
+		w.receivedAction(strings.TrimPrefix(id, "received:open:"), false)
+	case strings.HasPrefix(id, "received:reveal:"):
+		w.receivedAction(strings.TrimPrefix(id, "received:reveal:"), true)
 	case id == "received:clear":
+		w.mu.Lock()
+		w.receivedThumbs = nil
+		w.receivedPreview = nil
+		w.receivedInflight = nil
+		w.receivedIndex = nil
+		w.receivedIndexLen = 0
+		w.receivedPruneAt = 0
+		w.receivedPruneFor = 0
+		w.receivedScroll = 0
+		w.receivedSel = ""
+		w.mu.Unlock()
 		if _, err := w.post("/api/received/clear", nil); err != nil {
 			w.setNotice(err.Error())
 		}
@@ -195,17 +249,13 @@ func (w *Window) run(id string) {
 		w.setNotice("")
 		w.repaint()
 	case id == "shortcut:send" || id == "shortcut:receive":
-		w.mu.Lock()
-		w.recording = strings.TrimPrefix(id, "shortcut:")
-		w.mu.Unlock()
-		w.setNotice("Press the keys for the new shortcut. Escape keeps the old one.")
-		w.repaint()
+		w.beginShortcutRecording(strings.TrimPrefix(id, "shortcut:"))
 	case id == "shortcut:cancel":
-		w.mu.Lock()
-		w.recording = ""
-		w.mu.Unlock()
-		w.setNotice("")
-		w.repaint()
+		w.cancelShortcutRecording()
+	case id == "update:now":
+		w.installUpdate()
+	case id == "update:later":
+		w.dismissUpdate()
 	case id == "settings:pin-cancel":
 		w.cancelled()
 	case id == "settings:zip":
@@ -220,7 +270,49 @@ func (w *Window) run(id string) {
 			w.setNotice(err.Error())
 		}
 		w.repaint()
+	case id == "settings:update":
+		w.checkForUpdates()
+	case id == "win:min":
+		if w.hwnd != 0 {
+			procShowWindow.Call(uintptr(w.hwnd), swMinimize)
+		}
+	case id == "win:max":
+		if w.hwnd != 0 {
+			command := uintptr(swMaximize)
+			if w.isMaximized() {
+				command = swRestore
+			}
+			procShowWindow.Call(uintptr(w.hwnd), command)
+		}
+	case id == "win:close":
+		w.Close()
+	case id == "theme:toggle":
+		go w.toggleTheme()
 	}
+}
+
+// receivedAction opens or reveals one received photo without blocking the
+// paint thread. The file ID is escaped as one path segment, so names with
+// spaces, accents or punctuation never turn into extra route segments.
+func (w *Window) receivedAction(id string, reveal bool) {
+	if id == "" {
+		return
+	}
+	action := "open"
+	message := "Opened."
+	if reveal {
+		action = "reveal"
+		message = "Revealed in its folder."
+	}
+	w.setNotice("")
+	go func() {
+		if _, err := w.post("/api/received/"+url.PathEscape(id)+"/"+action, nil); err != nil {
+			w.setNotice(err.Error())
+		} else {
+			w.setNotice(message)
+		}
+		w.repaint()
+	}()
 }
 
 func (w *Window) snapshot() snapshot {
@@ -242,6 +334,80 @@ func (w *Window) setError(message string) {
 	w.notice = message
 	w.noticeBad = true
 	w.mu.Unlock()
+}
+
+// checkForUpdates is the manual door for Settings. It forces the same cached
+// check the background watcher uses, then lets the normal state poll open the
+// card when the server found an actionable release.
+func (w *Window) checkForUpdates() {
+	w.setBusy("Checking for updates…")
+	go func() {
+		reply, err := w.postTimeout("/api/update/check", nil, 25*time.Second)
+		if err != nil {
+			w.mu.Lock()
+			w.busy = ""
+			w.mu.Unlock()
+			w.setError("Could not check for updates.")
+			w.repaint()
+			return
+		}
+		available := false
+		if raw, ok := reply["update"].(map[string]any); ok {
+			available, _ = raw["available"].(bool)
+		}
+		w.mu.Lock()
+		w.busy = ""
+		if available {
+			w.updateDismissed = ""
+		}
+		w.mu.Unlock()
+		if available {
+			w.setNotice("A new build is ready to install.")
+		} else {
+			w.setNotice("HandDrop is up to date.")
+		}
+		w.fetch()
+		w.repaint()
+	}()
+}
+
+// dismissUpdate closes the update card for this release. A later release
+// version is a new prompt; the same version does not nag on every poll.
+func (w *Window) dismissUpdate() {
+	w.mu.Lock()
+	if w.state.Update != nil {
+		w.updateDismissed = w.state.Update.Version
+	}
+	w.updatePrompt = false
+	w.mu.Unlock()
+	w.repaint()
+}
+
+// installUpdate downloads and launches the verified installer. The app closes
+// as soon as it is started; the installer uses /RELAUNCH to open the new build.
+func (w *Window) installUpdate() {
+	w.mu.Lock()
+	info := w.state.Update
+	w.mu.Unlock()
+	if info == nil || !info.Available || !info.CanInstall {
+		w.setError("There is no installer ready for this update yet.")
+		w.repaint()
+		return
+	}
+
+	w.setBusy("Downloading update…")
+	go func() {
+		if _, err := w.postTimeout("/api/update/apply", nil, 10*time.Minute); err != nil {
+			w.mu.Lock()
+			w.busy = ""
+			w.mu.Unlock()
+			w.setError(err.Error())
+			w.repaint()
+			return
+		}
+		w.setBusy("Installing HandDrop…")
+		time.AfterFunc(1200*time.Millisecond, w.Close)
+	}()
 }
 
 func (w *Window) repaint() {
@@ -303,6 +469,76 @@ func (w *Window) savePin() {
 	w.repaint()
 }
 
+// beginShortcutRecording opens a row for one key combination. The global
+// hotkeys are unregistered for the duration: otherwise Windows consumes a
+// combination such as Ctrl+Shift+R before the recorder ever sees it.
+func (w *Window) beginShortcutRecording(which string) {
+	w.mu.Lock()
+	w.recording = which
+	w.recordSeq++
+	seq := w.recordSeq
+	w.mu.Unlock()
+	w.setHotkeysPaused(true)
+	w.setNotice("Press the keys for the new shortcut. Escape keeps the old one.")
+	w.repaint()
+	if w.hwnd != 0 {
+		time.AfterFunc(30*time.Second, func() { w.expireShortcutRecording(which, seq) })
+	}
+}
+
+func (w *Window) cancelShortcutRecording() {
+	w.mu.Lock()
+	w.recording = ""
+	w.recordSeq++
+	w.mu.Unlock()
+	w.setHotkeysPaused(false)
+	w.setNotice("")
+	w.repaint()
+}
+
+func (w *Window) expireShortcutRecording(which string, seq uint64) {
+	w.mu.Lock()
+	expired := w.recording == which && w.recordSeq == seq
+	if expired {
+		w.recording = ""
+		w.recordSeq++
+	}
+	w.mu.Unlock()
+	if !expired {
+		return
+	}
+	w.setHotkeysPaused(false)
+	w.setError("Shortcut recording timed out. Press Change to try again.")
+	w.repaint()
+}
+
+// setHotkeysPaused is a local, short call: the server only forwards it to the
+// tray window. Keeping it synchronous avoids a resume overtaking a pause.
+func (w *Window) setHotkeysPaused(paused bool) {
+	if w.hwnd == 0 {
+		return
+	}
+	path := "/api/hotkeys/resume"
+	if paused {
+		path = "/api/hotkeys/pause"
+	}
+	_, _ = w.postTimeout(path, nil, 2*time.Second)
+}
+
+func (w *Window) resumeHotkeys() {
+	w.mu.Lock()
+	w.recording = ""
+	w.recordSeq++
+	w.mu.Unlock()
+	w.setHotkeysPaused(false)
+}
+
+func (w *Window) recordingKeys() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.recording != ""
+}
+
 // keyPressed routes a key to the shortcut recorder while it is listening.
 func (w *Window) keyPressed(vk uint32) bool {
 	w.mu.Lock()
@@ -332,11 +568,7 @@ func (w *Window) hotkeyKeyWith(vk uint32, ctrl, alt, shift, win bool) {
 		return
 	}
 	if vk == vkEscape {
-		w.mu.Lock()
-		w.recording = ""
-		w.mu.Unlock()
-		w.setNotice("")
-		w.repaint()
+		w.cancelShortcutRecording()
 		return
 	}
 	if isModifierKey(vk) {
@@ -360,8 +592,14 @@ func (w *Window) hotkeyKeyWith(vk uint32, ctrl, alt, shift, win bool) {
 	}
 	w.mu.Lock()
 	w.recording = ""
+	w.recordSeq++
 	w.mu.Unlock()
-	if _, err := w.post("/api/settings", map[string]any{field: spec}); err != nil {
+	_, err := w.post("/api/settings", map[string]any{field: spec})
+	// The tray may have accepted the new pair while the hotkeys were paused;
+	// register the current pair either way so a rejected combination does not
+	// leave the app without shortcuts.
+	w.setHotkeysPaused(false)
+	if err != nil {
 		w.setError(err.Error())
 		w.repaint()
 		return
@@ -424,11 +662,28 @@ func hotkeySpec(name string, ctrl, alt, shift, win bool) string {
 	return strings.Join(parts, "+")
 }
 
-// chooseFolder asks the server for the native folder browser, which runs on
+// pickFolder asks the server for the native folder browser, which runs on
 // this same PC, so the dialog appears on top of this window.
+func (w *Window) pickFolder(initial string) (folder string, cancelled bool, err error) {
+	reply, err := w.post("/api/folder", map[string]any{"initial": initial})
+	if err != nil {
+		return "", false, err
+	}
+	if value, _ := reply["cancelled"].(bool); value {
+		return "", true, nil
+	}
+	folder, _ = reply["folder"].(string)
+	if folder == "" {
+		return "", true, nil
+	}
+	return folder, false, nil
+}
+
+// chooseFolder is the Settings destination button. The chosen folder is
+// remembered by the server before the state refresh below.
 func (w *Window) chooseFolder() {
 	w.setBusy("Choosing a folder…")
-	reply, err := w.post("/api/folder", map[string]any{})
+	folder, cancelled, err := w.pickFolder(w.snapshot().ReceiveFolder)
 	w.mu.Lock()
 	w.busy = ""
 	w.mu.Unlock()
@@ -437,13 +692,11 @@ func (w *Window) chooseFolder() {
 		w.repaint()
 		return
 	}
-	if cancelled, _ := reply["cancelled"].(bool); cancelled {
+	if cancelled {
 		w.repaint()
 		return
 	}
-	if folder, _ := reply["folder"].(string); folder != "" {
-		w.setNotice("Saving to " + folder)
-	}
+	w.setNotice("Saving to " + folder)
 	w.fetch()
 	w.repaint()
 }
@@ -466,8 +719,10 @@ func (w *Window) startReceive() {
 		w.repaint()
 		return
 	}
+	folder, _ := reply["folder"].(string)
+	zip, _ := reply["zip"].(bool)
 	w.mu.Lock()
-	w.receive = &request{id: id, expires: time.Now().Add(5 * time.Minute)}
+	w.receive = &request{id: id, expires: time.Now().Add(5 * time.Minute), folder: folder, zip: zip}
 	w.recvQR = nil
 	w.recvID = ""
 	w.notice = ""
@@ -476,7 +731,9 @@ func (w *Window) startReceive() {
 	w.repaint()
 }
 
-// finishReceive saves or discards what the phone sent.
+// finishReceive saves or discards what the phone sent. Save asks for the
+// destination first: the staged batch must never land in a folder the person
+// did not see and confirm.
 func (w *Window) finishReceive(what, done string) {
 	w.mu.Lock()
 	request := w.receive
@@ -485,8 +742,31 @@ func (w *Window) finishReceive(what, done string) {
 		return
 	}
 
+	var payload any
+	if what == "/save" {
+		w.setBusy("Choosing a folder…")
+		start := request.folder
+		if start == "" {
+			start = w.snapshot().ReceiveFolder
+		}
+		folder, cancelled, err := w.pickFolder(start)
+		w.mu.Lock()
+		w.busy = ""
+		w.mu.Unlock()
+		if err != nil {
+			w.setNotice(err.Error())
+			w.repaint()
+			return
+		}
+		if cancelled {
+			w.repaint()
+			return
+		}
+		payload = map[string]any{"folder": folder, "zip": request.zip}
+	}
+
 	w.setBusy("Finishing…")
-	_, err := w.post("/api/receive/"+request.id+what, nil)
+	_, err := w.post("/api/receive/"+request.id+what, payload)
 	w.mu.Lock()
 	w.busy = ""
 	if err == nil {

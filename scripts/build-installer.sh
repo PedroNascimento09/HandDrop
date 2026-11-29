@@ -39,7 +39,9 @@ fi
 
 mkdir -p dist
 GOOS=windows GOARCH="$arch" CGO_ENABLED=0 \
-  go build -trimpath -ldflags "-s -w" -o "dist/handdrop_windows_${arch}.exe" ./cmd/handdrop
+  go build -trimpath \
+  -ldflags "-s -w -H=windowsgui -X github.com/PedroNascimento09/handdrop/internal/version.Version=${version}" \
+  -o "dist/handdrop_windows_${arch}.exe" ./cmd/handdrop
 
 MSYS2_ARG_CONV_EXCL='*' "$iscc" "/DAppVersion=${version}" "/DArch=${inno_arch}" "/DGoArch=${arch}" \
   "/DPayload=$(cygpath -wa "dist/handdrop_windows_${arch}.exe" 2>/dev/null || echo "$root/dist/handdrop_windows_${arch}.exe")" \

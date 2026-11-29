@@ -5,6 +5,7 @@ package server
 import (
 	"archive/zip"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/PedroNascimento09/handdrop"
 	"github.com/PedroNascimento09/handdrop/internal/drops"
+	"github.com/PedroNascimento09/handdrop/internal/imageconv"
 	"github.com/PedroNascimento09/handdrop/internal/qr"
 	"github.com/PedroNascimento09/handdrop/internal/storage"
 )
@@ -42,14 +44,17 @@ func (s *Server) handleDropCreate(w http.ResponseWriter, r *http.Request) {
 
 	dir := filepath.Join(s.tempDir, "drops", id)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not store the photo"})
+		writeUploadFailure(w, err, true)
 		return
 	}
 
 	files, err := s.receiveParts(w, r, dir)
 	if err != nil {
 		os.RemoveAll(dir)
-		writeJSON(w, uploadStatus(err), map[string]any{"ok": false, "error": err.Error()})
+		writeJSON(w, uploadStatus(err), map[string]any{
+			"ok": false, "error": uploadMessage(err),
+			"retryable": errors.Is(err, errUploadInterrupted),
+		})
 		return
 	}
 
@@ -236,14 +241,26 @@ func (s *Server) handleDropState(w http.ResponseWriter, r *http.Request) {
 	first := drop.Files[0]
 	files := make([]map[string]any, 0, len(drop.Files))
 	for index, file := range drop.Files {
-		files = append(files, map[string]any{
+		original := "/d/" + drop.ID + "/photo?i=" + strconv.Itoa(index)
+		entry := map[string]any{
 			"index":   index,
 			"name":    file.Name,
 			"size":    file.Size,
 			"type":    file.Type,
-			"url":     "/d/" + drop.ID + "/photo?i=" + strconv.Itoa(index),
-			"preview": "/d/" + drop.ID + "/photo?i=" + strconv.Itoa(index) + "&preview=1",
-		})
+			"url":     original,
+			"preview": original + "&preview=1",
+		}
+		// Android browsers cannot decode HEIC, and saving the original left
+		// many galleries with an unreadable file. HEIC therefore has a
+		// full-resolution JPEG for display and saving; the original stays
+		// available for anyone who wants it.
+		if imageconv.IsHEIC(file.Name) {
+			jpeg := original + "&jpeg=1"
+			entry["url"] = jpeg
+			entry["jpeg"] = jpeg
+			entry["original"] = original
+		}
+		files = append(files, entry)
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -396,6 +413,13 @@ func (s *Server) handleDropPhoto(w http.ResponseWriter, r *http.Request) {
 	}
 
 	file := drop.Files[index]
+	if r.URL.Query().Get("jpeg") == "1" && imageconv.IsHEIC(file.Name) {
+		if full, fullType, ok := s.store.FullJPEGFor(file.Path); ok {
+			name := strings.TrimSuffix(file.Name, filepath.Ext(file.Name)) + ".jpg"
+			serveInline(w, r, full, name, fullType)
+			return
+		}
+	}
 	if r.URL.Query().Get("preview") == "1" {
 		if preview, previewType, ok := s.store.PreviewFor(file.Path); ok {
 			serveInline(w, r, preview, filepath.Base(preview), previewType)

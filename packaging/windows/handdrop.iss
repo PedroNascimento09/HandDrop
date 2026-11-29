@@ -43,6 +43,9 @@ OutputBaseFilename=handdrop-setup_{#AppVersion}_windows_{#GoArch}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+CloseApplications=yes
+RestartApplications=no
+SetupIconFile=handdrop.ico
 UninstallDisplayIcon={app}\handdrop.exe
 UninstallDisplayName=HandDrop
 
@@ -51,9 +54,24 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
 Source: "{#Payload}"; DestDir: "{app}"; DestName: "handdrop.exe"; Flags: ignoreversion
+Source: "handdrop.ico"; DestDir: "{app}"; DestName: "handdrop.ico"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\HandDrop"; Filename: "{app}\handdrop.exe"
+Name: "{autoprograms}\HandDrop"; Filename: "{app}\handdrop.exe"; IconFilename: "{app}\handdrop.ico"
 
 [Run]
 Filename: "{app}\handdrop.exe"; Description: "{cm:LaunchProgram,HandDrop}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\handdrop.exe"; Flags: nowait; Check: RelaunchRequested
+
+[Code]
+function RelaunchRequested: Boolean;
+var
+  i: Integer;
+begin
+  Result := False;
+  if not WizardSilent then
+    Exit;
+  for i := 1 to ParamCount do
+    if CompareText(ParamStr(i), '/RELAUNCH') = 0 then
+      Result := True;
+end;

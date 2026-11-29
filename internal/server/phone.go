@@ -104,6 +104,8 @@ func (s *Server) saveUploadsTo(w http.ResponseWriter, r *http.Request, device, d
 	tooLarge := false
 	tooMany := false
 	seen := 0
+	var readFailure error
+	var firstSaveFailure error
 
 	for {
 		part, err := reader.NextPart()
@@ -114,6 +116,10 @@ func (s *Server) saveUploadsTo(w http.ResponseWriter, r *http.Request, device, d
 			var limit *http.MaxBytesError
 			if errors.As(err, &limit) {
 				tooLarge = true
+			} else {
+				// A closed browser, dropped Wi-Fi or a truncated multipart
+				// body is an interrupted upload, not a complete batch.
+				readFailure = err
 			}
 			break
 		}
@@ -145,6 +151,15 @@ func (s *Server) saveUploadsTo(w http.ResponseWriter, r *http.Request, device, d
 			var limit *http.MaxBytesError
 			if errors.As(err, &limit) {
 				tooLarge = true
+			} else if errors.Is(err, io.ErrUnexpectedEOF) {
+				// The part reader hit the end of a truncated multipart body
+				// while storage was copying it. Treat the batch as
+				// interrupted, not as a disk failure.
+				readFailure = err
+				break
+			}
+			if firstSaveFailure == nil {
+				firstSaveFailure = err
 			}
 			failed++
 			continue
@@ -160,6 +175,14 @@ func (s *Server) saveUploadsTo(w http.ResponseWriter, r *http.Request, device, d
 			Type:        saved.ContentType,
 			At:          time.Now(),
 		})
+	}
+	if readFailure != nil {
+		return added, already, failed, tooLarge, tooMany, describeUploadError(readFailure)
+	}
+	// If every part failed and none made it, surface the real cause (disk
+	// full, permission denied, ...) instead of returning an empty success.
+	if len(added) == 0 && already == 0 && failed > 0 && !tooLarge && !tooMany && firstSaveFailure != nil {
+		return added, already, failed, tooLarge, tooMany, firstSaveFailure
 	}
 
 	return added, already, failed, tooLarge, tooMany, nil
@@ -242,13 +265,28 @@ func (s *Server) handlePhoneUpload(w http.ResponseWriter, r *http.Request) {
 
 	added, already, failed, tooLarge, tooMany, err := s.saveUploads(w, r, device.Label)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+		// A dropped phone connection can still leave complete files behind.
+		// Keep those files and tell the phone how many arrived so a retry can
+		// send the rest; the duplicate set makes the retry safe.
+		if errors.Is(err, errUploadInterrupted) && len(added) > 0 {
+			s.refreshPhoneCookie(w, r)
+			s.session.AddReceived(added...)
+			s.warmReceived(added)
+			s.enqueuePhone(added)
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"ok": false, "error": uploadMessage(err), "retryable": true,
+				"partial": true, "count": len(added), "already": already, "failed": failed,
+			})
+			return
+		}
+		writeUploadFailure(w, err, true)
 		return
 	}
 
 	s.refreshPhoneCookie(w, r)
 	if len(added) > 0 {
 		s.session.AddReceived(added...)
+		s.warmReceived(added)
 		s.enqueuePhone(added)
 	}
 

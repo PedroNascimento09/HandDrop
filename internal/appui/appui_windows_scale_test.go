@@ -66,6 +66,23 @@ func proofQR() *frame {
 	return &frame{pix: pix, size: side}
 }
 
+// proofPhoto gives the contact-sheet fixture three distinct, correctly cropped
+// tiles without touching disk or the network.
+func proofPhoto(warm int) *frame {
+	const side = 64
+	pix := make([]byte, side*side*4)
+	for y := 0; y < side; y++ {
+		for x := 0; x < side; x++ {
+			i := (y*side + x) * 4
+			pix[i] = byte(40 + (x*3+warm*20)%150)
+			pix[i+1] = byte(50 + (y*2+warm*15)%140)
+			pix[i+2] = byte(60 + ((x+y)+warm*30)%120)
+			pix[i+3] = 0xff
+		}
+	}
+	return &frame{pix: pix, size: side}
+}
+
 func proofWindow(p pane, withData bool) *Window {
 	w := &Window{dpi: 96, pane: p, base: "http://127.0.0.1:8778"}
 	// clock, not time.Now: two windows of the same state have to draw the same
@@ -83,10 +100,21 @@ func proofWindow(p pane, withData bool) *Window {
 	if withData {
 		w.state.PinSet = true
 		w.state.SecurityMode = true
-		w.state.Received = []file{
-			{Name: "IMG_4821.HEIC", Size: 3412000, At: now.Add(-4 * time.Minute).Format(time.RFC3339)},
-			{Name: "IMG_4822.HEIC", Size: 2894000, At: now.Add(-3 * time.Minute).Format(time.RFC3339)},
-			{Name: "IMG_4823.HEIC", Size: 3102000, At: now.Add(-2 * time.Minute).Format(time.RFC3339)},
+		for i := 0; i < 8; i++ {
+			name := fmt.Sprintf("IMG_482%d.HEIC", i)
+			w.state.Received = append(w.state.Received, file{
+				ID: name, Name: name, Type: "image/heic", Size: int64(3412000 - i*90000),
+				At:    now.Add(-time.Duration(8-i) * time.Minute).Format(time.RFC3339),
+				Thumb: "/received/" + name + "?thumb=1", Preview: "/received/" + name + "?preview=1",
+			})
+		}
+		w.receivedThumbs = map[string]*frame{
+			"IMG_4820.HEIC": proofPhoto(0),
+			"IMG_4821.HEIC": proofPhoto(1),
+			"IMG_4822.HEIC": proofPhoto(2),
+		}
+		for i := 3; i < len(w.state.Received); i++ {
+			w.receivedThumbs[w.state.Received[i].ID] = proofPhoto(i % 3)
 		}
 		w.state.Pairs = []pair{{ID: "p1", Label: "Pixel 8", LastSeen: now.Add(-2 * time.Hour).Format(time.RFC3339)}}
 		w.pin = "1234"
@@ -97,11 +125,48 @@ func proofWindow(p pane, withData bool) *Window {
 		w.qr = proofQR()
 	}
 	if p == paneReceive && withData {
-		w.receive = &request{id: "req1", expires: now.Add(4 * time.Minute), files: []string{
-			`/storage/emulated/0/DCIM/Camera/IMG_20261128_214012.jpg`,
-			`/storage/emulated/0/DCIM/Camera/IMG_20261128_214013.jpg`,
-			`/storage/emulated/0/DCIM/Camera/PXL_20261128_214014.jpg`,
-		}}
+		w.receive = &request{id: "req1", expires: now.Add(4 * time.Minute), files: []receiveFile{
+			{Name: `IMG_20261128_214012.jpg`, Size: 3412000, Type: "image/jpeg"},
+			{Name: `IMG_20261128_214013.jpg`, Size: 2894000, Type: "image/jpeg"},
+			{Name: `PXL_20261128_214014.jpg`, Size: 3102000, Type: "image/jpeg"},
+		}, thumbs: []*frame{proofPhoto(0), proofPhoto(1), proofPhoto(2)}}
+	}
+	w.rebuildReceivedIndexLocked()
+	return w
+}
+
+// proofReceivedWindow is a long list with a selection deliberately outside the
+// start viewport. It exercises scroll-follow rather than only the first page.
+func proofReceivedWindow(count, selected int) *Window {
+	w := proofWindow(paneSend, false)
+	w.send = nil
+	now := clock()
+	w.receivedThumbs = make(map[string]*frame, count)
+	for i := 0; i < count; i++ {
+		name := fmt.Sprintf("IMG_%04d.HEIC", i)
+		w.state.Received = append(w.state.Received, file{
+			ID: name, Name: name, Type: "image/heic", Size: int64(3412000 - (i%300)*9000),
+			At:    now.Add(-time.Duration(count-i) * time.Minute).Format(time.RFC3339),
+			Thumb: "/received/" + name + "?thumb=1", Preview: "/received/" + name + "?preview=1",
+		})
+		w.receivedThumbs[name] = proofPhoto(i % 3)
+	}
+	if selected >= 0 && selected < count {
+		w.receivedSel = w.state.Received[selected].ID
+	}
+	w.rebuildReceivedIndexLocked()
+	return w
+}
+
+func proofPendingReceivedWindow(count, selected int) *Window {
+	w := proofReceivedWindow(count, selected)
+	w.receivedThumbs = nil
+	w.receivedPreview = make(map[string]receivedPreviewState)
+	for i := 0; i < count; i++ {
+		w.receivedPreview[w.state.Received[i].ID] = receivedPreviewLoading
+	}
+	if selected > 0 {
+		w.receivedPreview[w.state.Received[selected-1].ID] = receivedPreviewFailed
 	}
 	return w
 }
@@ -196,7 +261,7 @@ func TestFrameBufferMatchesTheClientPixels(t *testing.T) {
 // stretched or offset frame would miss it by a pixel or more.
 func assertMappedRule(t *testing.T, name string, frame *renderedFrame, designW int32, zoom float64) {
 	t.Helper()
-	row := devicePixels(62, zoom) + 1
+	row := devicePixels(56, zoom)
 	if row <= 0 || row >= frame.height-1 {
 		return
 	}
@@ -318,6 +383,89 @@ func TestNothingIsClippedOrOverlapping(t *testing.T) {
 
 func overlap(a, b rect) bool {
 	return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+}
+
+// TestReceivedRowsScrollWithTheirActions proves the list uses a row offset,
+// not a guessed pixel offset: after jumping to the end, the action hitboxes
+// still name the photos actually drawn there, and a long list keeps a
+// scrollbar without pushing anything outside the card.
+func TestReceivedRowsScrollWithTheirActions(t *testing.T) {
+	for _, zoom := range proofZooms {
+		for _, size := range proofSizes {
+			w := proofWindow(paneSend, true)
+			// Keep the received list but close the live drop so the Send pane uses
+			// the card layout that shows it beneath the picker.
+			w.send = nil
+			w.qr = nil
+			frame := proofFrame(t, w, devicePixels(size.width, zoom), devicePixels(size.height, zoom), zoom)
+			name := fmt.Sprintf("received/%s/%gx", size.name, zoom)
+			visible := w.arrivalsVisible
+			if visible < 1 {
+				t.Fatalf("%s: no received rows visible", name)
+			}
+			start := w.receivedScroll
+			checkActions := func(frame *renderedFrame, offset int) {
+				seen := 0
+				rowBoxes := make([]rect, 0, visible*2)
+				for _, spot := range frame.audit.hotspots {
+					if !strings.HasPrefix(spot.id, "received:open:") && !strings.HasPrefix(spot.id, "received:reveal:") {
+						continue
+					}
+					seen++
+					box := spot.box
+					if box.left < w.arrivalsBox.left || box.top < w.arrivalsBox.top ||
+						box.right > w.arrivalsBox.right || box.bottom > w.arrivalsBox.bottom {
+						t.Fatalf("%s: row action %q overflows the received card: %v outside %v", name, spot.id, box, w.arrivalsBox)
+					}
+					for _, other := range rowBoxes {
+						if overlap(box, other) {
+							t.Fatalf("%s: row actions %q and a previous action overlap: %v / %v", name, spot.id, box, other)
+						}
+					}
+					rowBoxes = append(rowBoxes, box)
+					row := -1
+					for i := 0; i < visible; i++ {
+						if strings.HasSuffix(spot.id, ":"+w.state.Received[offset+i].ID) {
+							row = i
+						}
+					}
+					if row < 0 {
+						t.Fatalf("%s: action %q does not name a visible row", name, spot.id)
+					}
+				}
+				if seen != visible*2 {
+					t.Fatalf("%s: saw %d row actions for %d rows", name, seen, visible)
+				}
+			}
+			checkActions(frame, start)
+
+			w.receivedScroll = 1000
+			frame = proofFrame(t, w, devicePixels(size.width, zoom), devicePixels(size.height, zoom), zoom)
+			for _, draw := range frame.audit.texts {
+				box := draw.pixels
+				if box.left < 0 || box.top < 0 || box.right > frame.width || box.bottom > frame.height {
+					t.Fatalf("%s: %q is outside the received frame at %v", name, draw.text, box)
+				}
+				if !draw.ellipsis && !draw.wraps && draw.width > box.right-box.left+1 {
+					t.Fatalf("%s: %q is %dpx wide in a %dpx row", name, draw.text, draw.width, box.right-box.left)
+				}
+			}
+			wantOffset := len(w.state.Received) - visible
+			if w.receivedScroll != wantOffset {
+				t.Fatalf("%s: clamped scroll = %d, want %d", name, w.receivedScroll, wantOffset)
+			}
+			checkActions(frame, wantOffset)
+		}
+	}
+}
+
+func TestReceivedErrorIsExplainedInsteadOfBlank(t *testing.T) {
+	w := proofWindow(paneReceive, false)
+	w.state.Err = "HandDrop is not answering on this PC."
+	frame := proofFrame(t, w, 1000, 680, 1)
+	if !strings.Contains(fmt.Sprint(frame.audit.texts), w.state.Err) {
+		t.Fatal("an unreachable server left the received card blank")
+	}
 }
 
 func TestReflowHappensAtTheRightWidths(t *testing.T) {
@@ -724,6 +872,76 @@ func TestScaleFrames(t *testing.T) {
 				}
 				written++
 			}
+		}
+	}
+	// The ordinary Send pane is the one that shows arrivals, so the delivered
+	// proof set needs a frame with both the picker and a full received list.
+	w := proofWindow(paneSend, true)
+	w.send = nil
+	w.qr = nil
+	for _, size := range proofSizes {
+		for _, zoom := range proofZooms {
+			frame := proofFrame(t, w, devicePixels(size.width, zoom), devicePixels(size.height, zoom), zoom)
+			name := fmt.Sprintf("send-received-%s-%gx.png", size.name, zoom)
+			if err := frame.save(filepath.Join(*framesDir, name)); err != nil {
+				t.Fatal(err)
+			}
+			written++
+		}
+	}
+	w = proofReceivedWindow(60, 37)
+	for _, size := range proofSizes {
+		for _, zoom := range proofZooms {
+			frame := proofFrame(t, w, devicePixels(size.width, zoom), devicePixels(size.height, zoom), zoom)
+			name := fmt.Sprintf("send-received-selected-%s-%gx.png", size.name, zoom)
+			if err := frame.save(filepath.Join(*framesDir, name)); err != nil {
+				t.Fatal(err)
+			}
+			written++
+		}
+	}
+	w = proofReceivedWindow(240, 137)
+	for _, size := range proofSizes {
+		for _, zoom := range proofZooms {
+			frame := proofFrame(t, w, devicePixels(size.width, zoom), devicePixels(size.height, zoom), zoom)
+			name := fmt.Sprintf("send-received-240-%s-%gx.png", size.name, zoom)
+			if err := frame.save(filepath.Join(*framesDir, name)); err != nil {
+				t.Fatal(err)
+			}
+			written++
+		}
+	}
+	w = proofPendingReceivedWindow(240, 137)
+	for _, size := range proofSizes {
+		for _, zoom := range proofZooms {
+			frame := proofFrame(t, w, devicePixels(size.width, zoom), devicePixels(size.height, zoom), zoom)
+			name := fmt.Sprintf("send-received-pending-%s-%gx.png", size.name, zoom)
+			if err := frame.save(filepath.Join(*framesDir, name)); err != nil {
+				t.Fatal(err)
+			}
+			written++
+		}
+	}
+	w = proofReceivedWindow(1000, 737)
+	for _, size := range proofSizes {
+		for _, zoom := range proofZooms {
+			frame := proofFrame(t, w, devicePixels(size.width, zoom), devicePixels(size.height, zoom), zoom)
+			name := fmt.Sprintf("send-received-1000-%s-%gx.png", size.name, zoom)
+			if err := frame.save(filepath.Join(*framesDir, name)); err != nil {
+				t.Fatal(err)
+			}
+			written++
+		}
+	}
+	w = proofPendingReceivedWindow(1000, 737)
+	for _, size := range proofSizes {
+		for _, zoom := range proofZooms {
+			frame := proofFrame(t, w, devicePixels(size.width, zoom), devicePixels(size.height, zoom), zoom)
+			name := fmt.Sprintf("send-received-1000-shimmer-%s-%gx.png", size.name, zoom)
+			if err := frame.save(filepath.Join(*framesDir, name)); err != nil {
+				t.Fatal(err)
+			}
+			written++
 		}
 	}
 	t.Logf("wrote %d frames to %s", written, *framesDir)

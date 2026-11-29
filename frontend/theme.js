@@ -4,6 +4,12 @@
   const KEY = 'handdrop.theme';
   const root = document.documentElement;
   const media = window.matchMedia('(prefers-color-scheme: dark)');
+  // The desktop injects its current mode before this file. That pairing is the
+  // default for every visit; a tap on the page toggle still overrides it until
+  // the next reload.
+  const host = window.HANDDROP_THEME === 'light' || window.HANDDROP_THEME === 'dark'
+    ? window.HANDDROP_THEME
+    : null;
 
   let saved = null;
   try {
@@ -30,22 +36,22 @@
     }
   };
 
-  apply(saved || (media.matches ? 'dark' : 'light'));
+  apply(host || saved || (media.matches ? 'dark' : 'light'));
 
   if (typeof media.addEventListener === 'function') {
     media.addEventListener('change', () => {
-      if (!saved) apply(media.matches ? 'dark' : 'light');
+      if (!host && !saved) apply(media.matches ? 'dark' : 'light');
     });
   } else if (typeof media.addListener === 'function') {
     media.addListener(() => {
-      if (!saved) apply(media.matches ? 'dark' : 'light');
+      if (!host && !saved) apply(media.matches ? 'dark' : 'light');
     });
   }
 
   window.addEventListener('storage', (event) => {
     if (event.key !== KEY) return;
     saved = event.newValue === 'light' || event.newValue === 'dark' ? event.newValue : null;
-    apply(saved || (media.matches ? 'dark' : 'light'));
+    apply(host || saved || (media.matches ? 'dark' : 'light'));
   });
 
   document.addEventListener('DOMContentLoaded', () => {
@@ -57,6 +63,6 @@
         apply(next);
       });
     }
-    apply(root.dataset.theme || (saved || (media.matches ? 'dark' : 'light')));
+    apply(host || root.dataset.theme || (saved || (media.matches ? 'dark' : 'light')));
   });
 })();

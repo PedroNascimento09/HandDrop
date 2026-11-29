@@ -56,9 +56,8 @@ func sendDpiChange(w *Window, dpi int32, suggested rect) {
 func suggestedFor(designW, designH int32, zoom float64) (rect, int32, int32) {
 	clientW := devicePixels(designW, zoom)
 	clientH := devicePixels(designH, zoom)
-	frame := rect{0, 0, clientW, clientH}
-	procAdjustWindowRectEx.Call(uintptr(unsafe.Pointer(&frame)), wsOverlappedWindow, 0, 0)
-	return rect{0, 0, frame.right - frame.left, frame.bottom - frame.top}, clientW, clientH
+	// The custom caption makes the window rectangle equal to its client.
+	return rect{0, 0, clientW, clientH}, clientW, clientH
 }
 
 // checkHotFrame runs on every frame of the hot series the same measurements the

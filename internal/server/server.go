@@ -21,6 +21,7 @@ import (
 	"github.com/PedroNascimento09/handdrop/internal/session"
 	"github.com/PedroNascimento09/handdrop/internal/storage"
 	"github.com/PedroNascimento09/handdrop/internal/trust"
+	"github.com/PedroNascimento09/handdrop/internal/update"
 	"github.com/PedroNascimento09/handdrop/internal/version"
 )
 
@@ -93,6 +94,22 @@ type Server struct {
 	// saved for the next native launch.
 	hotkeyMu      sync.RWMutex
 	hotkeyUpdater func(send, receive string) error
+	// hotkeySuspender temporarily removes the global hotkeys while the window
+	// records a new combination. Without this, Windows swallows the very keys
+	// the recorder is waiting for.
+	hotkeySuspender func(paused bool)
+
+	// updateMu guards the last GitHub release check. The release itself is
+	// fetched by WatchUpdates in the background; the window only reads it.
+	updateMu      sync.RWMutex
+	updateRelease *update.Info
+	updateApplyMu sync.Mutex
+
+	// discoveryNote is the human explanation shown when mDNS could not bind
+	// UDP 5353. It never disables the QR/direct URL path; it only tells the
+	// user why automatic discovery is unavailable.
+	discoveryMu   sync.RWMutex
+	discoveryNote string
 }
 
 type phoneFile struct {
@@ -160,6 +177,8 @@ func New(cfg config.Config, sess *session.Session, store *storage.Store, trusted
 
 	mux.HandleFunc("GET /health", s.handleHealth)
 	mux.HandleFunc("GET /icon.svg", s.handleIcon)
+	mux.HandleFunc("GET /icon.png", s.handleIconPNG)
+	mux.HandleFunc("GET /hand.png", s.handleHand)
 	mux.HandleFunc("GET /theme.css", s.handleThemeCSS)
 	mux.HandleFunc("GET /theme.js", s.handleThemeJS)
 	mux.HandleFunc("GET /fonts/newsreader.woff2", s.handleFont("newsreader.woff2"))
@@ -177,11 +196,18 @@ func New(cfg config.Config, sess *session.Session, store *storage.Store, trusted
 	mux.HandleFunc("POST /api/keepalive", s.localOnly(s.handleKeepAlive))
 	mux.HandleFunc("GET /api/diagnostics", s.localOnly(s.handleDiagnostics))
 	mux.HandleFunc("POST /api/settings", s.localOnly(s.handleSettings))
+	mux.HandleFunc("POST /api/hotkeys/pause", s.localOnly(s.handleHotkeysPause))
+	mux.HandleFunc("POST /api/hotkeys/resume", s.localOnly(s.handleHotkeysResume))
+	mux.HandleFunc("POST /api/update/check", s.localOnly(s.handleUpdateCheck))
+	mux.HandleFunc("POST /api/update/apply", s.localOnly(s.handleUpdateApply))
 	mux.HandleFunc("POST /api/share/upload", s.localOnly(s.handleShareUpload))
 	mux.HandleFunc("POST /api/share/reset", s.localOnly(s.handleShareReset))
 	mux.HandleFunc("GET /api/received", s.localOnly(s.handleReceived))
+	mux.HandleFunc("POST /api/received/warm", s.localOnly(s.handleReceivedWarm))
 	mux.HandleFunc("POST /api/received/clear", s.localOnly(s.handleClearReceived))
 	mux.HandleFunc("POST /api/received/open", s.localOnly(s.handleOpenFolder))
+	mux.HandleFunc("POST /api/received/{id}/open", s.localOnly(s.handleReceivedAction))
+	mux.HandleFunc("POST /api/received/{id}/reveal", s.localOnly(s.handleReceivedAction))
 	mux.HandleFunc("POST /api/logs/open", s.localOnly(s.handleOpenLog))
 	mux.HandleFunc("GET /received/{id}", s.localOnly(s.handleReceivedFile))
 
@@ -249,6 +275,11 @@ func (s *Server) Handler() http.Handler {
 }
 
 func (s *Server) Close() error {
+	// Join any preview workers before removing the temporary directory they
+	// write into; otherwise a shutdown can race the cache and leave it behind.
+	if s.store != nil {
+		s.store.StopPreviews()
+	}
 	s.drops.Clear()
 	s.inbox.Clear()
 	return os.RemoveAll(s.tempDir)
@@ -287,6 +318,24 @@ func (s *Server) SetHotkeyUpdater(updater func(send, receive string) error) {
 	s.hotkeyMu.Unlock()
 }
 
+// SetHotkeySuspender wires the temporary unregister used while the shortcut
+// recorder is open. It is optional: browser-only builds simply keep their
+// shortcuts registered.
+func (s *Server) SetHotkeySuspender(suspender func(paused bool)) {
+	s.hotkeyMu.Lock()
+	s.hotkeySuspender = suspender
+	s.hotkeyMu.Unlock()
+}
+
+func (s *Server) suspendHotkeys(paused bool) {
+	s.hotkeyMu.RLock()
+	suspender := s.hotkeySuspender
+	s.hotkeyMu.RUnlock()
+	if suspender != nil {
+		suspender(paused)
+	}
+}
+
 func (s *Server) updateHotkeys(send, receive string) error {
 	s.hotkeyMu.RLock()
 	updater := s.hotkeyUpdater
@@ -307,6 +356,20 @@ func (s *Server) SetBaseURL(value string) {
 	s.baseMu.Lock()
 	s.baseURL = value
 	s.baseMu.Unlock()
+}
+
+// SetDiscoveryNote publishes the current mDNS explanation to /api/state and
+// the native Settings pane. An empty note means discovery is working.
+func (s *Server) SetDiscoveryNote(note string) {
+	s.discoveryMu.Lock()
+	s.discoveryNote = strings.TrimSpace(note)
+	s.discoveryMu.Unlock()
+}
+
+func (s *Server) discoveryStatus() string {
+	s.discoveryMu.RLock()
+	defer s.discoveryMu.RUnlock()
+	return s.discoveryNote
 }
 
 // receiveFolder is the remembered destination for phone-to-PC batches. An

@@ -13,6 +13,7 @@ import (
 	"image/png"
 	"io"
 	"log"
+	"math"
 	"mime/multipart"
 	"net/http"
 	"net/url"
@@ -26,40 +27,41 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/PedroNascimento09/handdrop/internal/brand"
 	"github.com/PedroNascimento09/handdrop/internal/hotkey"
 	"github.com/PedroNascimento09/handdrop/internal/qr"
 	"github.com/PedroNascimento09/handdrop/internal/storage"
 )
 
 const (
-	wmClose       = 0x0010
-	wmDestroy     = 0x0002
-	wmEraseBkgnd  = 0x0014
-	wmHotkey      = 0x0312
-	wmNCHitTest   = 0x0084
-	wmLButtonUp   = 0x0202
-	wmRButtonUp   = 0x0205
-	wmLButtonDown = 0x0201
-	wmRButtonDown = 0x0204
-	wmPaint       = 0x000F
-	wmKeyDown     = 0x0100
-	wmTimer       = 0x0113
-	wmCommand     = 0x0111
-	wmApp         = 0x8000
-	trayMessage   = wmApp + 1
-	wmAppShowQR   = wmApp + 2
-	wmAppHotkeys  = wmApp + 3
+	wmClose            = 0x0010
+	wmDestroy          = 0x0002
+	wmEraseBkgnd       = 0x0014
+	wmHotkey           = 0x0312
+	wmNCHitTest        = 0x0084
+	wmLButtonUp        = 0x0202
+	wmRButtonUp        = 0x0205
+	wmLButtonDown      = 0x0201
+	wmRButtonDown      = 0x0204
+	wmPaint            = 0x000F
+	wmKeyDown          = 0x0100
+	wmTimer            = 0x0113
+	wmCommand          = 0x0111
+	wmApp              = 0x8000
+	trayMessage        = wmApp + 1
+	wmAppShowQR        = wmApp + 2
+	wmAppHotkeys       = wmApp + 3
+	wmAppHotkeysPaused = wmApp + 4
 
 	// The tray also watches for photos sent through the stable /phone page,
 	// so the PC asks about the clipboard exactly as it does for a QR code.
 	phoneTimerID   = 2
-	phonePollEvery = 1800
+	phonePollEvery = 3200
 
 	vkEscape = 0x1B
 
-	srccopy      = 0x00CC0020
-	psSolid      = 0
-	stockNullPen = 8
+	srccopy = 0x00CC0020
+	psSolid = 0
 
 	spiGetWorkArea = 48
 
@@ -69,21 +71,27 @@ const (
 	wsExToolWindow = 0x00000080
 	wsExNoActivate = 0x08000000
 	wsExLayered    = 0x00080000
-	awBlend        = 0x00080000
 
 	csDropShadow = 0x00020000
 
 	htClient  = 1
 	htCaption = 2
 
-	// The QR card is only the code, a small count and a close button.
-	qrCardW   = 300
-	qrCardH   = 344
-	qrPad     = 16
-	qrImage   = 232
-	qrImageX  = (qrCardW - qrImage) / 2
-	qrImageY  = 64
-	closeSize = 28
+	// The QR card is a compact, printed slip: the code, a small count and a
+	// close button. Keeping it small lets it sit beside the Explorer window
+	// that asked for it instead of covering the files underneath.
+	qrCardW    = 260
+	qrCardH    = 310
+	qrPad      = 14
+	qrImage    = 192
+	qrImageX   = (qrCardW - qrImage) / 2
+	qrImageY   = 58
+	closeSize  = 24
+	closeLeft  = qrCardW - qrPad - closeSize
+	closeTop   = 14
+	qrAnimID   = 2
+	qrAnimStep = 10
+	qrAnimLift = 8
 
 	swpNoZOrder   = 0x0004
 	swpNoActivate = 0x0010
@@ -162,6 +170,12 @@ var (
 	procTrackPopupMenu             = user32.NewProc("TrackPopupMenu")
 	procDestroyMenu                = user32.NewProc("DestroyMenu")
 	procSetForegroundWindow        = user32.NewProc("SetForegroundWindow")
+	procShowWindow                 = user32.NewProc("ShowWindow")
+	procSetCapture                 = user32.NewProc("SetCapture")
+	procReleaseCapture             = user32.NewProc("ReleaseCapture")
+	procSetFocus                   = user32.NewProc("SetFocus")
+	procGetDpiForWindow            = user32.NewProc("GetDpiForWindow")
+	procDrawIconEx                 = user32.NewProc("DrawIconEx")
 	procGetCursorPos               = user32.NewProc("GetCursorPos")
 	procMonitorFromPoint           = user32.NewProc("MonitorFromPoint")
 	procGetMonitorInfoW            = user32.NewProc("GetMonitorInfoW")
@@ -174,6 +188,7 @@ var (
 	procIsFormatAvailable          = user32.NewProc("IsClipboardFormatAvailable")
 	procRegisterClipboardFormatW   = user32.NewProc("RegisterClipboardFormatW")
 	procGetForegroundWindow        = user32.NewProc("GetForegroundWindow")
+	procGetWindowRect              = user32.NewProc("GetWindowRect")
 	procGetClassNameW              = user32.NewProc("GetClassNameW")
 	procKeybdEvent                 = user32.NewProc("keybd_event")
 	procBeginPaint                 = user32.NewProc("BeginPaint")
@@ -184,7 +199,6 @@ var (
 	procScreenToClient             = user32.NewProc("ScreenToClient")
 	procSetWindowPos               = user32.NewProc("SetWindowPos")
 	procSetWindowRgn               = user32.NewProc("SetWindowRgn")
-	procAnimateWindow              = user32.NewProc("AnimateWindow")
 	procSetLayeredWindowAttributes = user32.NewProc("SetLayeredWindowAttributes")
 	procKillTimer                  = user32.NewProc("KillTimer")
 
@@ -197,7 +211,6 @@ var (
 	procCreateDIBSection       = gdi32.NewProc("CreateDIBSection")
 	procCreateBitmap           = gdi32.NewProc("CreateBitmap")
 	procSetBitmapBits          = gdi32.NewProc("SetBitmapBits")
-	procEllipse                = gdi32.NewProc("Ellipse")
 	procCreateRoundRectRgn     = gdi32.NewProc("CreateRoundRectRgn")
 	procSelectObject           = gdi32.NewProc("SelectObject")
 	procDeleteObject           = gdi32.NewProc("DeleteObject")
@@ -208,6 +221,8 @@ var (
 	procSetBkMode              = gdi32.NewProc("SetBkMode")
 	procSetTextColor           = gdi32.NewProc("SetTextColor")
 	procCreateFontW            = gdi32.NewProc("CreateFontW")
+	procRoundRect              = gdi32.NewProc("RoundRect")
+	procEllipse                = gdi32.NewProc("Ellipse")
 	// DrawTextW is exported by user32.dll, not gdi32.dll. Resolving it from the
 	// wrong DLL panics on the first card paint and takes the tray down with it.
 	procDrawTextW = user32.NewProc("DrawTextW")
@@ -408,6 +423,14 @@ var (
 	// reports back once both bindings are in place (or the old pair is back).
 	hotkeyMu      sync.Mutex
 	hotkeyPending *hotkeyChange
+	// hotkeysSuspended is true only while the desktop window is recording a
+	// new shortcut. The bindings are then unregistered so Windows delivers the
+	// key presses to the recorder rather than swallowing them as a global hotkey.
+	hotkeysSuspended bool
+	// The QR entrance is a short fade-and-lift, drawn by the pump thread.
+	qrAnimX       int32
+	qrAnimTargetY int32
+	qrAnimFrame   int
 )
 
 type hotkeyChange struct {
@@ -583,6 +606,10 @@ func windowProc(handle syscall.Handle, message uint32, wParam, lParam uintptr) u
 		applyPendingHotkeys(handle)
 		return 0
 
+	case wmAppHotkeysPaused:
+		setHotkeysPaused(handle, wParam != 0)
+		return 0
+
 	case wmClose:
 		procKillTimer.Call(uintptr(handle), phoneTimerID)
 		procUnregisterHotKey.Call(uintptr(handle), 1)
@@ -627,11 +654,15 @@ func addTrayIcon(handle syscall.Handle) {
 	procShellNotifyIcon.Call(nimAdd, uintptr(unsafe.Pointer(&data)))
 }
 
-// createTrayIcon draws the same corner-bracket mark as favicon.svg into a
-// 32px icon. The tray is the only place the mark needs to live, so there is
-// no .ico to ship.
+// createTrayIcon renders the transparent hand, not a tile, at the tray's size.
+// It is the same embedded drawing as the executable, the taskbar and the web
+// icon, so every place Explorer can show HandDrop looks like one product.
 func createTrayIcon() syscall.Handle {
 	const size = 32
+	art := brand.Resize(brand.Icon(), size, size)
+	if art == nil {
+		return 0
+	}
 
 	screen, _, _ := procGetDC.Call(0)
 	if screen == 0 {
@@ -655,69 +686,41 @@ func createTrayIcon() syscall.Handle {
 		0,
 		0,
 	)
-	if bitmap == 0 {
+	if bitmap == 0 || bits == nil {
 		return 0
 	}
 	defer procDeleteObject.Call(bitmap)
 
-	mem, _, _ := procCreateCompatibleDC.Call(screen)
-	if mem == 0 {
-		return 0
-	}
-	previous, _, _ := procSelectObject.Call(mem, bitmap)
-	defer func() {
-		procSelectObject.Call(mem, previous)
-		procDeleteDC.Call(mem)
-	}()
-
-	field := rect{0, 0, size, size}
-	fieldBrush, _, _ := procCreateSolidBrush.Call(brandAccent)
-	procFillRect.Call(mem, uintptr(unsafe.Pointer(&field)), fieldBrush)
-	procDeleteObject.Call(fieldBrush)
-
-	// Four open corners and a center dot, matching the favicon and the mark
-	// beside the wordmark.
-	markPen, _, _ := procCreatePen.Call(psSolid, 3, brandPaper)
-	previousMarkPen, _, _ := procSelectObject.Call(mem, markPen)
-	corners := [][4]int32{
-		{9, 15, 9, 9},    // top-left vertical
-		{9, 9, 15, 9},    // top-left horizontal
-		{23, 9, 17, 9},   // top-right horizontal
-		{23, 9, 23, 15},  // top-right vertical
-		{23, 23, 23, 17}, // bottom-right vertical
-		{23, 23, 17, 23}, // bottom-right horizontal
-		{9, 23, 15, 23},  // bottom-left horizontal
-		{9, 23, 9, 17},   // bottom-left vertical
-	}
-	for _, corner := range corners {
-		procMoveToEx.Call(mem, uintptr(corner[0]), uintptr(corner[1]), 0)
-		procLineTo.Call(mem, uintptr(corner[2]), uintptr(corner[3]))
-	}
-	procSelectObject.Call(mem, previousMarkPen)
-	procDeleteObject.Call(markPen)
-
-	dot, _, _ := procCreateSolidBrush.Call(brandPaper)
-	nullPen, _, _ := procGetStockObject.Call(stockNullPen)
-	oldBrush, _, _ := procSelectObject.Call(mem, dot)
-	oldPen, _, _ := procSelectObject.Call(mem, nullPen)
-	procEllipse.Call(mem, 13, 13, 19, 19)
-	procSelectObject.Call(mem, oldPen)
-	procSelectObject.Call(mem, oldBrush)
-	procDeleteObject.Call(dot)
-
-	if bits != nil {
-		pixels := (*[size * size * 4]byte)(bits)
-		for i := 3; i < len(pixels); i += 4 {
-			pixels[i] = 255
+	pixels := unsafe.Slice((*byte)(bits), size*size*4)
+	for y := 0; y < size; y++ {
+		for x := 0; x < size; x++ {
+			i := art.PixOffset(x, y)
+			p := (y*size + x) * 4
+			pixels[p] = art.Pix[i+2]
+			pixels[p+1] = art.Pix[i+1]
+			pixels[p+2] = art.Pix[i]
+			pixels[p+3] = art.Pix[i+3]
 		}
 	}
 
-	maskBits := make([]byte, size*4)
+	// Keep the legacy mask in step with the alpha, so a tray host that does not
+	// honour 32-bit icons still gets the silhouette instead of a dark square.
+	stride := ((size + 15) / 16) * 2
+	maskBits := make([]byte, stride*size)
+	for y := 0; y < size; y++ {
+		for x := 0; x < size; x++ {
+			if pixels[(y*size+x)*4+3] < 128 {
+				maskBits[y*stride+x/8] |= 0x80 >> uint(x%8)
+			}
+		}
+	}
 	mask, _, _ := procCreateBitmap.Call(size, size, 1, 1, 0)
 	if mask == 0 {
 		return 0
 	}
-	procSetBitmapBits.Call(mask, uintptr(len(maskBits)), uintptr(unsafe.Pointer(&maskBits[0])))
+	if len(maskBits) > 0 {
+		procSetBitmapBits.Call(mask, uintptr(len(maskBits)), uintptr(unsafe.Pointer(&maskBits[0])))
+	}
 	iconInfo := iconInfo{fIcon: 1, mask: syscall.Handle(mask), color: syscall.Handle(bitmap)}
 	icon, _, _ := procCreateIconIndirect.Call(uintptr(unsafe.Pointer(&iconInfo)))
 	procDeleteObject.Call(mask)
@@ -753,55 +756,13 @@ func notify(title, body string) {
 	procShellNotifyIcon.Call(nimModify, uintptr(unsafe.Pointer(&data)))
 }
 
+// showMenu is the tray's right-click surface. It is a HandDrop window, not a
+// system menu: the system menu is white, uses the wrong type and cannot carry
+// the hand mark, the live shortcuts and the app's hover language. The custom
+// card is drawn by the tray thread and behaves like a menu (Escape, outside
+// click, arrow keys), so it is a replacement rather than a popover.
 func showMenu(handle syscall.Handle) {
-	menu, _, _ := procCreatePopupMenu.Call()
-	if menu == 0 {
-		return
-	}
-	defer procDestroyMenu.Call(menu)
-
-	stateMu.Lock()
-	current := opts
-	stateMu.Unlock()
-
-	sendLabel := "Send clipboard"
-	if current.Hotkey != "" {
-		sendLabel += "\t" + current.Hotkey
-	}
-	receiveLabel := "Receive code"
-	if current.ReceiveHotkey != "" {
-		receiveLabel += "\t" + current.ReceiveHotkey
-	}
-
-	open, _ := syscall.UTF16PtrFromString("Open HandDrop")
-	send, _ := syscall.UTF16PtrFromString(sendLabel)
-	receive, _ := syscall.UTF16PtrFromString(receiveLabel)
-	folder, _ := syscall.UTF16PtrFromString("Open received folder")
-	quit, _ := syscall.UTF16PtrFromString("Quit")
-
-	procAppendMenuW.Call(menu, 0, 1, uintptr(unsafe.Pointer(open)))
-	procAppendMenuW.Call(menu, mfSeparator, 0, 0)
-	procAppendMenuW.Call(menu, 0, 2, uintptr(unsafe.Pointer(send)))
-	procAppendMenuW.Call(menu, 0, 3, uintptr(unsafe.Pointer(receive)))
-	procAppendMenuW.Call(menu, 0, 4, uintptr(unsafe.Pointer(folder)))
-	procAppendMenuW.Call(menu, mfSeparator, 0, 0)
-	procAppendMenuW.Call(menu, 0, 5, uintptr(unsafe.Pointer(quit)))
-
-	var cursor point
-	procGetCursorPos.Call(uintptr(unsafe.Pointer(&cursor)))
-	procSetForegroundWindow.Call(uintptr(handle))
-
-	choice, _, _ := procTrackPopupMenu.Call(
-		menu,
-		tpmLeftAlign|tpmRightButton,
-		uintptr(cursor.x),
-		uintptr(cursor.y),
-		0,
-		uintptr(handle),
-		0,
-	)
-
-	trayCommand(choice)
+	showTrayMenu(handle)
 }
 
 // trayCommand runs one item of the notification-area menu. Both the menu and
@@ -819,6 +780,12 @@ func trayCommand(id uintptr) {
 	case 4:
 		go openReceivedFolder()
 	case 5:
+		// Quit is the app, not just the tray icon. The window owns the
+		// process lifecycle; closing it lets main shut the server down too.
+		if quitter != nil {
+			quitter()
+			return
+		}
 		stateMu.Lock()
 		handle := window
 		stateMu.Unlock()
@@ -831,6 +798,12 @@ func trayCommand(id uintptr) {
 var opener func() bool
 
 func SetOpener(open func() bool) { opener = open }
+
+// quitter closes the app window, not only the tray icon. It is set once the
+// window exists; before that, Quit falls back to closing the tray.
+var quitter func()
+
+func SetQuitter(quit func()) { quitter = quit }
 
 func openWindow() {
 	if opener != nil && opener() {
@@ -867,6 +840,45 @@ func openReceivedFolder() {
 func unregisterHotkeys(handle uintptr) {
 	procUnregisterHotKey.Call(handle, 1)
 	procUnregisterHotKey.Call(handle, 2)
+}
+
+// SetHotkeysPaused removes both global shortcuts while the window is recording
+// a replacement, then puts the current pair back. It is asynchronous on
+// purpose: the caller is the recorder, which must stay responsive.
+func SetHotkeysPaused(paused bool) {
+	stateMu.Lock()
+	handle := window
+	stateMu.Unlock()
+	if handle == 0 {
+		return
+	}
+	value := uintptr(0)
+	if paused {
+		value = 1
+	}
+	procPostMessageW.Call(uintptr(handle), wmAppHotkeysPaused, value, 0)
+}
+
+func setHotkeysPaused(handle syscall.Handle, paused bool) {
+	if paused {
+		unregisterHotkeys(uintptr(handle))
+		stateMu.Lock()
+		hotkeysSuspended = true
+		stateMu.Unlock()
+		return
+	}
+
+	stateMu.Lock()
+	wasPaused := hotkeysSuspended
+	hotkeysSuspended = false
+	current := opts
+	stateMu.Unlock()
+	if !wasPaused {
+		return
+	}
+	if err := registerHotkeys(uintptr(handle), current); err != nil {
+		log.Printf("hotkeys: resume failed: %v", err)
+	}
 }
 
 func applyHotkeys(handle uintptr, options Options) error {
@@ -977,6 +989,9 @@ func applyPendingHotkeys(handle syscall.Handle) {
 	next := previous
 	next.Hotkey = request.send
 	next.ReceiveHotkey = request.receive
+	// The save arrives after the recorder has captured the key, so it is safe
+	// (and necessary) to register here: a conflict must fail the request and
+	// roll back, not be discovered later when the recorder closes.
 	if err := applyHotkeys(uintptr(handle), next); err != nil {
 		if rollbackErr := applyHotkeys(uintptr(handle), previous); rollbackErr != nil {
 			log.Printf("hotkeys: rollback failed: %v", rollbackErr)
@@ -2026,8 +2041,7 @@ func showCardPopup() {
 	x, y := popupPosition()
 	if qrWindow != 0 {
 		qrWindowCard = card
-		procSetWindowPos.Call(uintptr(qrWindow), 0, uintptr(x), uintptr(y), qrCardW, qrCardH, swpNoZOrder|swpNoActivate)
-		procInvalidateRect.Call(uintptr(qrWindow), 0, 0)
+		startCardAnimation(qrWindow, x, y)
 		resetQRTimer()
 		if card.kind == "receive" && !card.done {
 			beginReceivePoll(card.id)
@@ -2053,7 +2067,7 @@ func showCardPopup() {
 		return
 	}
 
-	region, _, _ := procCreateRoundRectRgn.Call(0, 0, qrCardW+1, qrCardH+1, 18, 18)
+	region, _, _ := procCreateRoundRectRgn.Call(0, 0, qrCardW+1, qrCardH+1, 20, 20)
 	if region != 0 {
 		procSetWindowRgn.Call(handle, region, 1)
 	}
@@ -2064,44 +2078,69 @@ func showCardPopup() {
 	if card.kind == "receive" && !card.done {
 		beginReceivePoll(card.id)
 	}
-	// A short fade makes the card feel placed rather than pasted over the
-	// screen. The window is layered so AW_BLEND is available; the explicit
-	// alpha keeps it visible even when the animation is refused.
-	procSetLayeredWindowAttributes.Call(handle, 0, 255, 0x2)
-	procAnimateWindow.Call(handle, 150, awBlend)
+	// A short fade and lift makes the card feel placed rather than pasted over
+	// the screen. The explicit alpha also keeps it visible when Windows
+	// refuses a layered animation.
+	startCardAnimation(syscall.Handle(handle), x, y)
 	log.Printf("card shown at %d,%d", x, y)
 }
 
-// popupPosition puts the card just below-right of the pointer, flipping
-// sides near an edge so it never leaves the work area.
+// popupPosition puts the card beside the Explorer window whose files the user
+// just selected. The shortcut is global, so the pointer can be on another
+// monitor; following the focused file window keeps the code next to the files
+// instead of on the screen the mouse happens to be resting on.
 func popupPosition() (int32, int32) {
 	var cursor point
 	procGetCursorPos.Call(uintptr(unsafe.Pointer(&cursor)))
 
-	// The work area of the monitor the pointer is on, not the primary one: a
-	// second screen can sit anywhere, and the card has to stay on it.
-	area := monitorWorkArea(cursor)
+	if handle, _, _ := procGetForegroundWindow.Call(); handle != 0 {
+		var class [256]uint16
+		n, _, _ := procGetClassNameW.Call(handle, uintptr(unsafe.Pointer(&class[0])), uintptr(len(class)))
+		if n != 0 && isExplorerClass(syscall.UTF16ToString(class[:n])) {
+			var frame rect
+			if ok, _, _ := procGetWindowRect.Call(handle, uintptr(unsafe.Pointer(&frame))); ok != 0 &&
+				frame.right > frame.left && frame.bottom > frame.top {
+				// If the pointer is over the file view, the card belongs beside
+				// the pointer: that is the file the user is looking at. If the
+				// pointer is resting on another monitor, follow the Explorer
+				// window instead of appearing on the wrong screen.
+				if cursor.x >= frame.left && cursor.x <= frame.right &&
+					cursor.y >= frame.top && cursor.y <= frame.bottom {
+					return clampPopup(cursor.x+18, cursor.y+18, monitorWorkArea(cursor))
+				}
 
-	x := cursor.x + 18
-	y := cursor.y + 18
+				area := monitorWorkArea(point{
+					x: (frame.left + frame.right) / 2,
+					y: (frame.top + frame.bottom) / 2,
+				})
+				x := frame.right - qrCardW - 20
+				if x < frame.left+20 {
+					x = frame.left + 20
+				}
+				y := frame.top + 76
+				return clampPopup(x, y, area)
+			}
+		}
+	}
+
+	area := monitorWorkArea(cursor)
+	return clampPopup(cursor.x+18, cursor.y+18, area)
+}
+
+// clampPopup keeps a card inside the monitor's work area. It is the last word
+// for both the Explorer-anchored and pointer-fallback placements.
+func clampPopup(x, y int32, area rect) (int32, int32) {
 	if x+qrCardW > area.right-8 {
-		x = cursor.x - qrCardW - 18
+		x = area.right - qrCardW - 8
 	}
 	if y+qrCardH > area.bottom-8 {
-		y = cursor.y - qrCardH - 18
+		y = area.bottom - qrCardH - 8
 	}
 	if x < area.left+8 {
 		x = area.left + 8
 	}
 	if y < area.top+8 {
 		y = area.top + 8
-	}
-	// Last word: the whole card fits inside that monitor's work area.
-	if x+qrCardW > area.right-8 {
-		x = area.right - qrCardW - 8
-	}
-	if y+qrCardH > area.bottom-8 {
-		y = area.bottom - qrCardH - 8
 	}
 	return x, y
 }
@@ -2159,6 +2198,41 @@ func resetQRTimer() {
 	procSetTimer.Call(uintptr(qrWindow), 1, 1000, 0)
 }
 
+// startCardAnimation places the card a few pixels low with a light alpha and
+// lets the pump timer lift it into place. The motion is short and eased; it is
+// enough to feel intentional without delaying the scan.
+func startCardAnimation(handle syscall.Handle, x, y int32) {
+	qrAnimX = x
+	qrAnimTargetY = y
+	qrAnimFrame = 0
+	procSetLayeredWindowAttributes.Call(uintptr(handle), 0, 45, 0x2)
+	procSetWindowPos.Call(uintptr(handle), 0,
+		uintptr(x), uintptr(y+qrAnimLift), qrCardW, qrCardH, swpNoZOrder|swpNoActivate)
+	procInvalidateRect.Call(uintptr(handle), 0, 0)
+	procSetTimer.Call(uintptr(handle), qrAnimID, 16, 0)
+}
+
+func stepCardAnimation(handle syscall.Handle) {
+	qrAnimFrame++
+	progress := float64(qrAnimFrame) / float64(qrAnimStep)
+	if progress > 1 {
+		progress = 1
+	}
+	eased := 1 - math.Pow(1-progress, 3)
+	alpha := uintptr(45 + math.Round(210*eased))
+	y := qrAnimTargetY + int32(math.Round(float64(qrAnimLift)*(1-eased)))
+	procSetLayeredWindowAttributes.Call(uintptr(handle), 0, alpha, 0x2)
+	procSetWindowPos.Call(uintptr(handle), 0,
+		uintptr(qrAnimX), uintptr(y), qrCardW, qrCardH, swpNoZOrder|swpNoActivate)
+	procInvalidateRect.Call(uintptr(handle), 0, 0)
+	if qrAnimFrame >= qrAnimStep {
+		procKillTimer.Call(uintptr(handle), qrAnimID)
+		procSetLayeredWindowAttributes.Call(uintptr(handle), 0, 255, 0x2)
+		procSetWindowPos.Call(uintptr(handle), 0,
+			uintptr(qrAnimX), uintptr(qrAnimTargetY), qrCardW, qrCardH, swpNoZOrder|swpNoActivate)
+	}
+}
+
 func closeQRPopup(handle syscall.Handle) {
 	procDestroyWindow.Call(uintptr(handle))
 	if qrWindow == handle {
@@ -2167,8 +2241,8 @@ func closeQRPopup(handle syscall.Handle) {
 }
 
 func insideClose(pt point) bool {
-	return pt.x >= qrCardW-qrPad-closeSize && pt.x <= qrCardW-qrPad &&
-		pt.y >= 14 && pt.y <= 14+closeSize
+	return pt.x >= closeLeft && pt.x <= closeLeft+closeSize &&
+		pt.y >= closeTop && pt.y <= closeTop+closeSize
 }
 
 func qrWndProc(handle syscall.Handle, message uint32, wParam, lParam uintptr) uintptr {
@@ -2201,6 +2275,10 @@ func qrWndProc(handle syscall.Handle, message uint32, wParam, lParam uintptr) ui
 			return 0
 		}
 	case wmTimer:
+		if wParam == qrAnimID {
+			stepCardAnimation(handle)
+			return 0
+		}
 		if wParam != 1 {
 			break
 		}
@@ -2233,6 +2311,7 @@ func qrWndProc(handle syscall.Handle, message uint32, wParam, lParam uintptr) ui
 		return 0
 	case wmDestroy:
 		procKillTimer.Call(uintptr(handle), 1)
+		procKillTimer.Call(uintptr(handle), qrAnimID)
 		stopReceivePoll()
 		card := qrWindowCard
 		qrWindowCard = nil
@@ -2293,7 +2372,7 @@ func rgb(r, g, b byte) uintptr {
 // they carry the same ink/ivory palette by hand.
 var (
 	brandAccent = rgb(47, 91, 74)    // #2f5b4a
-	brandPaper  = rgb(239, 237, 230) // #efede6
+	brandCard   = rgb(252, 250, 245) // #fcfaf5
 	brandInk    = rgb(24, 33, 27)    // #18211b
 	brandMuted  = rgb(62, 74, 65)    // #3e4a41
 	brandWash   = rgb(228, 237, 230) // #e4ede6
@@ -2356,7 +2435,7 @@ func paintQR(handle syscall.Handle) {
 		procDeleteDC.Call(mem)
 	}()
 
-	paper, _, _ := procCreateSolidBrush.Call(brandPaper)
+	paper, _, _ := procCreateSolidBrush.Call(brandCard)
 	full := rect{0, 0, qrCardW, qrCardH}
 	procFillRect.Call(mem, uintptr(unsafe.Pointer(&full)), paper)
 	procDeleteObject.Call(paper)
@@ -2366,7 +2445,8 @@ func paintQR(handle syscall.Handle) {
 	procFillRect.Call(mem, uintptr(unsafe.Pointer(&topBar)), topBrush)
 	procDeleteObject.Call(topBrush)
 
-	// The header is the only chrome: a count (or Receive) and a small X.
+	// The header is a quiet kicker and one fact, then the code. A count (or
+	// Receive) replaces the fact when the card is not a plain send.
 	label := "Scan to save"
 	if card.kind == "receive" {
 		label = "Receive"
@@ -2381,22 +2461,23 @@ func paintQR(handle syscall.Handle) {
 	if card.done && card.title != "" {
 		label = card.title
 	}
+	drawTextLine(mem, "HANDDROP",
+		rect{qrPad, 9, closeLeft - 8, 24}, qrFontSmall, brandAccent,
+		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 	drawTextLine(mem, label,
-		rect{qrPad, 18, qrCardW - qrPad - closeSize - 8, 42}, qrFontBody, brandInk,
+		rect{qrPad, 25, closeLeft - 8, 47}, qrFontTitle, brandInk,
 		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 
-	pen, _, _ := procCreatePen.Call(psSolid, 2, brandMuted)
+	pen, _, _ := procCreatePen.Call(psSolid, 1, brandMuted)
 	previousPen, _, _ := procSelectObject.Call(mem, pen)
-	closeLeft := qrCardW - qrPad - closeSize + 8
-	closeTop := int32(20)
-	procMoveToEx.Call(mem, uintptr(closeLeft), uintptr(closeTop), 0)
-	procLineTo.Call(mem, uintptr(closeLeft+12), uintptr(closeTop+12))
-	procMoveToEx.Call(mem, uintptr(closeLeft+12), uintptr(closeTop), 0)
-	procLineTo.Call(mem, uintptr(closeLeft), uintptr(closeTop+12))
+	procMoveToEx.Call(mem, uintptr(closeLeft+6), uintptr(closeTop+6), 0)
+	procLineTo.Call(mem, uintptr(closeLeft+closeSize-6), uintptr(closeTop+closeSize-6))
+	procMoveToEx.Call(mem, uintptr(closeLeft+closeSize-6), uintptr(closeTop+6), 0)
+	procLineTo.Call(mem, uintptr(closeLeft+6), uintptr(closeTop+closeSize-6))
 	procSelectObject.Call(mem, previousPen)
 	procDeleteObject.Call(pen)
 
-	frameRect := rect{qrImageX - 10, qrImageY - 10, qrImageX + qrImage + 10, qrImageY + qrImage + 10}
+	frameRect := rect{qrImageX - 8, qrImageY - 8, qrImageX + qrImage + 8, qrImageY + qrImage + 8}
 	white, _, _ := procCreateSolidBrush.Call(rgb(255, 255, 255))
 	procFillRect.Call(mem, uintptr(unsafe.Pointer(&frameRect)), white)
 	procDeleteObject.Call(white)
@@ -2415,7 +2496,7 @@ func paintQR(handle syscall.Handle) {
 		drawFrame(mem, card.code, qrImageX, qrImageY)
 	}
 
-	bottom := rect{qrPad, qrImageY + qrImage + 12, qrCardW - qrPad, qrCardH - 8}
+	bottom := rect{qrPad, qrImageY + qrImage + 14, qrCardW - qrPad, qrCardH - 8}
 	switch {
 	case card.done:
 		drawTextLine(mem, "Saved to your PC", bottom, qrFontSmall, brandMuted,

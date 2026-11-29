@@ -83,7 +83,7 @@ jobs:
 
       - name: Build the release binary with the tray
         if: runner.os == 'Windows'
-        run: go build -tags native -trimpath -ldflags "-s -w" -o handdrop-tray.exe ./cmd/handdrop
+        run: go build -tags native -trimpath -ldflags "-s -w -H=windowsgui" -o handdrop-tray.exe ./cmd/handdrop
 
       - name: Cross compile every target with the native tag
         if: runner.os == 'Linux'

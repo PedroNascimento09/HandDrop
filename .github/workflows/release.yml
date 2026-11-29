@@ -36,7 +36,7 @@ jobs:
         with:
           distribution: goreleaser
           version: latest
-          args: release --clean
+          args: release --clean --release-notes RELEASE_NOTES.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -44,9 +44,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
           for arch in amd64 arm64; do
             GOOS=windows GOARCH="$arch" CGO_ENABLED=0 \
-              go build -tags native -trimpath -ldflags "-s -w" \
+              go build -tags native -trimpath \
+              -ldflags "-s -w -H=windowsgui -X github.com/PedroNascimento09/handdrop/internal/version.Version=${version}" \
               -o "dist/handdrop-tray_windows_${arch}.exe" ./cmd/handdrop
           done
 
@@ -93,6 +95,16 @@ jobs:
         run: |
           set -euo pipefail
           gh release upload "$GITHUB_REF_NAME" dist/handdrop-setup_*.exe --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Attach installer checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          ( cd dist && sha256sum handdrop-setup_*.exe > installer-checksums.txt )
+          gh release upload "$GITHUB_REF_NAME" dist/installer-checksums.txt --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

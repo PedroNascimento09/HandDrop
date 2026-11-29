@@ -3,6 +3,7 @@ package storage
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -200,9 +201,11 @@ func TestHEICKeepsOriginalWhenConversionFails(t *testing.T) {
 
 func TestRasterPreviewIsSmallAndNotBesideOriginal(t *testing.T) {
 	store := newStore(t, nil)
-	source := image.NewRGBA(image.Rect(0, 0, 900, 600))
-	for y := 0; y < 600; y++ {
-		for x := 0; x < 900; x++ {
+	// Larger than the preview edge: this is the path a phone photo takes,
+	// not the pass-through path a small image takes.
+	source := image.NewRGBA(image.Rect(0, 0, 3000, 2000))
+	for y := 0; y < 2000; y++ {
+		for x := 0; x < 3000; x++ {
 			source.Set(x, y, color.RGBA{R: uint8(x % 256), G: uint8(y % 256), B: 120, A: 255})
 		}
 	}
@@ -231,8 +234,31 @@ func TestRasterPreviewIsSmallAndNotBesideOriginal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("decode preview: %v", err)
 	}
-	if config.Width > 512 || config.Height > 512 || config.Width != 512 {
+	if config.Width != thumbnailEdge || config.Height != 1365 {
 		t.Fatalf("preview dimensions = %dx%d", config.Width, config.Height)
+	}
+
+	tile, tileType, ok := store.TileFor(saved.Path)
+	if !ok || tileType != "image/jpeg" {
+		t.Fatalf("tile = %q %q %v", tile, tileType, ok)
+	}
+	if tile == preview || tile == saved.Path {
+		t.Fatal("the small preview must have its own cache entry")
+	}
+	tileFile, err := os.Open(tile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tileConfig, err := jpeg.DecodeConfig(tileFile)
+	tileFile.Close()
+	if err != nil {
+		t.Fatalf("decode tile: %v", err)
+	}
+	if tileConfig.Width > tileEdge || tileConfig.Height > tileEdge {
+		t.Fatalf("tile dimensions = %dx%d, want at most %d px", tileConfig.Width, tileConfig.Height, tileEdge)
+	}
+	if tileConfig.Width != tileEdge {
+		t.Fatalf("a 3:2 photo should use the full tile width, got %d", tileConfig.Width)
 	}
 }
 
@@ -294,6 +320,17 @@ func TestJPEGThumbnailHonoursEXIFOrientation(t *testing.T) {
 	if config.Width != 2 || config.Height != 3 {
 		t.Fatalf("orientation 6 thumbnail = %dx%d, want 2x3", config.Width, config.Height)
 	}
+	small, err := tileJPEG(path)
+	if err != nil {
+		t.Fatalf("tile: %v", err)
+	}
+	smallConfig, err := jpeg.DecodeConfig(bytes.NewReader(small))
+	if err != nil {
+		t.Fatalf("decode tile: %v", err)
+	}
+	if smallConfig.Width != 2 || smallConfig.Height != 3 {
+		t.Fatalf("orientation 6 tile = %dx%d, want 2x3", smallConfig.Width, smallConfig.Height)
+	}
 }
 
 func TestSafeBaseStripsTraversal(t *testing.T) {
@@ -312,6 +349,130 @@ func TestSafeBaseStripsTraversal(t *testing.T) {
 	}
 }
 
+func TestTileCacheInvalidatesWhenTheSamePathIsReplaced(t *testing.T) {
+	store := newStore(t, nil)
+	previewDir := filepath.Join(t.TempDir(), "previews")
+	store.SetPreviewDir(previewDir)
+	t.Cleanup(func() { removePreviewDir(t, previewDir) })
+	path := filepath.Join(t.TempDir(), "replaced.png")
+
+	writeSolidPNG(t, path, color.RGBA{R: 230, A: 255})
+	first, _, ok := store.TileFor(path)
+	if !ok {
+		t.Fatal("first tile was not built")
+	}
+	firstBytes, err := os.ReadFile(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Same path, same dimensions, different pixels. The mtime is forced ahead
+	// because a fast Windows replacement can otherwise land in the same clock
+	// tick as the first write.
+	writeSolidPNG(t, path, color.RGBA{B: 230, A: 255})
+	stamp := time.Now().Add(2 * time.Second)
+	if err := os.Chtimes(path, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	second, _, ok := store.TileFor(path)
+	if !ok {
+		t.Fatal("replacement tile was not built")
+	}
+	secondBytes, err := os.ReadFile(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first == second {
+		t.Fatalf("cache key did not change for a replaced path: %s", first)
+	}
+	if bytes.Equal(firstBytes, secondBytes) {
+		t.Fatal("the old tile bytes were served after replacing the source")
+	}
+}
+
+func TestPrunePreviewCacheRemovesOldDeletedEntriesAndExcess(t *testing.T) {
+	store := newStore(t, nil)
+	previewDir := filepath.Join(t.TempDir(), "previews")
+	store.SetPreviewDir(previewDir)
+	t.Cleanup(func() { removePreviewDir(t, previewDir) })
+	source := filepath.Join(t.TempDir(), "deleted.png")
+	writeSolidPNG(t, source, color.RGBA{G: 210, A: 255})
+	tile, _, ok := store.TileFor(source)
+	if !ok {
+		t.Fatal("tile was not built")
+	}
+	if err := os.Remove(source); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-2 * time.Hour)
+	entries, err := os.ReadDir(previewDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			_ = os.Chtimes(filepath.Join(previewDir, entry.Name()), old, old)
+		}
+	}
+	removed := store.prunePreviews(previewDir, time.Hour, 100)
+	if removed == 0 {
+		t.Fatal("an old cache entry for a deleted source was not pruned")
+	}
+	if _, err := os.Stat(tile); !os.IsNotExist(err) {
+		t.Fatalf("deleted source still has its tile: %v", err)
+	}
+
+	for i := 0; i < 5; i++ {
+		path := filepath.Join(previewDir, fmt.Sprintf("excess-%d.jpg", i))
+		if err := os.WriteFile(path, []byte("cache"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		stamp := time.Now().Add(time.Duration(i) * time.Second)
+		_ = os.Chtimes(path, stamp, stamp)
+	}
+	store.prunePreviews(previewDir, 0, 2)
+	entries, err = os.ReadDir(previewDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("cache cap left %d entries, want 2", len(entries))
+	}
+}
+
+func writeSolidPNG(t *testing.T, path string, fill color.RGBA) {
+	t.Helper()
+	source := image.NewRGBA(image.Rect(0, 0, 120, 80))
+	for y := 0; y < 80; y++ {
+		for x := 0; x < 120; x++ {
+			source.SetRGBA(x, y, fill)
+		}
+	}
+	var body bytes.Buffer
+	if err := png.Encode(&body, source); err != nil {
+		t.Fatalf("encode png: %v", err)
+	}
+	if err := os.WriteFile(path, body.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Windows can briefly hold a directory after a just-closed image decode (for
+// example while an on-access scanner inspects it). Keep the test cleanup
+// deterministic without hiding a real open file: retry a bounded number of
+// times and fail if it still cannot be removed.
+func removePreviewDir(t *testing.T, dir string) {
+	t.Helper()
+	var err error
+	for i := 0; i < 20; i++ {
+		if err = os.RemoveAll(dir); err == nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("remove preview dir %s: %v", dir, err)
+}
+
 func TestContentTypeForKnownExtensions(t *testing.T) {
 	cases := map[string]string{
 		"a.jpg":  "image/jpeg",
@@ -327,5 +488,55 @@ func TestContentTypeForKnownExtensions(t *testing.T) {
 		if got := ContentTypeFor(name); got != want {
 			t.Fatalf("ContentTypeFor(%q) = %q, want %q", name, got, want)
 		}
+	}
+}
+
+func TestPrewarmQueueStatsSeparateHighAndLow(t *testing.T) {
+	started := make(chan struct{}, 2)
+	release := make(chan struct{})
+	p := newPrewarmer(1, func(string) {
+		started <- struct{}{}
+		<-release
+	})
+	p.add([]string{"low"}, false)
+	<-started
+	p.add([]string{"high-1", "high-2"}, true)
+	high, low, active := p.queueStats()
+	if high != 2 || low != 0 || active != 1 {
+		t.Fatalf("queue stats high=%d low=%d active=%d", high, low, active)
+	}
+	close(release)
+	p.waitIdle()
+	p.close()
+}
+
+func TestPreviewStatsTrackBuildCacheHitAndFailure(t *testing.T) {
+	store := newStore(t, nil)
+	previewDir := filepath.Join(t.TempDir(), "previews")
+	store.SetPreviewDir(previewDir)
+	t.Cleanup(func() { removePreviewDir(t, previewDir) })
+
+	source := filepath.Join(t.TempDir(), "stats.png")
+	writeSolidPNG(t, source, color.RGBA{R: 190, A: 255})
+	if _, _, ok := store.TileFor(source); !ok {
+		t.Fatal("first tile was not built")
+	}
+	if _, _, ok := store.TileFor(source); !ok {
+		t.Fatal("second tile was not served")
+	}
+	stats := store.PreviewStats()
+	if stats.TilesBuilt != 1 || stats.CacheHits != 1 || stats.Failures != 0 {
+		t.Fatalf("stats after build+hit = %+v", stats)
+	}
+
+	broken := filepath.Join(t.TempDir(), "broken.png")
+	if err := os.WriteFile(broken, []byte("not an image"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := store.TileFor(broken); ok {
+		t.Fatal("broken image produced a tile")
+	}
+	if stats = store.PreviewStats(); stats.Failures != 1 || stats.TilesBuilt != 1 || stats.CacheHits != 1 {
+		t.Fatalf("stats after failure = %+v", stats)
 	}
 }

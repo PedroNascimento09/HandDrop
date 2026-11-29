@@ -12,8 +12,11 @@ var ErrUnsupported = errors.New("a native window is not available on this system
 type Options struct {
 	Title   string
 	BaseURL string
-	Width   int
-	Height  int
+	// Theme is used by the Windows window. It stays in the shared shape so
+	// callers can be built on every platform, even where the window is absent.
+	Theme  string
+	Width  int
+	Height int
 }
 
 // Window is a window on systems that have one.

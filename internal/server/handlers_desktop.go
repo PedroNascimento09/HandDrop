@@ -30,6 +30,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		Pin           *string `json:"pin"`
 		Hotkey        *string `json:"hotkey"`
 		ReceiveHotkey *string `json:"receive_hotkey"`
+		Theme         *string `json:"theme"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid body"})
@@ -68,6 +69,10 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
 			"ok": false, "error": "Send and Receive cannot use the same shortcut.",
 		})
+		return
+	}
+	if body.Theme != nil && *body.Theme != "light" && *body.Theme != "dark" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Unknown theme."})
 		return
 	}
 
@@ -123,6 +128,9 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		next.SecurityPINSalt = pinSalt
 		next.SecurityPINHash = pinHash
 	}
+	if body.Theme != nil {
+		next.Theme = *body.Theme
+	}
 	if hotkeysChanged {
 		next.Hotkey = send
 		next.ReceiveHotkey = receive
@@ -161,6 +169,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		"pin_set":        s.pinSet(),
 		"hotkey":         send,
 		"receive_hotkey": receive,
+		"theme":          next.Theme,
 	})
 }
 
@@ -411,6 +420,9 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		Type:        saved.ContentType,
 		At:          time.Now(),
 	})
+	s.warmReceived([]session.File{{
+		Path: saved.Path,
+	}})
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":        true,
@@ -461,6 +473,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	s.sweep()
 	s.cfgMu.RLock()
 	hotkey, receiveHotkey := s.cfg.Hotkey, s.cfg.ReceiveHotkey
+	theme := s.cfg.Theme
 	s.cfgMu.RUnlock()
 
 	payload := map[string]any{
@@ -479,12 +492,15 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		"trusted":        s.trust.Count(),
 		"hotkey":         hotkey,
 		"receive_hotkey": receiveHotkey,
+		"theme":          theme,
 		"pairs":          s.pairsPayload(),
 		"security_mode":  s.security.Load(),
 		"receive_zip":    s.receiveZip.Load(),
 		"max_photos":     config.MaxBatchFiles,
 		"max_bytes":      int64(maxUpload),
 		"log_file":       applog.Path(),
+		"discovery_note": s.discoveryStatus(),
+		"update":         s.updateSnapshot(),
 	}
 	writeJSONETag(w, r, http.StatusOK, payload)
 }
@@ -504,11 +520,16 @@ func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
 	bindLAN := s.cfg.BindLAN
 	port := s.cfg.Port
 	s.cfgMu.RUnlock()
+	previews := storage.PreviewStats{}
+	if s.store != nil {
+		previews = s.store.PreviewStats()
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":       true,
 		"address":  s.base(),
 		"bind_lan": bindLAN,
 		"port":     port,
 		"hint":     "If the phone cannot connect, allow HandDrop through Windows Firewall and keep both devices on the same Wi-Fi.",
+		"previews": previews,
 	})
 }

@@ -2,6 +2,7 @@
   'use strict';
 
   const $ = (name) => document.getElementById(name);
+  const MAX_PHOTOS = 1000;
   const el = {
     loading: $('loading'),
     unpaired: $('unpaired'),
@@ -110,12 +111,24 @@
   };
 
   const choose = (fileList) => {
-    const files = Array.from(fileList || []);
+    let files = Array.from(fileList || []);
     if (!files.length) return;
+
+    // The server refuses the 1,001st part anyway. Trim here so a huge
+    // selection does not travel the Wi-Fi just to be discarded, and say so
+    // before the upload starts.
+    let clipped = 0;
+    if (files.length > MAX_PHOTOS) {
+      clipped = files.length - MAX_PHOTOS;
+      files = files.slice(0, MAX_PHOTOS);
+    }
 
     state.files = files;
     el.error.hidden = true;
     renderThumbs();
+    if (clipped) {
+      el.confirmSub.textContent += ` · only the first ${MAX_PHOTOS} fit`;
+    }
     show('confirm');
   };
 
@@ -201,6 +214,29 @@
           'This phone is no longer linked',
           'On the PC, create a receive code, then scan it with this phone again.'
         );
+        return;
+      }
+
+      if (xhr.status === 400 || xhr.status === 500 || xhr.status === 507) {
+        let body = null;
+        try { body = JSON.parse(xhr.responseText); } catch { body = null; }
+        const count = body && Number(body.count) || 0;
+        if (xhr.status === 400 && count > 0) {
+          el.error.textContent = count === 1
+            ? 'One photo reached the PC, but the transfer was interrupted. Try again for the rest.'
+            : `${count} photos reached the PC, but the transfer was interrupted. Try again for the rest.`;
+          el.error.hidden = false;
+          show('confirm');
+          return;
+        }
+        el.error.textContent = body && body.error
+          ? body.error
+          : (xhr.status === 507
+            ? 'The PC is out of disk space. Free some space and try again.'
+            : 'The PC could not save the photos. Try again.');
+        el.error.hidden = false;
+        markRetry();
+        show('confirm');
         return;
       }
 

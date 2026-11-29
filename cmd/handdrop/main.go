@@ -43,23 +43,14 @@ func main() {
 }
 
 func runServe(args []string) {
-	// A double-clicked binary has no console. This file is the only place a
-	// failed start, a refused port or a broken folder can be explained later.
-	if configPath, err := config.Path(); err == nil {
-		if logPath, err := applog.Setup(configPath); err == nil {
-			defer applog.Close()
-			log.Printf("logging to %s", logPath)
-		} else {
-			log.Printf("log file: %v", err)
-		}
+	// A desktop hand-off does no CPU-heavy work while it waits, so there is no
+	// reason to keep one scheduler thread per core on a large machine. Four
+	// covers image work and transfers while keeping the idle runtime smaller.
+	if runtime.NumCPU() > 4 {
+		runtime.GOMAXPROCS(4)
 	}
-
-	cleanupStaleTempDirs(24 * time.Hour)
 
 	cfg, err := config.Load()
-	if err != nil {
-		log.Printf("config: %v", err)
-	}
 
 	flags := flag.NewFlagSet("handdrop", flag.ExitOnError)
 	port := flags.Int("port", cfg.Port, "port to listen on")
@@ -69,6 +60,33 @@ func runServe(args []string) {
 	useWindow := flags.Bool("window", true, "show the app in its own window instead of only printing the address")
 	browser := flags.Bool("browser", false, "open the app in your browser instead of its own window")
 	flags.Parse(args)
+
+	// The window is the app's face. Hide a console this process created before
+	// anything can be written to it. A terminal launch keeps its shell console,
+	// and a server-only launch keeps the banner. Release builds also use the
+	// Windows GUI subsystem, so a normal double-click creates no console at all.
+	windowsApp := *useWindow && !*browser
+	ownConsole := appui.OwnsConsole()
+	if windowsApp && ownConsole {
+		appui.HideConsoleIfOwned()
+	}
+	tellTheTerminal := !windowsApp || !ownConsole
+
+	// A double-clicked binary has no console. This file is the only place a
+	// failed start, a refused port or a broken folder can be explained later.
+	if configPath, pathErr := config.Path(); pathErr == nil {
+		if logPath, setupErr := applog.Setup(configPath); setupErr == nil {
+			defer applog.Close()
+			log.Printf("logging to %s", logPath)
+		} else {
+			log.Printf("log file: %v", setupErr)
+		}
+	}
+	if err != nil {
+		log.Printf("config: %v", err)
+	}
+
+	cleanupStaleTempDirs(24 * time.Hour)
 
 	// A config written while phone access was off left the phone link pointing
 	// at 127.0.0.1, an address no phone can open. Unless -lan=false is asked
@@ -87,18 +105,6 @@ func runServe(args []string) {
 		}
 		log.Printf("phone access on: the phone link needs the local network")
 	}
-
-	// The window is the app's face. When this process created its own console
-	// (a double-click or a Start menu shortcut) hide it before a single line is
-	// written, so no terminal ever flashes up with startup text in it. Started
-	// from a terminal the console belongs to the shell and stays, and the text
-	// below is for whoever is looking at it.
-	windowsApp := *useWindow && !*browser
-	ownConsole := appui.OwnsConsole()
-	if windowsApp && ownConsole {
-		appui.HideConsoleIfOwned()
-	}
-	tellTheTerminal := !windowsApp || !ownConsole
 
 	// One window per PC, whatever port this launch would have used. The port
 	// scan below only recognises an instance started with the same port, so a
@@ -157,12 +163,17 @@ func runServe(args []string) {
 			// Launching the icon twice should still show the app: open a window
 			// onto the running instance instead of a second server.
 			if windowsApp {
-				// One window per PC: a second launch brings the open one back
-				// instead of drawing another.
-				if appui.Activate() {
-					return
+				// The server now starts before the window, so a very quick
+				// second launch can see /health while the first window is still
+				// being created. Give that window a moment to exist instead of
+				// drawing a duplicate.
+				for attempt := 0; attempt < 20; attempt++ {
+					if appui.Activate() {
+						return
+					}
+					time.Sleep(100 * time.Millisecond)
 				}
-				if win, err := appui.Open(appui.Options{Title: "HandDrop", BaseURL: fmt.Sprintf("http://127.0.0.1:%d", port)}); err == nil {
+				if win, err := appui.Open(appui.Options{Title: "HandDrop", BaseURL: fmt.Sprintf("http://127.0.0.1:%d", port), Theme: cfg.Theme}); err == nil {
 					<-win.Closed()
 					win.Close()
 				}
@@ -194,6 +205,18 @@ func runServe(args []string) {
 		MaxHeaderBytes: 64 << 10,
 	}
 
+	// Serve before the window fetches /api/state. The window opens only after
+	// that first fetch, so starting the listener later made every launch wait
+	// for the HTTP timeout and show an error frame before the entrance.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go func() {
+		if err := srv.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Printf("serve: %v", err)
+			stop()
+		}
+	}()
+
 	if native.Available() {
 		if err := native.Start(native.Options{
 			BaseURL:       baseURL,
@@ -205,21 +228,26 @@ func runServe(args []string) {
 		} else {
 			defer native.Stop()
 			handler.SetHotkeyUpdater(native.SetHotkeys)
+			handler.SetHotkeySuspender(native.SetHotkeysPaused)
 		}
 	}
 
 	var advertiser *discovery.Advertiser
 	var advertiserMu sync.Mutex
+	discoveryNote := "Automatic discovery is off; use the QR code or the direct LAN URL."
 	if *announce {
+		discoveryNote = ""
 		advertiser, err = discovery.Advertise(discovery.Service{
 			Name:    cfg.DeviceName,
 			Port:    actualPort,
 			Version: server.Version,
 		})
 		if err != nil {
-			log.Printf("mdns: %v", err)
+			discoveryNote = discovery.Note(err)
+			log.Printf("%s", discoveryNote)
 		}
 	}
+	handler.SetDiscoveryNote(discoveryNote)
 
 	if tellTheTerminal {
 		fmt.Print(banner(windowURL, handler.PhoneURL(), cfg.Destination, listener.Addr().String(), advertiser != nil, converter.Name()))
@@ -234,7 +262,7 @@ func runServe(args []string) {
 	case *browser:
 		openInBrowser(homeURL)
 	case windowsApp:
-		win, err := appui.Open(appui.Options{Title: "HandDrop", BaseURL: windowURL})
+		win, err := appui.Open(appui.Options{Title: "HandDrop", BaseURL: windowURL, Theme: cfg.Theme})
 		if err != nil {
 			log.Printf("window: %v; opening the browser instead", err)
 			openInBrowser(homeURL)
@@ -243,10 +271,10 @@ func runServe(args []string) {
 		windowClosed = win.Closed()
 		defer win.Close()
 		native.SetOpener(appui.Activate)
+		native.SetQuitter(win.Close)
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	go handler.WatchUpdates(ctx)
 	go watchNetwork(ctx, handler, cfg.BindLAN, advertised, actualPort, func() {
 		if !*announce {
 			return
@@ -262,19 +290,15 @@ func runServe(args []string) {
 			Version: server.Version,
 		})
 		if err != nil {
-			log.Printf("mdns after network change: %v", err)
+			note := discovery.Note(err)
+			log.Printf("after network change: %s", note)
+			handler.SetDiscoveryNote(note)
 			advertiser = nil
 			return
 		}
 		advertiser = next
+		handler.SetDiscoveryNote("")
 	})
-
-	go func() {
-		if err := srv.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Printf("serve: %v", err)
-			stop()
-		}
-	}()
 
 	select {
 	case <-ctx.Done():
@@ -436,7 +460,7 @@ func banner(windowURL, phoneURL, destination, listener string, announced bool, c
 
 	detection := "announced with mDNS"
 	if !announced {
-		detection = "mDNS unavailable"
+		detection = "mDNS unavailable — use the QR code or the direct LAN URL"
 	}
 
 	return fmt.Sprintf(

@@ -186,6 +186,7 @@ func (s *Server) receiveStatePayload(request inbox.Request) map[string]any {
 				"type":    file.Type,
 				"path":    file.Path,
 				"preview": "/api/receive/" + url.PathEscape(request.ID) + "/preview?i=" + strconv.Itoa(index),
+				"thumb":   "/api/receive/" + url.PathEscape(request.ID) + "/preview?i=" + strconv.Itoa(index) + "&thumb=1",
 			})
 		}
 		payload["files"] = files
@@ -256,6 +257,18 @@ func (s *Server) handleReceivePreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	file := request.Files[index]
+	if r.URL.Query().Get("thumb") == "1" {
+		if thumb, thumbType, ok := s.store.TileFor(file.Path); ok {
+			serveInline(w, r, thumb, filepath.Base(thumb), thumbType)
+			return
+		}
+		if preview, previewType, ok := s.store.PreviewFor(file.Path); ok {
+			serveInline(w, r, preview, filepath.Base(preview), previewType)
+			return
+		}
+		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "no preview"})
+		return
+	}
 	if preview, previewType, ok := s.store.PreviewFor(file.Path); ok {
 		serveInline(w, r, preview, filepath.Base(preview), previewType)
 		return
@@ -363,6 +376,7 @@ func (s *Server) handleReceiveSave(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(placed) > 0 {
 		s.session.AddReceived(placed...)
+		s.warmReceived(placed)
 	}
 	for _, source := range cleanup {
 		_ = os.Remove(source)
@@ -588,14 +602,14 @@ func (s *Server) handleReceiveSend(w http.ResponseWriter, r *http.Request) {
 	stage := s.stagingDir(id)
 	if err := os.MkdirAll(stage, 0o700); err != nil {
 		s.inbox.Reopen(id)
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not stage"})
+		writeUploadFailure(w, err, true)
 		return
 	}
 	added, already, failed, tooLarge, tooMany, err := s.saveUploadsTo(w, r, device, stage)
 	if err != nil {
 		s.inbox.Reopen(id)
 		_ = os.RemoveAll(stage)
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+		writeUploadFailure(w, err, true)
 		return
 	}
 	count := len(added) + already

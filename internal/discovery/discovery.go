@@ -75,7 +75,18 @@ func checkMDNSPort() error {
 			ipv6Err = err
 		}
 	}
-	return fmt.Errorf("UDP 5353 is owned by another responder or unavailable (IPv4: %v; IPv6: %v)", ipv4Err, ipv6Err)
+	return fmt.Errorf("UDP 5353 is already in use by another mDNS responder (usually Bonjour/Windows, another HandDrop instance, or a VPN) or blocked by the firewall (IPv4: %v; IPv6: %v)", ipv4Err, ipv6Err)
+}
+
+// Note turns a discovery failure into the explanation shown in the log and
+// /api/state. Discovery is optional: the QR code and the printed LAN URL reach
+// the same server, so a busy 5353 must never sound like the app is broken.
+func Note(err error) string {
+	if err == nil {
+		return ""
+	}
+	detail := strings.TrimPrefix(err.Error(), "mDNS unavailable: ")
+	return "mDNS unavailable — use the QR code or the direct LAN URL; automatic discovery is optional. " + detail
 }
 
 func (a *Advertiser) Stop() {

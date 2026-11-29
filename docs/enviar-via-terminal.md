@@ -41,7 +41,7 @@ curl -b jar.txt "$BASE/api/files"
 # 3. Download a file by the id returned in file.url. The cookie travels too.
 curl -b jar.txt -O "$BASE/f/<id>"
 
-# Optional: request a 512 px JPEG preview instead of the original.
+# Optional: request a 1024 px JPEG preview instead of the original.
 curl -b jar.txt -o preview.jpg "$BASE/f/<id>?preview=1"
 ```
 

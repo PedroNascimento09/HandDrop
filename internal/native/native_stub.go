@@ -4,6 +4,8 @@ package native
 
 func SetOpener(func() bool) {}
 
+func SetQuitter(func()) {}
+
 func Available() bool {
 	return false
 }
@@ -17,3 +19,5 @@ func Stop() {}
 func SetHotkeys(string, string) error {
 	return ErrUnsupported
 }
+
+func SetHotkeysPaused(bool) {}
