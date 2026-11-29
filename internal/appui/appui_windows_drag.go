@@ -72,5 +72,8 @@ func (w *Window) dropped(drop syscall.Handle) {
 		w.repaint()
 		return
 	}
-	go w.deliver(files)
+	// deliver reserves the busy slot before it starts its own background
+	// upload; wrapping it in another goroutine would make two quick drops race
+	// past that reservation and upload twice.
+	w.deliver(files)
 }

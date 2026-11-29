@@ -94,7 +94,7 @@ func (w *Window) nonClientHit(lParam uintptr) uintptr {
 	// must stay buttons, so they answer as client pixels before the caption.
 	if p.y < devicePixels(56, zoom) {
 		switch id := w.hotspotAt(p.x, p.y); {
-		case strings.HasPrefix(id, "win:"), strings.HasPrefix(id, "theme:"):
+		case strings.HasPrefix(id, "win:"), strings.HasPrefix(id, "theme:"), id == "hotspot:open":
 			return htClient
 		}
 		return htCaption
@@ -164,23 +164,55 @@ func (w *Window) windowControls(hdc uintptr, width int32) int32 {
 func (w *Window) brandChrome(hdc uintptr, width int32, state snapshot) {
 	controlsLeft := w.windowControls(hdc, width)
 	themeLeft := w.themeSwitch(hdc, state, controlsLeft-10)
-	if state.Version == "" {
+
+	versionLeft := themeLeft
+	if state.Version != "" {
+		label := "v" + state.Version
+		wide := textWidth(hdc, label, w.fonts.monoBold)
+		box := rect{themeLeft - 14 - wide, 15, themeLeft - 14, 43}
+		if box.left > 32+430 {
+			color := muted
+			if state.Update != nil && state.Update.Available {
+				// A small brass dot says there is something new without turning the
+				// version into a notification badge. The update card carries the rest.
+				circle(hdc, box.left-9, 29, 3, accent)
+				color = inkSoft
+			}
+			drawText(hdc, label, box, w.fonts.monoBold, color, dtSingleLine|dtVCenter|dtNoPrefix)
+			versionLeft = box.left
+		}
+	}
+
+	// The offline door lives in the caption, not only in Settings. It is a
+	// compact forest chip with a brass signal dot: quiet enough for the header,
+	// but impossible to miss when the person is looking for the no-router path.
+	if width < 760 {
 		return
 	}
-	label := "v" + state.Version
-	wide := textWidth(hdc, label, w.fonts.monoBold)
-	box := rect{themeLeft - 14 - wide, 15, themeLeft - 14, 43}
-	if box.left <= 32+430 {
+	status := "OFFLINE READY"
+	if state.Hotspot.State == "on" {
+		status = "DIRECT LINK ON"
+	}
+	statusWide := textWidth(hdc, status, w.fonts.monoBold)
+	right := themeLeft - 22
+	if versionLeft != themeLeft {
+		right = versionLeft - 18
+	}
+	chip := rect{right - statusWide - 46, 14, right, 42}
+	if chip.left <= 32+360 {
 		return
 	}
-	color := muted
-	if state.Update != nil && state.Update.Available {
-		// A small brass dot says there is something new without turning the
-		// version into a notification badge. The update card carries the rest.
-		circle(hdc, box.left-9, 29, 3, accent)
-		color = inkSoft
+	background := forest
+	if w.hover == "hotspot:open" {
+		background = blendColors(forest, brass, 0.16)
 	}
-	drawText(hdc, label, box, w.fonts.monoBold, color, dtSingleLine|dtVCenter|dtNoPrefix)
+	panel(hdc, chip, background, background, chipRadius)
+	circle(hdc, chip.left+15, chip.centerY(), 3, brass)
+	drawText(hdc, status, rect{chip.left + 25, chip.top, chip.right - 18, chip.bottom}, w.fonts.monoBold,
+		forestInk, dtSingleLine|dtVCenter|dtNoPrefix)
+	drawText(hdc, "›", rect{chip.right - 16, chip.top, chip.right - 6, chip.bottom}, w.fonts.monoBold,
+		brass, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+	w.hit("hotspot:open", chip)
 }
 
 // The class and the taskbar share one cached pair of hand icons, decoded from

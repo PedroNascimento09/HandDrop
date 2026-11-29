@@ -70,6 +70,27 @@ func TestPinEditorDrawsSixBoxesAndItsActions(t *testing.T) {
 	}
 }
 
+// TestSettingsOffersThePairDoorAndWarnsAboutPinChanges: the empty PHONES list
+// has the action that starts a receive code, and an existing PIN says what a
+// change costs before Save is pressed.
+func TestSettingsOffersThePairDoorAndWarnsAboutPinChanges(t *testing.T) {
+	w := proofWindow(paneSettings, false)
+	frame := proofFrame(t, w, 1000, 680, 1)
+	texts := settingsTextSet(frame)
+	ids := settingsHotspotSet(frame)
+	if !texts["PAIR A PHONE"] || !ids["pair:new"] {
+		t.Fatalf("the empty PHONES list has no Pair a phone action: %v / %v", texts, ids)
+	}
+
+	w.state.PinSet = true
+	w.pinEditing = true
+	frame = proofFrame(t, w, 1000, 680, 1)
+	texts = settingsTextSet(frame)
+	if !texts["Saving a new PIN unlinks remembered phones."] {
+		t.Fatalf("the PIN editor keeps the side effect secret: %v", texts)
+	}
+}
+
 // TestTypedOnlyReachesAnOpenEditor: keys go to the PIN only while the editor is
 // open, stay digits, and stop at six.
 func TestTypedOnlyReachesAnOpenEditor(t *testing.T) {

@@ -219,6 +219,21 @@ func (s *Store) Revoke(id string) bool {
 	return true
 }
 
+// RevokeAll drops every remembered phone. It is the security half of a PIN
+// change: the old phone cookies must not survive the new PIN.
+func (s *Store) RevokeAll() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	removed := len(s.devices)
+	if removed == 0 {
+		return 0
+	}
+	s.devices = make(map[string]Device)
+	s.saveLocked()
+	return removed
+}
+
 func (s *Store) RevokeToken(token string) bool {
 	if token == "" {
 		return false

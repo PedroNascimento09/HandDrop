@@ -435,8 +435,18 @@ func TestPrunePreviewCacheRemovesOldDeletedEntriesAndExcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 2 {
-		t.Fatalf("cache cap left %d entries, want 2", len(entries))
+	// The cap applies to finished JPEG cache entries. A transient .tmp file
+	// from an external reader/scanner is not an entry the cache owns or can
+	// count against previewMaxEntries, so the invariant is checked on .jpg
+	// files rather than on every directory entry.
+	cached := 0
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(strings.ToLower(entry.Name()), ".jpg") {
+			cached++
+		}
+	}
+	if cached != 2 {
+		t.Fatalf("cache cap left %d JPEG entries, want 2", cached)
 	}
 }
 

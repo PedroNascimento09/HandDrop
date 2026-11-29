@@ -985,13 +985,25 @@ body.modal-open {
 }
 
 .view {
+  position: relative;
   padding: clamp(1.35rem, 5.5vw, 2rem);
   gap: var(--space-3);
   border: 1px solid var(--rule);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   background: var(--paper-2);
   box-shadow: var(--shadow-card);
   animation: fs-rise .26s var(--ease-out) both;
+}
+
+.view::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 1.15rem;
+  width: 2.2rem;
+  height: 2px;
+  border-radius: 0 0 2px 2px;
+  background: var(--brass);
 }
 
 .view.center {
@@ -1023,7 +1035,7 @@ h1 {
   min-height: 3.25rem;
   padding: .8rem var(--space-4);
   border-color: var(--rule-strong);
-  border-radius: 5px;
+  border-radius: 9px;
   background: transparent;
   color: var(--ink);
   box-shadow: none;
@@ -1146,7 +1158,7 @@ h1 {
 
 .card {
   border: 1px dashed var(--rule-strong);
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: transparent;
 }
 

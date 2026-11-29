@@ -148,6 +148,50 @@
   margin-top: var(--space-4);
 }
 
+/* The last step is getting out of the browser: one tap for Photos, one for
+   Files. Both are hidden on desktop, where there is no phone app to open. */
+.postSaveActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.postSaveActions[hidden] {
+  display: none;
+}
+
+.postSaveActions .formatButton {
+  flex: 1 1 10rem;
+  min-height: 2.75rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
+  font-family: var(--sans);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .1em;
+}
+
+.postSaveActions .formatButton:hover {
+  border-color: var(--accent);
+  background: var(--accent-wash);
+  color: var(--accent);
+  box-shadow: none;
+  transform: none;
+}
+
+.postSaveActions .formatButton:active {
+  transform: translateY(1px);
+}
+
+.postSaveHint {
+  margin-top: var(--space-2);
+  text-align: center;
+}
+
+
 #saved #savedHint {
   margin-top: var(--space-3);
 }
