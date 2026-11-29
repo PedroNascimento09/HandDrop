@@ -10,10 +10,13 @@ node_modules/
 dist/
 bin/
 
-# Local visual-audit output: hundreds of PNGs and a metrics.json that describe
-# one machine's measurement run. The few images the README shows live in
-# docs/screenshots/ and are committed, so only the root folder is ignored.
+# Visual-audit output is generated on demand: hundreds of PNGs and a
+# metrics.json describe one machine's measurement run. Only the curated images
+# the README shows are tracked.
 /screenshots/
+/docs/screenshots/scale/
+/docs/screenshots/hot/
+/internal/appui/screenshots/
 
 # Working notes kept on this machine only: the plan, the change and audit log,
 # the launch guide and the release checklist describe how the work was done,
