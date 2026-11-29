@@ -512,8 +512,19 @@ func pump() {
 	addTrayIcon(window)
 	procSetTimer.Call(uintptr(window), phoneTimerID, phonePollEvery, 0)
 
-	if err := applyHotkeys(handle, current); err != nil {
-		notify("HandDrop", err.Error())
+	// A restart can land while the previous instance is still letting go of
+	// the shortcuts; without a retry the window would run hotkeyless until
+	// the user touches a shortcut by hand. A few quick retries cover the
+	// handover, and only a lasting conflict keeps the balloon.
+	var hotkeyErr error
+	for i := 0; i < 10; i++ {
+		if hotkeyErr = applyHotkeys(handle, current); hotkeyErr == nil {
+			break
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	if hotkeyErr != nil {
+		notify("HandDrop", hotkeyErr.Error())
 	}
 
 	ready <- nil
@@ -2254,8 +2265,8 @@ func ensureQRFonts() {
 		return
 	}
 	qrFontTitle = createFont(16, fwNormal, "Georgia")
-	qrFontBody = createFont(11, fwNormal, "Segoe UI")
-	qrFontSmall = createFont(10, fwNormal, "Consolas")
+	qrFontBody = createFont(11, fwNormal, "Georgia")
+	qrFontSmall = createFont(10, fwNormal, "Georgia")
 	qrFontCheck = createFont(58, fwNormal, "Segoe UI")
 }
 

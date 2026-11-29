@@ -135,21 +135,23 @@ func (w *Window) ensureFonts(zoom float64) {
 		return value
 	}
 	// Newsreader is a web font; Georgia is the closest thing Windows already
-	// has, and the mono face is the one the page asked for.
+	// has, so the whole window speaks it: headings, labels, chips, switches
+	// and the small tracked lines. One voice everywhere is what keeps the
+	// window from reading as two different apps.
 	//
 	// Every weight below has a real face on the machine: GDI only switches to
-	// the bold cut at 700, so asking Georgia or Consolas for 600 made Windows
-	// smear the regular one, which is what turned small text fuzzy.
+	// the bold cut at 700, so asking Georgia for 600 would make Windows smear
+	// the regular one, which is what turned small text fuzzy.
 	w.fonts.brand = makeFont(size(21), fwBold, false, "Georgia")
 	w.fonts.display = makeFont(size(30), fwNormal, false, "Georgia")
 	w.fonts.italic = makeFont(size(30), fwNormal, true, "Georgia")
 	w.fonts.lead = makeFont(size(26), fwNormal, false, "Georgia")
 	w.fonts.mid = makeFont(size(19), fwNormal, false, "Georgia")
-	w.fonts.body = makeFont(size(14), fwNormal, false, "Segoe UI")
-	w.fonts.bodyBold = makeFont(size(14), fwSemibold, false, "Segoe UI")
-	w.fonts.mono = makeFont(size(11), fwNormal, false, "Consolas")
-	w.fonts.monoBold = makeFont(size(11), fwBold, false, "Consolas")
-	w.fonts.tab = makeFont(size(11), fwBold, false, "Consolas")
+	w.fonts.body = makeFont(size(14), fwNormal, false, "Georgia")
+	w.fonts.bodyBold = makeFont(size(14), fwBold, false, "Georgia")
+	w.fonts.mono = makeFont(size(11), fwNormal, false, "Georgia")
+	w.fonts.monoBold = makeFont(size(11), fwBold, false, "Georgia")
+	w.fonts.tab = makeFont(size(11), fwBold, false, "Georgia")
 	w.fontScale = zoom
 
 	// The page sets its mono labels apart with letter-spacing; without it the
@@ -380,7 +382,7 @@ func (w *Window) footer(hdc uintptr, width, height, margin int32, message string
 	}
 	w.mark("footer-right", boolValue(footerRightFits(width)))
 	if footerRightFits(width) {
-		const promise = "NO APP NEEDED · NOTHING LEAVES YOUR WI-FI"
+		const promise = "NO APP ON THE PHONE · NOTHING LEAVES YOUR WI-FI"
 		wide := textWidth(hdc, promise, w.fonts.monoBold)
 		if line.left+wide+40 < line.right-wide {
 			drawText(hdc, strings.ToUpper(message), rect{line.left, line.top, line.right - wide - 40, line.bottom},
@@ -402,7 +404,7 @@ func (w *Window) masthead(hdc uintptr, width int32, state snapshot) {
 	brandMark(hdc, deviceRect(mark))
 
 	drawText(hdc, "HandDrop", rect{left + 48, 16, left + 260, 40}, w.fonts.brand, ink, dtSingleLine|dtVCenter|dtNoPrefix)
-	drawText(hdc, "PHONE TO PC · NO APP NEEDED", rect{left + 48, 40, left + 360, 56}, w.fonts.monoBold, muted,
+	drawText(hdc, "PHONE AND PC · NO APP ON THE PHONE", rect{left + 48, 40, left + 440, 56}, w.fonts.monoBold, muted,
 		dtSingleLine|dtVCenter|dtNoPrefix)
 
 	// The edition sits alone at the right edge; the brand line carries no
@@ -411,7 +413,7 @@ func (w *Window) masthead(hdc uintptr, width int32, state snapshot) {
 		right := width - 32
 		wide := textWidth(hdc, label, w.fonts.monoBold)
 		box := rect{right - wide, 24, right, 48}
-		if box.left > left+280 {
+		if box.left > left+460 {
 			drawText(hdc, label, box, w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtRight|dtNoPrefix)
 		}
 	}
@@ -419,7 +421,7 @@ func (w *Window) masthead(hdc uintptr, width int32, state snapshot) {
 	fill(hdc, rect{left, 62, width - 32, 64}, ink)
 }
 
-// tabs are mono labels over a rule, the active one underlined in accent.
+// tabs are tracked labels over a rule, the active one underlined in accent.
 func (w *Window) tabs(hdc uintptr, width, margin int32, view pane) {
 	x := margin
 	for _, item := range []pane{paneSend, paneReceive, paneSettings} {
@@ -458,10 +460,15 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, drop *drop, cod
 
 		line := rect{box.left, box.top + 318, cardRight, box.top + 342}
 		prefix := "IN EXPLORER: SELECT PHOTOS, THEN PRESS"
-		drawText(hdc, prefix, rect{line.left, line.top, line.left + 300, line.bottom}, w.fonts.monoBold, muted,
-			dtSingleLine|dtVCenter|dtNoPrefix)
+		prefixWide := textWidth(hdc, prefix, w.fonts.monoBold)
 		keyWidth := textWidth(hdc, state.Hotkey, w.fonts.monoBold) + 20
-		keyX := line.left + 308
+		keyX := line.left + prefixWide + 8
+		if keyX+keyWidth > cardRight {
+			keyX = cardRight - keyWidth
+			prefixWide = keyX - 8 - line.left
+		}
+		drawText(hdc, prefix, rect{line.left, line.top, line.left + prefixWide, line.bottom}, w.fonts.monoBold, muted,
+			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 		panel(hdc, rect{keyX, line.top + 2, keyX + keyWidth, line.bottom - 2}, paper2, ruleStrong, 2)
 		drawText(hdc, state.Hotkey, rect{keyX, line.top, keyX + keyWidth, line.bottom}, w.fonts.monoBold, ink,
 			dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
@@ -589,7 +596,7 @@ func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, request *req
 		drawText(hdc, "YOUR PHONE, ONE SCAN AWAY", rect{box.left, box.top + 42, box.left + 420, box.top + 60},
 			w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
 
-		drawText(hdc, "Send photos straight to a folder on this PC.\nNo app, no account, nothing in the cloud.",
+		drawText(hdc, "Photos land straight in a folder on this PC.\nNo app on the phone, no account, nothing in the cloud.",
 			rect{box.left, box.top + 72, textRight, box.top + 116}, w.fonts.body, inkSoft, dtWordBreak|dtNoPrefix)
 
 		w.button(hdc, "receive:start", rect{box.left, box.top + 132, box.left + 210, box.top + 176}, "Generate a code", true)
@@ -906,7 +913,7 @@ func (w *Window) shortcutRow(hdc uintptr, left, y, right int32, label, keys, whi
 	return y + 30
 }
 
-// section is a drawer section head: small mono title, number, hard rule.
+// section is a drawer section head: small tracked title, number, hard rule.
 func (w *Window) section(hdc uintptr, left, y, right int32, title, number string) int32 {
 	fill(hdc, rect{left, y, right, y + 1}, rule)
 	drawText(hdc, title, rect{left, y + 8, left + 240, y + 28}, w.fonts.monoBold, ink, dtSingleLine|dtVCenter|dtNoPrefix)
@@ -934,7 +941,7 @@ func (w *Window) button(hdc uintptr, id string, box rect, label string, primary 
 	w.hit(id, box)
 }
 
-// textButton is the underlined mono action the page uses for secondary paths.
+// textButton is the underlined tracked action the page uses for secondary paths.
 func (w *Window) textButton(hdc uintptr, id string, box rect, label string) {
 	color := muted
 	if w.hover == id {
