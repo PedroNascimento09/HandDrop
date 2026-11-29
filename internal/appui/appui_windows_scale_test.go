@@ -152,7 +152,7 @@ func TestTheAuditIsRecording(t *testing.T) {
 	for _, spot := range frame.audit.hotspots {
 		ids[spot.id] = true
 	}
-	for _, want := range []string{"tab:send", "tab:receive", "tab:settings", "settings:pin"} {
+	for _, want := range []string{"tab:send", "tab:receive", "tab:settings", "settings:pin-edit"} {
 		if !ids[want] {
 			t.Fatalf("the audit never saw hotspot %q", want)
 		}

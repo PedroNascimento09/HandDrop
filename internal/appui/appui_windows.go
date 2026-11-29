@@ -80,6 +80,8 @@ const (
 	contentMargin = 32
 	nullBrush     = 5
 	vkBack        = 0x08
+	vkReturn      = 0x0D
+	vkEscape      = 0x1B
 )
 
 // pane is the visible section of the window.
@@ -127,11 +129,14 @@ type Window struct {
 	recvQR *frame
 	recvID string
 
-	base   string
-	pane   pane
-	pin    string
-	notice string
-	busy   string
+	base string
+	pane pane
+	pin  string
+	// pinEditing shows the six-box PIN editor; the row that opens it is the
+	// only thing visible while it is closed.
+	pinEditing bool
+	notice     string
+	busy       string
 
 	hwnd  syscall.Handle
 	once  sync.Once
@@ -478,9 +483,18 @@ func windowProc(handle syscall.Handle, message uint32, wParam, lParam uintptr) u
 		}
 		return 0
 	case wmKeyDown:
-		if wParam == vkBack {
+		switch wParam {
+		case vkBack:
 			if w := current(); w != nil {
 				w.typed(0)
+			}
+		case vkReturn:
+			if w := current(); w != nil {
+				w.pressed()
+			}
+		case vkEscape:
+			if w := current(); w != nil {
+				w.cancelled()
 			}
 		}
 		return 0

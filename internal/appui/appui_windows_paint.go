@@ -148,7 +148,7 @@ func (w *Window) ensureFonts(zoom float64) {
 	w.fonts.body = makeFont(size(14), fwNormal, false, "Segoe UI")
 	w.fonts.bodyBold = makeFont(size(14), fwSemibold, false, "Segoe UI")
 	w.fonts.mono = makeFont(size(11), fwNormal, false, "Consolas")
-	w.fonts.monoBold = makeFont(size(10), fwBold, false, "Consolas")
+	w.fonts.monoBold = makeFont(size(11), fwBold, false, "Consolas")
 	w.fonts.tab = makeFont(size(11), fwBold, false, "Consolas")
 	w.fontScale = zoom
 
@@ -749,9 +749,6 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pin string)
 
 	total := box.right - box.left
 	columnWidth := settingsColumnWidth(total)
-	// On a column this narrow the explanatory hints no longer fit beside their
-	// labels; showing them cut in half is worse than leaving the label alone.
-	wide := columnWidth >= 420
 	pair := columnWidth*2 + settingsGap
 	if pair > total {
 		pair = total
@@ -770,48 +767,102 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pin string)
 	y := box.top + 82
 
 	y = w.section(hdc, left, y, right, "TRANSFERS", "01")
-	drawText(hdc, "Saving to", rect{left, y, left + 120, y + 22}, w.fonts.body, muted, dtSingleLine|dtVCenter|dtNoPrefix)
-	drawText(hdc, shortenMiddle(state.ReceiveFolder, 44), rect{left + 120, y, right, y + 22}, w.fonts.body, ink,
+
+	// One row grammar for the whole pane: label and action on the first line,
+	// the setting's own value or switch beside them, and a hint underneath.
+	folderAction := "CHOOSE FOLDER"
+	folderWide := textWidth(hdc, folderAction, w.fonts.monoBold)
+	drawText(hdc, "Saving to", rect{left, y, right - folderWide - 18, y + 24}, w.fonts.body, ink,
+		dtSingleLine|dtVCenter|dtNoPrefix)
+	w.textButton(hdc, "settings:folder", rect{right - folderWide, y, right, y + 24}, "Choose folder")
+	drawText(hdc, shortenMiddle(state.ReceiveFolder, 52), rect{left, y + 26, right, y + 48}, w.fonts.body, inkSoft,
 		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-	w.textButton(hdc, "settings:folder", rect{left, y + 28, left + 150, y + 60}, "Choose folder")
+	y += 62
 
-	y += 72
-	drawText(hdc, "One ZIP file", rect{left, y, left + 160, y + 22}, w.fonts.body, ink, dtSingleLine|dtVCenter|dtNoPrefix)
-	if wide {
-		drawText(hdc, "Bundle a batch into one archive.",
-			rect{left + 160, y, right, y + 22}, w.fonts.body, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-	}
-	w.switchButton(hdc, "settings:zip", rect{left, y + 28, left + 92, y + 60}, state.ReceiveZip)
-
-	y += 76
+	fill(hdc, rect{left, y - 10, right, y - 9}, rule)
+	zipSwitch := rect{right - 76, y + 1, right, y + 33}
+	drawText(hdc, "One ZIP file", rect{left, y, zipSwitch.left - 12, y + 28}, w.fonts.body, ink,
+		dtSingleLine|dtVCenter|dtNoPrefix)
+	w.switchButton(hdc, "settings:zip", zipSwitch, state.ReceiveZip)
+	drawText(hdc, "Bundle a batch into one archive.", rect{left, y + 34, right, y + 56}, w.fonts.body, muted,
+		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+	y += 84
 	y = w.section(hdc, left, y, right, "SECURITY", "02")
-	drawText(hdc, "Security mode", rect{left, y, left + 160, y + 22}, w.fonts.body, ink, dtSingleLine|dtVCenter|dtNoPrefix)
-	if wide {
-		drawText(hdc, "Ask for the PIN before a phone can connect.",
-			rect{left + 160, y, right, y + 22}, w.fonts.body, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+
+	// A settings row puts its control at the column's right edge, so label,
+	// state and action read on one line instead of a ladder of boxes.
+	modeSwitch := rect{right - 76, y + 1, right, y + 33}
+	drawText(hdc, "Security mode", rect{left, y, modeSwitch.left - 12, y + 28}, w.fonts.body, ink,
+		dtSingleLine|dtVCenter|dtNoPrefix)
+	w.switchButton(hdc, "settings:security", modeSwitch, state.SecurityMode)
+	modeHint := "Off. A phone connects with no PIN."
+	if state.SecurityMode {
+		modeHint = "Ask for the PIN before a phone can connect."
 	}
-	w.switchButton(hdc, "settings:security", rect{left, y + 28, left + 92, y + 60}, state.SecurityMode)
+	drawText(hdc, modeHint, rect{left, y + 34, right, y + 56}, w.fonts.body, muted,
+		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+	y += 70
 
-	y += 68
-	drawText(hdc, "Access PIN", rect{left, y, left + 160, y + 22}, w.fonts.body, ink, dtSingleLine|dtVCenter|dtNoPrefix)
-	drawText(hdc, pinState(state.PinSet)+" · six digits", rect{left + 160, y, right, y + 22}, w.fonts.body, muted,
+	// The PIN is one row: what it is, whether one exists, and the action that
+	// opens the six-box editor. No field sits here uninvited.
+	fill(hdc, rect{left, y - 12, right, y - 11}, rule)
+	pinLabel := "Access PIN"
+	drawText(hdc, pinLabel, rect{left, y, left + 130, y + 24}, w.fonts.body, ink,
 		dtSingleLine|dtVCenter|dtNoPrefix)
-
-	drawText(hdc, "NEW PIN · TYPE HERE", rect{left, y + 26, right, y + 44}, w.fonts.monoBold, muted,
-		dtSingleLine|dtVCenter|dtNoPrefix)
-	input := rect{left, y + 46, left + 200, y + 82}
-	panel(hdc, input, paper2, ruleStrong, 2)
-	dots := ""
-	for i := 0; i < 6; i++ {
-		if i < len(pin) {
-			dots += "• "
-		} else {
-			dots += "· "
+	valueLeft := left + textWidth(hdc, pinLabel, w.fonts.body) + 20
+	value := "Not set"
+	if state.PinSet {
+		value = "Set · six digits"
+	}
+	valueRight := right
+	if !w.pinEditing {
+		action := "Set PIN"
+		if state.PinSet {
+			action = "Change PIN"
 		}
+		wide := textWidth(hdc, strings.ToUpper(action), w.fonts.monoBold)
+		valueRight = right - wide - 18
+		w.textButton(hdc, "settings:pin-edit", rect{valueRight + 18, y, right, y + 24}, action)
 	}
-	drawText(hdc, dots, rect{input.left + 10, input.top, input.right - 8, input.bottom}, w.fonts.body, ink,
-		dtSingleLine|dtVCenter|dtNoPrefix)
-	w.button(hdc, "settings:pin", rect{left + 214, y + 44, left + 330, y + 82}, "Save PIN", true)
+	drawText(hdc, value, rect{valueLeft, y, valueRight, y + 24}, w.fonts.body, muted,
+		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+	y += 34
+
+	if w.pinEditing {
+		// Six boxes say "six digits" without a sentence; the next empty box
+		// holds the caret, so the field reads as ready for the keyboard.
+		const boxWidth, boxHeight, gap = int32(28), int32(36), int32(6)
+		drawText(hdc, "NEW PIN", rect{left, y, left + 130, y + 16}, w.fonts.monoBold, muted,
+			dtSingleLine|dtVCenter|dtNoPrefix)
+		y += 20
+		for i := int32(0); i < 6; i++ {
+			cell := rect{left + i*(boxWidth+gap), y, left + i*(boxWidth+gap) + boxWidth, y + boxHeight}
+			border := ruleStrong
+			if i == int32(len(pin)) {
+				border = accent
+			}
+			panel(hdc, cell, paper2, border, 2)
+			switch {
+			case i < int32(len(pin)):
+				discAA(hdc, devicePixels(cell.left+14, gdiZoom), devicePixels(cell.top+18, gdiZoom),
+					max32(1, devicePixels(4, gdiZoom)), accent)
+			case i == int32(len(pin)):
+				fill(hdc, rect{cell.left + 13, cell.top + 9, cell.left + 15, cell.bottom - 9}, accent)
+			}
+		}
+		boxesRight := left + 6*(boxWidth+gap) - gap
+		if right-boxesRight >= 212 {
+			save := rect{boxesRight + 16, y, boxesRight + 116, y + boxHeight}
+			w.button(hdc, "settings:pin", save, "Save PIN", len(pin) == 6)
+			w.button(hdc, "settings:pin-cancel", rect{save.right + 10, y, save.right + 94, y + boxHeight}, "Cancel", false)
+		} else {
+			save := rect{left, y + boxHeight + 10, left + 100, y + boxHeight*2 + 10}
+			w.button(hdc, "settings:pin", save, "Save PIN", len(pin) == 6)
+			w.button(hdc, "settings:pin-cancel", rect{save.right + 10, save.top, save.right + 94, save.bottom}, "Cancel", false)
+			y += boxHeight + 10
+		}
+		y += boxHeight + 8
+	}
 
 	y2 := w.section(hdc, column, box.top+82, colRight, "PHONES", "03")
 	if len(state.Pairs) == 0 {
@@ -976,6 +1027,17 @@ func drawText(hdc uintptr, text string, box rect, font syscall.Handle, color, fl
 	value, err := syscall.UTF16PtrFromString(text)
 	if err != nil {
 		return
+	}
+	// DrawText right-aligns with the face's own advance, which does not include
+	// the letter-spacing it then draws with: a tracked label pushed against the
+	// right edge had its last glyph clipped. Measure it here instead.
+	if flags&dtRight != 0 {
+		if extra := trackingFor(font); extra > 0 {
+			wide := textWidth(hdc, text, font)
+			box.left = box.right - wide
+			box.right = box.right + extra
+			flags &^= dtRight
+		}
 	}
 	target := deviceRect(box)
 	auditText(hdc, text, box, font, flags)

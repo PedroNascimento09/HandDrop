@@ -42,21 +42,50 @@ func inside(box rect, x, y int32) bool {
 	return x >= box.left && x < box.right && y >= box.top && y < box.bottom
 }
 
-// typed collects the six PIN digits the Settings pane asks for.
+// typed collects the six PIN digits the Settings editor asks for. The window
+// itself has no child controls, so this is the only text field in the app and
+// it only takes keys while the editor is open.
 func (w *Window) typed(value rune) {
 	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.pane != paneSettings {
-		return
-	}
-	if value == 0 {
-		if len(w.pin) > 0 {
-			w.pin = w.pin[:len(w.pin)-1]
+	changed := false
+	if w.pane == paneSettings && w.pinEditing {
+		switch {
+		case value == 0:
+			if len(w.pin) > 0 {
+				w.pin = w.pin[:len(w.pin)-1]
+				changed = true
+			}
+		case value >= '0' && value <= '9' && len(w.pin) < 6:
+			w.pin += string(value)
+			changed = true
 		}
-		return
 	}
-	if value >= '0' && value <= '9' && len(w.pin) < 6 {
-		w.pin += string(value)
+	w.mu.Unlock()
+	if changed {
+		w.repaint()
+	}
+}
+
+// pressed is Enter: it saves the PIN while the editor is open.
+func (w *Window) pressed() {
+	w.mu.Lock()
+	editing := w.pinEditing
+	w.mu.Unlock()
+	if editing {
+		w.savePin()
+	}
+}
+
+// cancelled is Escape: it closes the PIN editor without saving.
+func (w *Window) cancelled() {
+	w.mu.Lock()
+	editing := w.pinEditing
+	w.pinEditing = false
+	w.pin = ""
+	w.mu.Unlock()
+	if editing {
+		w.setNotice("")
+		w.repaint()
 	}
 }
 
@@ -73,6 +102,10 @@ func (w *Window) run(id string) {
 		default:
 			w.pane = paneSend
 		}
+		// Leaving the pane, or entering it again, closes the PIN editor: a
+		// half-typed PIN has no business outliving the tab.
+		w.pinEditing = false
+		w.pin = ""
 		w.notice = ""
 		w.mu.Unlock()
 		w.repaint()
@@ -122,7 +155,28 @@ func (w *Window) run(id string) {
 		w.fetch()
 		w.repaint()
 	case id == "settings:security":
-		w.toggle("security_mode", w.snapshot().SecurityMode, "Security mode needs a PIN first.")
+		current := w.snapshot().SecurityMode
+		if !current && !w.snapshot().PinSet {
+			// A locked door needs a key: open the editor and say what is
+			// missing instead of letting the server refuse the switch.
+			w.mu.Lock()
+			w.pinEditing = true
+			w.pin = ""
+			w.mu.Unlock()
+			w.setNotice("Set a six-digit PIN, then switch Security mode on.")
+			w.repaint()
+			return
+		}
+		w.toggle("security_mode", current, "Security mode needs a PIN first.")
+	case id == "settings:pin-edit":
+		w.mu.Lock()
+		w.pinEditing = !w.pinEditing
+		w.pin = ""
+		w.mu.Unlock()
+		w.setNotice("")
+		w.repaint()
+	case id == "settings:pin-cancel":
+		w.cancelled()
 	case id == "settings:zip":
 		w.toggle("receive_zip", w.snapshot().ReceiveZip, "")
 	case id == "settings:pin":
@@ -197,6 +251,7 @@ func (w *Window) savePin() {
 	}
 	w.mu.Lock()
 	w.pin = ""
+	w.pinEditing = false
 	w.notice = "PIN saved. Phones that were remembered are unlinked."
 	w.mu.Unlock()
 	w.fetch()
