@@ -12,6 +12,7 @@ import "strconv"
 // Reflow thresholds. They are compared with the pane box: the client minus the
 // page margins, in design units.
 const (
+	asideMinTotal       = 840
 	receiveArtMinTotal  = 700
 	footerRightMinWidth = 940
 
@@ -20,6 +21,8 @@ const (
 	settingsGap    = 56
 	settingsColMax = 640
 )
+
+func asideFits(total int32) bool { return total >= asideMinTotal }
 
 func receiveArtFits(total int32) bool { return total >= receiveArtMinTotal }
 

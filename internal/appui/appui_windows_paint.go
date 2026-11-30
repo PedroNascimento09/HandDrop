@@ -801,7 +801,7 @@ func (w *Window) masthead(hdc uintptr, width int32, state snapshot) {
 	// italic word carries the accent: a printed folio, not a logo lockup. It
 	// stands alone up here — the tagline that used to sit beside it read as
 	// filler, and the tabs already say what each page does.
-	drawMixed(hdc, rect{left + 42, 8, left + 300, 48}, w.fonts.brand, []piece{
+	drawMixed(hdc, rect{left + 36, 8, left + 300, 48}, w.fonts.brand, []piece{
 		{"Hand", w.fonts.brand, ink},
 		{"Drop", w.fonts.brandItalic, accent},
 	})
@@ -866,27 +866,38 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, drop *drop, cod
 	total := box.right - box.left
 
 	if drop == nil {
-		// One column, one control. The sheet is the picker: a click anywhere in
-		// it opens the chooser and a dropped selection lands on it, so a second
-		// "choose photos" button underneath was the same action twice — and an
-		// aside explaining the sheet three more times was the same sentence
-		// four times. The sheet takes the room; the footnote under it carries
-		// only what the sheet cannot: the alternate route and the shortcut.
+		// Two columns while there is room for both. The sheet is the only
+		// picker — a click anywhere in it opens the chooser and a dropped
+		// selection lands on it — and the aside is the one place that explains
+		// the hand-off, so the sheet itself stays two lines of type.
+		showAside := asideFits(total)
+		w.mark("aside", boolValue(showAside))
 		cardWidth := total
-		if cardWidth > 900 {
-			cardWidth = 900
+		if showAside {
+			cardWidth = total - 400
+			if cardWidth > 660 {
+				cardWidth = 660
+			}
 		}
-		cardLeft := box.left + (total-cardWidth)/2
+		cardLeft := box.left
+		if showAside {
+			cardLeft += (total - (cardWidth + 40 + 340)) / 2
+		}
 		w.pickHeader(hdc, rect{cardLeft, box.top, cardLeft + cardWidth, box.top + 20})
 		card := rect{cardLeft, box.top + 30, cardLeft + cardWidth, box.top + 250}
 		w.dropCard(hdc, card)
 
-		foot := rect{card.left, card.bottom + 18, card.right, card.bottom + 46}
-		w.textButton(hdc, "hotspot:open", rect{foot.left, foot.top, foot.left + 236, foot.bottom},
+		// The footnote carries what the sheet cannot: the alternate route and
+		// the shortcut. It keeps the sheet's column, so the aside is never
+		// interrupted by a line of small print running under it.
+		w.textButton(hdc, "hotspot:open", rect{card.left, card.bottom + 18, card.left + 236, card.bottom + 46},
 			"No shared Wi-Fi? Direct link")
-		w.hotkeyLine(hdc, rect{foot.left + 256, foot.top, foot.right, foot.bottom}, state.Hotkey)
+		w.hotkeyLine(hdc, rect{card.left, card.bottom + 56, card.right, card.bottom + 80}, state.Hotkey)
 
-		w.arrivals(hdc, rect{box.left, foot.bottom + 16, box.right, box.bottom}, state)
+		if showAside {
+			w.howItWorks(hdc, rect{card.right + 44, box.top, card.right + 384, box.top + 296}, state)
+		}
+		w.arrivals(hdc, rect{box.left, box.top + 340, box.right, box.bottom}, state)
 		return
 	}
 
@@ -953,6 +964,40 @@ func crossMark(hdc uintptr, box rect, color uintptr, width int32) {
 	procMoveToEx.Call(hdc, uintptr(pixels.right), uintptr(pixels.top), 0)
 	procLineTo.Call(hdc, uintptr(pixels.left), uintptr(pixels.bottom))
 	procSelectObject.Call(hdc, previous)
+}
+
+// howItWorks is the aside: kicker, a two-line serif line and three steps. It is
+// the only place that explains the hand-off end to end, which is why it can
+// stay a column of words without repeating the sheet beside it.
+func (w *Window) howItWorks(hdc uintptr, box rect, state snapshot) {
+	fill(hdc, rect{box.left, box.top + 6, box.left + 22, box.top + 8}, accent)
+	drawText(hdc, "HOW IT WORKS", rect{box.left + 30, box.top, box.right, box.top + 18}, w.fonts.monoBold, accent,
+		dtSingleLine|dtVCenter|dtNoPrefix)
+	drawText(hdc, "From this screen\nto your phone.", rect{box.left, box.top + 30, box.right, box.top + 92},
+		w.fonts.mid, ink, dtWordBreak|dtNoPrefix)
+
+	y := box.top + 100
+	steps := [][2]string{
+		{"01", "Choose the photos here, or press the send shortcut in Explorer."},
+		{"02", "Scan the code with your phone camera."},
+		{"03", "Save them on the phone. The originals stay untouched."},
+	}
+	for i, step := range steps {
+		// A serif numeral and a hairline between the steps: a printed
+		// sequence, not three badges.
+		drawText(hdc, step[0], rect{box.left, y - 4, box.left + 40, y + 22}, w.fonts.mid, accent,
+			dtSingleLine|dtVCenter|dtNoPrefix)
+		drawText(hdc, step[1], rect{box.left + 44, y, box.right, y + 40}, w.fonts.small, inkSoft,
+			dtWordBreak|dtNoPrefix)
+		if i < len(steps)-1 {
+			fill(hdc, rect{box.left + 9, y + 24, box.left + 10, y + 40}, rule)
+		}
+		y += 46
+	}
+
+	fill(hdc, rect{box.left, box.bottom - 44, box.right, box.bottom - 43}, rule)
+	drawText(hdc, "Photos travel over your Wi-Fi.\nNothing goes to the cloud.",
+		rect{box.left, box.bottom - 36, box.right, box.bottom}, w.fonts.small, muted, dtNoPrefix|dtWordBreak)
 }
 
 // pickHeader labels the whole pane above the sheet: what this page is for on
