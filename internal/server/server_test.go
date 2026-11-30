@@ -788,6 +788,11 @@ func TestReceivedTileIsSmallAndSeparateFromTheOriginal(t *testing.T) {
 	if large.Code != http.StatusOK || bytes.Equal(small.Body.Bytes(), large.Body.Bytes()) {
 		t.Fatal("the dedicated small preview should differ from the large preview")
 	}
+	// Both images came from one decode of the upload: the small one is served
+	// from the tile the preview built, never cut a second time from the file.
+	if stats := h.store.PreviewStats(); stats.TilesBuilt != 0 || stats.CacheHits < 1 {
+		t.Fatalf("the small preview was rebuilt instead of reused: %+v", stats)
+	}
 }
 
 func TestReceivedUploadQueuesTileWarmingAfterRegistration(t *testing.T) {
