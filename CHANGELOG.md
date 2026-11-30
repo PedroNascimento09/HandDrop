@@ -17,7 +17,9 @@ semantic versioning.
 ### Changed
 
 - **Thumbnails are 2.4× faster and allocate 218,000× less.** The downscaler read every source pixel through `image.Image.At`, which cost an interface call and one heap allocation per pixel. It now reads each concrete image buffer directly, takes subsampled chroma once per output box, and splits rows across up to four workers. A 12 MP preview drops from 1.02 s to 0.42 s, the 320 px received-row tile from 215 ms to 68 ms, and peak allocation per thumbnail from 77 MB to 39 MB. Benchmarks live beside the code (`internal/storage/*_bench_test.go`), and the decode floor is measured separately so the scaler cannot hide behind it.
-- **The Windows installer ships the tray and both global hotkeys.** The installer was built without the `native` tag, so a fresh install had no tray icon and no `Ctrl+Shift+V`/`Ctrl+Shift+R` — the gesture the README leads with. The installer and the portable tray executable are now the same full app.
+- **A photo is decoded once for both cache images.** The 2048 px preview and the 320 px received-row tile came from two decodes: the original was scaled and written, then read back and scaled again for the tile. Both now come from the same frame, so `TileFor` finds the tile already built. A 12 MP photo costs 0.43 s instead of 0.52 s, 5 MB less memory, and one less read per photo.
+- **Dead Win32 declarations are gone.** Unused procedures, brushes and a colour that was assigned in both palettes but never read were removed, so a local `staticcheck` run on Windows is clean instead of reporting symbols the Linux CI never sees.
+- **The `native` build tag no longer appears on the Windows installer.** It never changed the binary: the tray and both hotkeys live in `internal/native` as ordinary Windows code and were always compiled in. What the tag really did was hide that package's tests, which now run with the rest of the suite instead of waiting for a flag nobody passed.
 - **The README names which download is which.** The installer, the portable tray executable and the zip are compared in one table instead of being left to guesswork.
 
 ### Fixed

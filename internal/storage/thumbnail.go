@@ -48,6 +48,65 @@ func tileJPEG(path string) ([]byte, error) {
 }
 
 func scaledJPEG(path string, edge, quality int) ([]byte, error) {
+	frame, err := scaledImage(path, edge)
+	if err != nil {
+		return nil, err
+	}
+	return encodeJPEG(frame, quality)
+}
+
+// previewAndTileJPEG returns both cache images from a single decode: the
+// bounded preview and the small tile derived from that same frame. Building
+// the tile separately meant decoding the 2048 px preview file again, which
+// cost a second JPEG decode and a second read for every photo.
+func previewAndTileJPEG(path string) (preview, tile []byte, err error) {
+	frame, err := scaledImage(path, thumbnailEdge)
+	if err != nil {
+		return nil, nil, err
+	}
+	preview, err = encodeJPEG(frame, thumbnailQuality)
+	if err != nil {
+		return nil, nil, err
+	}
+	tile, err = encodeJPEG(shrinkRGBA(frame, tileEdge), tileQuality)
+	if err != nil {
+		return nil, nil, err
+	}
+	return preview, tile, nil
+}
+
+// shrinkRGBA fits an already-oriented frame into edge pixels.
+func shrinkRGBA(source *image.RGBA, edge int) *image.RGBA {
+	bounds := source.Bounds()
+	width, height := bounds.Dx(), bounds.Dy()
+	if width <= 0 || height <= 0 {
+		return source
+	}
+	scale := float64(edge) / float64(width)
+	if vertical := float64(edge) / float64(height); vertical < scale {
+		scale = vertical
+	}
+	if scale >= 1 {
+		return source
+	}
+	outWidth := max(1, int(float64(width)*scale))
+	outHeight := max(1, int(float64(height)*scale))
+	target := image.NewRGBA(image.Rect(0, 0, outWidth, outHeight))
+	boxDownscale(source, target, width, height, outWidth, outHeight)
+	return target
+}
+
+func encodeJPEG(img image.Image, quality int) ([]byte, error) {
+	var out bytes.Buffer
+	if err := jpeg.Encode(&out, img, &jpeg.Options{Quality: quality}); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+// scaledImage decodes the source once and returns the oriented frame, bounded
+// so its longest edge is edge pixels.
+func scaledImage(path string, edge int) (*image.RGBA, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -95,13 +154,7 @@ func scaledJPEG(path string, edge, quality int) ([]byte, error) {
 	// makes a zoomed preview look like the photo rather than an upscale.
 	target := image.NewRGBA(image.Rect(0, 0, outWidth, outHeight))
 	boxDownscale(source, target, width, height, outWidth, outHeight)
-	target = orientImage(target, orientation)
-
-	var out bytes.Buffer
-	if err := jpeg.Encode(&out, target, &jpeg.Options{Quality: quality}); err != nil {
-		return nil, err
-	}
-	return out.Bytes(), nil
+	return orientImage(target, orientation), nil
 }
 
 // boxDownscale fills target with the area average of source. Each concrete

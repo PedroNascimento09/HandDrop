@@ -379,6 +379,7 @@ func (s *Store) PreviewFor(path string) (string, string, bool) {
 	}
 	tmp := final + ".part.jpg"
 	_ = os.Remove(tmp)
+	var thumb, tile []byte
 	if isHEIC(path) {
 		if s.converter == nil {
 			return "", "", false
@@ -392,21 +393,26 @@ func (s *Store) PreviewFor(path string) (string, string, bool) {
 		// 1024 px preview is sharp on a 3x phone instead of looking soft.
 		// If the converter produced a JPEG this decoder cannot read, still
 		// hand it to the browser instead of losing the preview entirely.
-		if thumb, err := thumbnailJPEG(tmp); err == nil {
-			if err := os.WriteFile(tmp, thumb, 0o600); err != nil {
+		var err error
+		thumb, tile, err = previewAndTileJPEG(tmp)
+		if err != nil {
+			converted, readErr := os.ReadFile(tmp)
+			if readErr != nil {
 				_ = os.Remove(tmp)
 				return "", "", false
 			}
+			thumb = converted
 		}
 	} else {
-		thumb, err := thumbnailJPEG(path)
+		var err error
+		thumb, tile, err = previewAndTileJPEG(path)
 		if err != nil {
 			return "", "", false
 		}
-		if err := os.WriteFile(tmp, thumb, 0o600); err != nil {
-			_ = os.Remove(tmp)
-			return "", "", false
-		}
+	}
+	if err := os.WriteFile(tmp, thumb, 0o600); err != nil {
+		_ = os.Remove(tmp)
+		return "", "", false
 	}
 	if info, err := os.Stat(tmp); err != nil || info.Size() == 0 {
 		_ = os.Remove(tmp)
@@ -417,6 +423,18 @@ func (s *Store) PreviewFor(path string) (string, string, bool) {
 		return "", "", false
 	}
 	s.notePreviewWrite(dir)
+	// The tile came from the same frame, so TileFor never decodes the preview
+	// file again just to fill a 32 px row.
+	if len(tile) > 0 {
+		if name, ok := cachePath(dir, tileRevision, path, "-tile.jpg"); ok {
+			part := name + ".part.jpg"
+			if err := os.WriteFile(part, tile, 0o600); err == nil {
+				if err := os.Rename(part, name); err != nil {
+					_ = os.Remove(part)
+				}
+			}
+		}
+	}
 	return final, "image/jpeg", true
 }
 
