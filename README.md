@@ -89,7 +89,7 @@ No administrator rights are needed. You get a Start menu entry, an entry in **Se
 |---|---|
 | `handdrop-setup_<version>_windows_<arch>.exe` | The full Windows app: window, tray icon and the two global hotkeys. |
 | `handdrop-tray_windows_<arch>.exe` | The same app as one portable executable, attached to every release. |
-| `handdrop_<version>_windows_<arch>.zip` | The server build without the tray layer, for a scripted or headless run. |
+| `handdrop_<version>_windows_<arch>.zip` | The same app as a console program: no GUI subsystem, so a terminal stays attached. |
 
 ### Verify a download
 

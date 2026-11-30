@@ -133,6 +133,7 @@ func (m *Manager) Start(ctx context.Context) (Status, error) {
 	current, _ := m.Status(ctx)
 	if current.State == On {
 		if !current.Stale {
+			//lint:ignore ST1005 this sentence is shown verbatim in the direct-link dialog
 			return current, errors.New("A hotspot is already on. Turn it off before creating a HandDrop direct link.")
 		}
 		// The previous process died without stopping its own network. The
@@ -149,12 +150,13 @@ func (m *Manager) Start(ctx context.Context) (Status, error) {
 		}
 		current = Status{Available: true, State: Off}
 	}
-	if current.Available == false {
+	if !current.Available {
 		return current, errors.New(friendlyNote(current.Note))
 	}
 
 	creds, err := NewCredentials()
 	if err != nil {
+		//lint:ignore ST1005 this sentence is shown verbatim in the direct-link dialog
 		return current, errors.New("Could not generate a private Wi-Fi password.")
 	}
 
@@ -182,6 +184,7 @@ func (m *Manager) Start(ctx context.Context) (Status, error) {
 		m.status = Status{Available: true, State: Off, Note: "Windows did not turn the hotspot on."}
 		m.checked = time.Now()
 		m.mu.Unlock()
+		//lint:ignore ST1005 this sentence is shown verbatim in the direct-link dialog
 		return m.status, errors.New("Windows did not turn the hotspot on.")
 	}
 
@@ -194,6 +197,7 @@ func (m *Manager) Start(ctx context.Context) (Status, error) {
 		m.status = Status{Available: true, State: Off, Note: "Windows created the hotspot but did not expose its address."}
 		m.checked = time.Now()
 		m.mu.Unlock()
+		//lint:ignore ST1005 this sentence is shown verbatim in the direct-link dialog
 		return m.status, errors.New("Windows created the hotspot but did not expose its address.")
 	}
 
@@ -231,6 +235,7 @@ func (m *Manager) Stop(ctx context.Context) error {
 			return nil
 		}
 		if !current.Stale {
+			//lint:ignore ST1005 this sentence is shown verbatim in the direct-link dialog
 			return errors.New("This hotspot was not created by HandDrop. Turn it off in Windows Settings.")
 		}
 	}
@@ -383,8 +388,10 @@ func runTether(ctx context.Context, action string, creds Credentials) (scriptRes
 	decodeErr := json.Unmarshal([]byte(raw), &result)
 	if decodeErr != nil {
 		if err != nil {
+			//lint:ignore ST1005 this sentence is shown verbatim in the direct-link dialog
 			return scriptResult{}, fmt.Errorf("Windows Mobile Hotspot did not answer: %w", err)
 		}
+		//lint:ignore ST1005 this sentence is shown verbatim in the direct-link dialog
 		return scriptResult{}, errors.New("Windows Mobile Hotspot returned an unreadable answer")
 	}
 	if !result.OK {

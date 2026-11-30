@@ -63,8 +63,6 @@ const (
 	srccopy = 0x00CC0020
 	psSolid = 0
 
-	spiGetWorkArea = 48
-
 	wsPopup        = 0x80000000
 	wsVisible      = 0x10000000
 	wsExTopmost    = 0x00000008
@@ -165,10 +163,6 @@ var (
 	procReleaseDC                  = user32.NewProc("ReleaseDC")
 	procDestroyIcon                = user32.NewProc("DestroyIcon")
 	procCreateIconIndirect         = user32.NewProc("CreateIconIndirect")
-	procCreatePopupMenu            = user32.NewProc("CreatePopupMenu")
-	procAppendMenuW                = user32.NewProc("AppendMenuW")
-	procTrackPopupMenu             = user32.NewProc("TrackPopupMenu")
-	procDestroyMenu                = user32.NewProc("DestroyMenu")
 	procSetForegroundWindow        = user32.NewProc("SetForegroundWindow")
 	procShowWindow                 = user32.NewProc("ShowWindow")
 	procSetCapture                 = user32.NewProc("SetCapture")
@@ -194,7 +188,6 @@ var (
 	procBeginPaint                 = user32.NewProc("BeginPaint")
 	procEndPaint                   = user32.NewProc("EndPaint")
 	procSetTimer                   = user32.NewProc("SetTimer")
-	procSystemParametersInfoW      = user32.NewProc("SystemParametersInfoW")
 	procInvalidateRect             = user32.NewProc("InvalidateRect")
 	procScreenToClient             = user32.NewProc("ScreenToClient")
 	procSetWindowPos               = user32.NewProc("SetWindowPos")
@@ -404,7 +397,6 @@ var (
 	qrWindowCard      *qrCard
 	qrClassRegistered bool
 	qrFontTitle       syscall.Handle
-	qrFontBody        syscall.Handle
 	qrFontSmall       syscall.Handle
 	qrFontCheck       syscall.Handle
 
@@ -2344,7 +2336,6 @@ func ensureQRFonts() {
 		return
 	}
 	qrFontTitle = createFont(16, fwNormal, "Georgia")
-	qrFontBody = createFont(11, fwNormal, "Georgia")
 	qrFontSmall = createFont(10, fwNormal, "Georgia")
 	qrFontCheck = createFont(58, fwNormal, "Segoe UI")
 }

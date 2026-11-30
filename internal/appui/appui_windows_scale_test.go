@@ -677,48 +677,6 @@ func TestOneAndAHalfIsSharperThanAStretchedFrame(t *testing.T) {
 	}
 }
 
-// edgeThickness is the average width, in pixels, of a run of pixels whose
-// gradient is above a threshold: how many pixels an edge takes to turn. Real
-// rendering keeps that narrow at every scale; stretching a bitmap doubles it.
-func edgeThickness(img *image.RGBA) float64 {
-	width, height := img.Bounds().Dx(), img.Bounds().Dy()
-	luma := make([]float64, width*height)
-	for y := 0; y < height; y++ {
-		for x := 0; x < width; x++ {
-			i := img.PixOffset(x, y)
-			luma[y*width+x] = 0.299*float64(img.Pix[i]) + 0.587*float64(img.Pix[i+1]) + 0.114*float64(img.Pix[i+2])
-		}
-	}
-	const threshold = 0.2
-	runs, total := 0, 0
-	for y := 1; y < height-1; y++ {
-		for x := 1; x < width-1; {
-			dx := (luma[y*width+x+1] - luma[y*width+x-1]) / 2
-			dy := (luma[(y+1)*width+x] - luma[(y-1)*width+x]) / 2
-			if math.Hypot(dx, dy)/255 <= threshold {
-				x++
-				continue
-			}
-			length := 0
-			for x < width-1 {
-				dx := (luma[y*width+x+1] - luma[y*width+x-1]) / 2
-				dy := (luma[(y+1)*width+x] - luma[(y-1)*width+x]) / 2
-				if math.Hypot(dx, dy)/255 <= threshold {
-					break
-				}
-				length++
-				x++
-			}
-			runs++
-			total += length
-		}
-	}
-	if runs == 0 {
-		return 0
-	}
-	return float64(total) / float64(runs)
-}
-
 // downscale shrinks a frame by averaging blocks, the inverse of upscale.
 func downscale(src *image.RGBA, width, height int) *image.RGBA {
 	dst := image.NewRGBA(image.Rect(0, 0, width, height))

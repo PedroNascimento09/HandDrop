@@ -28,7 +28,6 @@ var (
 	accentPress = rgb(0x15, 0x45, 0x33)
 	accentWash  = rgb(0xe3, 0xed, 0xe4)
 	accentSoft  = rgb(0xb7, 0xcd, 0xbd)
-	ok          = rgb(0x2c, 0x7a, 0x52)
 	bad         = rgb(0x9b, 0x3a, 0x32)
 	white       = rgb(0xff, 0xff, 0xff)
 	// shadow is drawn under every raised card. It is a real shadow in both
@@ -1461,9 +1460,7 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pin string)
 			save := rect{left, y + boxHeight + 10, left + 100, y + boxHeight*2 + 10}
 			w.button(hdc, "settings:pin", save, "Save PIN", len(pin) == 6)
 			w.button(hdc, "settings:pin-cancel", rect{save.right + 10, save.top, save.right + 94, save.bottom}, "Cancel", false)
-			y += boxHeight + 10
 		}
-		y += boxHeight + 8
 	}
 
 	y2 := w.section(hdc, column, sheetTop+16, colRight, "SHORTCUTS", "03")
@@ -1932,13 +1929,6 @@ func fill(hdc uintptr, box rect, color uintptr) {
 // fillPixels paints a rectangle that is already in device pixels.
 func fillPixels(hdc uintptr, box rect, color uintptr) {
 	procFillRect.Call(hdc, uintptr(unsafe.Pointer(&box)), solid(color))
-}
-
-func pinState(set bool) string {
-	if set {
-		return "set"
-	}
-	return "not set"
 }
 
 func filename(path string) string {

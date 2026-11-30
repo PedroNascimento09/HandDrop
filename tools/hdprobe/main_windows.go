@@ -79,10 +79,6 @@ var (
 	procMonitorFromWindow      = user32.NewProc("MonitorFromWindow")
 	procGetMonitorInfo         = user32.NewProc("GetMonitorInfoW")
 	procGetProcessDpiAware     = shcore.NewProc("GetProcessDpiAwareness")
-	procVirtualAllocEx         = kernel32.NewProc("VirtualAllocEx")
-	procVirtualFreeEx          = kernel32.NewProc("VirtualFreeEx")
-	procWriteProcessMemory     = kernel32.NewProc("WriteProcessMemory")
-	procSendMessageW           = user32.NewProc("SendMessageW")
 )
 
 const (

@@ -26,8 +26,9 @@ scripts/build-installer.sh 0.1.2.1 amd64
 ```
 
 It needs Inno Setup 6 (`ISCC.exe` on `PATH`, or in
-`C:\Program Files (x86)\Inno Setup 6`). The build uses `-tags native`, so the
-installed app keeps its tray icon and both global hotkeys.
+`C:\Program Files (x86)\Inno Setup 6`). The installer contains the same app as
+the archives: the tray and both global hotkeys are regular Windows code in
+`internal/native`, not something a build tag turns on.
 
 ## Code signing
 

@@ -24,14 +24,6 @@ func pixelFor(color uintptr) uint32 {
 	return red<<16 | green<<8 | blue
 }
 
-// colorFor is the other direction, used when a shape is blended per pixel.
-func colorFor(pixel uint32) uintptr {
-	red := uintptr(pixel>>16) & 0xFF
-	green := (uintptr(pixel >> 8)) & 0xFF
-	blue := uintptr(pixel) & 0xFF
-	return red | green<<8 | blue<<16
-}
-
 func blendColors(from, to uintptr, share float64) uintptr {
 	if share <= 0 {
 		return from

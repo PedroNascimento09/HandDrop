@@ -40,12 +40,3 @@ func writeDoctorReport(text string) {
 
 	_ = os.WriteFile(doctorReportPath(), []byte(text), 0o600)
 }
-
-// doctorReportHint is shown by the window-less caller: a console build prints
-// the report, a GUI build without a terminal has to point at the file.
-func doctorReportHint() string {
-	if _, err := os.Stat(doctorReportPath()); err == nil {
-		return ""
-	}
-	return doctorReportPath()
-}
