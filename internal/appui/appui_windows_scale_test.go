@@ -751,7 +751,7 @@ func TestNoticeStaysInTheFooter(t *testing.T) {
 			frame := proofFrame(t, w, devicePixels(size.width, zoom), devicePixels(size.height, zoom), zoom)
 			found := 0
 			for _, draw := range frame.audit.texts {
-				if draw.text != "PIN SAVED." {
+				if draw.text != "PIN saved." {
 					continue
 				}
 				found++

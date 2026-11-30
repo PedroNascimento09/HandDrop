@@ -105,6 +105,58 @@ canvas {
   display: none !important;
 }
 
+/* Chrome shared by every phone surface. The page sheets set the size; this
+   block owns the face, so the switch cannot end up as a bare system button. */
+.themeToggle {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  padding: 0;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--text-2);
+  box-shadow: none;
+  cursor: pointer;
+  transition: background var(--t-micro) var(--ease-out), color var(--t-micro) var(--ease-out);
+}
+
+.themeToggle:hover {
+  background: var(--surface-3);
+  color: var(--text-1);
+}
+
+.themeToggle .sun {
+  display: block;
+}
+
+.themeToggle .moon {
+  display: none;
+}
+
+:root[data-theme="dark"] .themeToggle .sun {
+  display: none;
+}
+
+:root[data-theme="dark"] .themeToggle .moon {
+  display: block;
+}
+
+/* The hand-off sheets keep one headline voice: the serif of the wordmark.
+   The page sheets had set their own h1 in body sans at body size. */
+.surface-drop .card h1,
+.surface-receive .card h1,
+.surface-phone .card h1 {
+  margin: 4px 0 8px;
+  font-family: var(--display);
+  font-size: var(--fs-h2);
+  font-weight: 400;
+  letter-spacing: -.01em;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+
 button,
 input,
 textarea,

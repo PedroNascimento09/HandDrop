@@ -437,17 +437,17 @@ func (w *Window) footer(hdc uintptr, width, height, margin int32, message string
 	}
 	w.mark("footer-right", boolValue(footerRightFits(width)))
 	if footerRightFits(width) {
-		const promise = "NO APP ON THE PHONE · NOTHING LEAVES YOUR WI-FI"
+		const promise = "No app on the phone · Nothing leaves your Wi-Fi"
 		wide := textWidth(hdc, promise, w.fonts.monoBold)
 		if line.left+wide+40 < line.right-wide {
-			drawText(hdc, strings.ToUpper(message), rect{line.left, line.top, line.right - wide - 40, line.bottom},
+			drawText(hdc, message, rect{line.left, line.top, line.right - wide - 40, line.bottom},
 				w.fonts.monoBold, ink, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 			drawText(hdc, promise, rect{line.right - wide, line.top, line.right, line.bottom},
 				w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtNoPrefix|dtRight)
 			return
 		}
 	}
-	drawText(hdc, strings.ToUpper(message), line, w.fonts.monoBold, ink,
+	drawText(hdc, message, line, w.fonts.monoBold, ink,
 		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 }
 
@@ -822,20 +822,7 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, drop *drop, cod
 		card := rect{origin, box.top + 4, origin + cardWidth, box.top + 314}
 		w.dropCard(hdc, card)
 
-		line := rect{origin, card.bottom + 18, card.right, card.bottom + 42}
-		prefix := "SELECT IN EXPLORER, THEN PRESS"
-		prefixWide := textWidth(hdc, prefix, w.fonts.monoBold)
-		keyWidth := textWidth(hdc, state.Hotkey, w.fonts.monoBold) + 24
-		keyX := line.left + prefixWide + 10
-		if keyX+keyWidth > card.right {
-			keyX = card.right - keyWidth
-			prefixWide = keyX - 10 - line.left
-		}
-		drawText(hdc, prefix, rect{line.left, line.top, line.left + prefixWide, line.bottom}, w.fonts.monoBold, muted,
-			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-		panel(hdc, rect{keyX, line.top + 3, keyX + keyWidth, line.bottom - 1}, paper2, ruleStrong, 6)
-		drawText(hdc, state.Hotkey, rect{keyX, line.top, keyX + keyWidth, line.bottom}, w.fonts.monoBold, ink,
-			dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+		w.hotkeyLine(hdc, rect{origin, card.bottom + 18, card.right, card.bottom + 42}, state.Hotkey)
 
 		if showAside {
 			w.howItWorks(hdc, rect{card.right + 40, box.top + 4, card.right + 380, card.bottom}, state)
@@ -911,7 +898,11 @@ func crossMark(hdc uintptr, box rect, color uintptr, width int32) {
 
 // dropCard is the big white sheet that invites a drop, as on the page.
 func (w *Window) dropCard(hdc uintptr, box rect) {
-	raisedPanel(hdc, box, paper2, rule, cardRadius)
+	raisedPanel(hdc, box, paper2, paper2, cardRadius)
+	// The dashed rim is the invitation: it reads as a place to put something,
+	// not as another card.
+	dashedBorder(hdc, box, muted, max32(1, devicePixels(1, gdiZoom)), cardRadius,
+		float64(devicePixels(6, gdiZoom)), float64(devicePixels(5, gdiZoom)))
 
 	center := box.centerX()
 	badge := rect{center - 34, box.top + 34, center + 34, box.top + 102}
@@ -925,8 +916,10 @@ func (w *Window) dropCard(hdc uintptr, box rect) {
 		{" here.", w.fonts.display, ink},
 	})
 
-	drawText(hdc, "CLICK ANYWHERE TO CHOOSE FILES", rect{box.left + 20, box.top + 166, box.right - 20, box.top + 184},
-		w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+	chose := rect{center - 104, box.top + 164, center + 104, box.top + 214}
+	panel(hdc, chose, accent, accent, 12)
+	drawText(hdc, "Choose photos", chose, w.fonts.bodyBold, paper, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+	w.hit("send:choose", chose)
 
 	drawText(hdc, "JPG · PNG · HEIC · GIF      UP TO 2 GB",
 		rect{box.left + 20, box.bottom - 58, box.right - 20, box.bottom - 42},
@@ -967,8 +960,8 @@ func (w *Window) howItWorks(hdc uintptr, box rect, state snapshot) {
 	}
 
 	fill(hdc, rect{box.left, box.bottom - 48, box.right, box.bottom - 47}, rule)
-	drawText(hdc, "PHOTOS TRAVEL OVER YOUR WI-FI.\nNOTHING GOES TO THE CLOUD.",
-		rect{box.left, box.bottom - 40, box.right, box.bottom}, w.fonts.monoBold, muted, dtNoPrefix|dtWordBreak)
+	drawText(hdc, "Photos travel over your Wi-Fi.\nNothing goes to the cloud.",
+		rect{box.left, box.bottom - 40, box.right, box.bottom}, w.fonts.small, muted, dtNoPrefix|dtWordBreak)
 }
 
 // statusColumn shows the live side of an open drop.
@@ -1920,6 +1913,119 @@ func stroke(hdc uintptr, box rect, color uintptr, width, inset, radius int32) {
 	pixels = rect{pixels.left + edge, pixels.top + edge, pixels.right - edge, pixels.bottom - edge}
 	wall := sampledColor(hdc, (pixels.left+pixels.right)/2, (pixels.top+pixels.bottom)/2, paper)
 	ringAA(hdc, pixels, max32(1, devicePixels(radius, gdiZoom)), color, wall)
+}
+
+// hotkeyLine prints the send shortcut as separate keycaps, the way a keyboard
+// labels it, instead of one run-on token.
+func (w *Window) hotkeyLine(hdc uintptr, line rect, hotkey string) {
+	parts := strings.Split(hotkey, "-")
+	if len(parts) == 1 {
+		parts = strings.Split(hotkey, "+")
+	}
+	if len(parts) == 0 || hotkey == "" {
+		return
+	}
+	const pad int32 = 11
+	const plusGap int32 = 6
+	plusWide := textWidth(hdc, "+", w.fonts.small)
+	widths := make([]int32, len(parts))
+	capsWide := int32(0)
+	for i, part := range parts {
+		widths[i] = textWidth(hdc, part, w.fonts.smallBold) + pad*2
+		capsWide += widths[i]
+		if i > 0 {
+			capsWide += plusGap*2 + plusWide
+		}
+	}
+	capsLeft := line.right - capsWide
+	const prefix = "SELECT IN EXPLORER, THEN PRESS"
+	prefixBox := rect{line.left, line.top, capsLeft - 12, line.bottom}
+	drawText(hdc, prefix, prefixBox, w.fonts.monoBold, muted,
+		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+	x := capsLeft
+	for i, part := range parts {
+		if i > 0 {
+			drawText(hdc, "+", rect{x + plusGap, line.top, x + plusGap + plusWide, line.bottom}, w.fonts.small, muted,
+				dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+			x += plusGap*2 + plusWide
+		}
+		cap := rect{x, line.top + 2, x + widths[i], line.bottom - 2}
+		panel(hdc, cap, paper2, ruleStrong, 6)
+		drawText(hdc, part, cap, w.fonts.smallBold, ink, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+		x += widths[i]
+	}
+}
+
+// dashedBorder traces a rounded rectangle in even dashes. GDI's dash pens
+// smear on the corners, so the outline is walked as short chords: it stays
+// crisp at any zoom and costs one extra pass over the edge.
+func dashedBorder(hdc uintptr, box rect, color uintptr, width, radius int32, dash, gap float64) {
+	pixels := deviceRect(box)
+	r := float64(max32(0, devicePixels(radius, gdiZoom)))
+	x0, y0 := float64(pixels.left), float64(pixels.top)
+	x1, y1 := float64(pixels.right), float64(pixels.bottom)
+	var path [][2]float64
+	line := func(ax, ay, bx, by float64) {
+		steps := int(math.Hypot(bx-ax, by-ay))
+		if steps < 1 {
+			steps = 1
+		}
+		for i := 0; i <= steps; i++ {
+			k := float64(i) / float64(steps)
+			path = append(path, [2]float64{ax + (bx-ax)*k, ay + (by-ay)*k})
+		}
+	}
+	arc := func(cx, cy, from float64) {
+		steps := int(r)
+		if steps < 2 {
+			steps = 2
+		}
+		for i := 0; i <= steps; i++ {
+			a := from + math.Pi/2*float64(i)/float64(steps)
+			path = append(path, [2]float64{cx + r*math.Cos(a), cy + r*math.Sin(a)})
+		}
+	}
+	if r > 0 && x1-x0 > 2*r && y1-y0 > 2*r {
+		line(x0+r, y0, x1-r, y0)
+		arc(x1-r, y0+r, -math.Pi/2)
+		line(x1, y0+r, x1, y1-r)
+		arc(x1-r, y1-r, 0)
+		line(x1-r, y1, x0+r, y1)
+		arc(x0+r, y1-r, math.Pi/2)
+		line(x0, y1-r, x0, y0+r)
+		arc(x0+r, y0+r, math.Pi)
+	} else {
+		line(x0, y0, x1, y0)
+		line(x1, y0, x1, y1)
+		line(x1, y1, x0, y1)
+		line(x0, y1, x0, y0)
+	}
+	if len(path) == 0 {
+		return
+	}
+	if dash < 1 {
+		dash = 1
+	}
+	if gap < 1 {
+		gap = 1
+	}
+	period := dash + gap
+	pen := penFor(color, width)
+	previous, _, _ := procSelectObject.Call(hdc, pen)
+	drawing := false
+	var startX, startY float64
+	for i, at := range path {
+		on := math.Mod(float64(i), period) < dash
+		if on && !drawing {
+			startX, startY, drawing = at[0], at[1], true
+		}
+		if drawing && (!on || i == len(path)-1) {
+			procMoveToEx.Call(hdc, uintptr(math.Round(startX)), uintptr(math.Round(startY)), 0)
+			procLineTo.Call(hdc, uintptr(math.Round(at[0])), uintptr(math.Round(at[1])))
+			drawing = false
+		}
+	}
+	procSelectObject.Call(hdc, previous)
 }
 
 // drawFrame puts the QR bitmap down at design coordinates. The source is
