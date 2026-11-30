@@ -480,6 +480,13 @@ func (s *Store) TileFor(path string) (string, string, bool) {
 	if !available {
 		return fail()
 	}
+	// PreviewFor now builds both cache images from one decode, so the tile is
+	// usually already on disk when the preview comes back. Only a preview left
+	// by an older build still needs the tile cut from the file.
+	if info, err := os.Stat(final); err == nil && info.Size() > 0 {
+		s.tileCacheHits.Add(1)
+		return final, "image/jpeg", true
+	}
 	tile, err := tileJPEG(preview)
 	if err != nil {
 		return fail()

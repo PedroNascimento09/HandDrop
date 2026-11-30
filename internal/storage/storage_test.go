@@ -519,14 +519,38 @@ func TestPreviewStatsTrackBuildCacheHitAndFailure(t *testing.T) {
 	source := filepath.Join(t.TempDir(), "stats.png")
 	writeSolidPNG(t, source, color.RGBA{R: 190, A: 255})
 	if _, _, ok := store.TileFor(source); !ok {
-		t.Fatal("first tile was not built")
+		t.Fatal("first tile was not served")
 	}
 	if _, _, ok := store.TileFor(source); !ok {
 		t.Fatal("second tile was not served")
 	}
+	// PreviewFor builds the preview and the tile from one decode, so neither
+	// call has to cut a tile out of the preview file.
 	stats := store.PreviewStats()
-	if stats.TilesBuilt != 1 || stats.CacheHits != 1 || stats.Failures != 0 {
+	if stats.TilesBuilt != 0 || stats.CacheHits != 2 || stats.Failures != 0 {
 		t.Fatalf("stats after build+hit = %+v", stats)
+	}
+
+	// A preview cache left by an older build has no tile beside it; that is the
+	// only case where the tile still comes from the preview file.
+	legacy := filepath.Join(t.TempDir(), "legacy.png")
+	writeSolidPNG(t, legacy, color.RGBA{B: 200, A: 255})
+	previewPath, ok := cachePath(previewDir, previewRevision, legacy, ".jpg")
+	if !ok {
+		t.Fatal("preview cache path was not resolved")
+	}
+	thumb, err := thumbnailJPEG(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(previewPath, thumb, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := store.TileFor(legacy); !ok {
+		t.Fatal("legacy tile was not built")
+	}
+	if stats = store.PreviewStats(); stats.TilesBuilt != 1 {
+		t.Fatalf("legacy preview did not build one tile: %+v", stats)
 	}
 
 	broken := filepath.Join(t.TempDir(), "broken.png")
@@ -536,7 +560,7 @@ func TestPreviewStatsTrackBuildCacheHitAndFailure(t *testing.T) {
 	if _, _, ok := store.TileFor(broken); ok {
 		t.Fatal("broken image produced a tile")
 	}
-	if stats = store.PreviewStats(); stats.Failures != 1 || stats.TilesBuilt != 1 || stats.CacheHits != 1 {
+	if stats = store.PreviewStats(); stats.Failures != 1 || stats.TilesBuilt != 1 || stats.CacheHits != 2 {
 		t.Fatalf("stats after failure = %+v", stats)
 	}
 }
