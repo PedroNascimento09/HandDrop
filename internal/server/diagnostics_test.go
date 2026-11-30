@@ -62,7 +62,9 @@ func TestDiagnosticsExposePreviewCountersWithoutPaths(t *testing.T) {
 			t.Fatalf("diagnostics missing %q: %s", key, rec.Body.String())
 		}
 	}
-	if payload.Previews["tiles_built"] < 1 || payload.Previews["cache_hits"] < 1 {
+	// The upload builds the preview and its tile from one decode, so both
+	// TileFor calls are cache hits instead of tile builds.
+	if payload.Previews["cache_hits"] < 2 || payload.Previews["tiles_built"] != 0 {
 		t.Fatalf("diagnostics counters did not move: %s", rec.Body.String())
 	}
 	if payload.Previews["failures"] != 0 {
