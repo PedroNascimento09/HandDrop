@@ -22,7 +22,11 @@ func TestDirectLinkWaitingCardNamesTheNetwork(t *testing.T) {
 			w.send.scanned = false
 		}
 		if pane.name == "receive" && w.receive != nil {
+			// Waiting means nothing has arrived yet: with a batch staged the
+			// pane shows the save card instead of the code.
 			w.receive.scanned = false
+			w.receive.files = nil
+			w.receive.thumbs = nil
 		}
 		frame := proofFrame(t, w, 1000, 680, 1)
 		var texts []string

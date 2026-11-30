@@ -45,10 +45,6 @@ const (
 	cardRadius   = 16
 	buttonRadius = 9
 	chipRadius   = 999
-	// buttonHeight is the save stack's height. The receive card measures its
-	// buttons up from the pane bottom with it, so Save stays on screen when the
-	// window is short.
-	buttonHeight = 48
 	tapHeight    = 44
 
 	// qrSide is the printed code's edge in design units.
@@ -1022,6 +1018,11 @@ func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, request *req
 		return
 	}
 
+	if len(request.files) > 0 {
+		w.saveCard(hdc, box, state, request, busy)
+		return
+	}
+
 	card := rect{box.left, box.top + 6, box.left + 332, box.top + 426}
 	raisedPanel(hdc, card, white, rule, 18)
 	drawText(hdc, "SCAN WITH YOUR PHONE", rect{card.left + 36, card.top + 20, card.right - 36, card.top + 38},
@@ -1046,115 +1047,6 @@ func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, request *req
 
 	column := rect{card.right + 44, box.top + 10, box.right, box.bottom}
 	fill(hdc, rect{column.left, column.top + 6, column.left + 22, column.top + 8}, accent)
-	if len(request.files) > 0 {
-		header := "READY TO SAVE"
-		var total int64
-		for _, file := range request.files {
-			total += file.Size
-		}
-		if total > 0 {
-			header += " · " + humanSize(total)
-		}
-		drawText(hdc, header, rect{column.left + 30, column.top, column.right, column.top + 18}, w.fonts.monoBold, accent,
-			dtSingleLine|dtVCenter|dtNoPrefix)
-		drawText(hdc, fmt.Sprintf("%d %s from your phone", len(request.files), plural(len(request.files), "photo", "photos")),
-			rect{column.left, column.top + 26, column.right, column.top + 68}, w.fonts.lead, ink,
-			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-
-		// A contact sheet makes the save decision concrete. The tiles are
-		// already-capped loopback previews, never the originals, and they are
-		// reserved even while loading so the list and buttons do not jump.
-		thumbSide := int32(84)
-		thumbGap := int32(10)
-		thumbTop := column.top + 78
-		for i := 0; i < 3; i++ {
-			tile := rect{column.left + int32(i)*(thumbSide+thumbGap), thumbTop,
-				column.left + int32(i)*(thumbSide+thumbGap) + thumbSide, thumbTop + thumbSide}
-			panel(hdc, tile, paper, rule, 10)
-			if i < len(request.thumbs) && request.thumbs[i] != nil {
-				drawFrame(hdc, request.thumbs[i], tile.left+2, tile.top+2, thumbSide-4)
-			} else {
-				drawText(hdc, "PHOTO", rect{tile.left, tile.top, tile.right, tile.bottom}, w.fonts.monoBold, muted,
-					dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
-			}
-		}
-
-		buttonWidth := column.right - column.left
-		if buttonWidth > 220 {
-			buttonWidth = 220
-		}
-		buttonRight := column.left + buttonWidth
-
-		start := receiveStartFolder(request, state)
-		// Both states start at the same line and keep Save / Confirm in the
-		// same place: opening the destination card fills the gap above the
-		// buttons instead of moving them.
-		stackTop := thumbTop + thumbSide + 14
-		var ignoreTop int32
-		note := ""
-
-		if request.reviewing {
-			// Step two: the destination, in full, before anything is copied.
-			// The trail is the quick read; the exact path is the receipt.
-			card := rect{column.left, stackTop, buttonRight, stackTop + 96}
-			saveTop := card.bottom + 12
-			ignoreTop = saveTop + buttonHeight + 8
-			panel(hdc, card, white, rule, 12)
-			drawText(hdc, "SAVE TO", rect{card.left + 16, card.top + 10, card.right - 90, card.top + 28},
-				w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
-			change := rect{card.right - 16 - 74, card.top + 8, card.right - 16, card.top + 40}
-			if request.choosing {
-				drawText(hdc, "Choosing…", change, w.fonts.small, muted, dtSingleLine|dtVCenter|dtCenter|dtEndEllipse|dtNoPrefix)
-			} else {
-				w.button(hdc, "receive:change", change, "Change", false)
-			}
-			trail := folderTrail(start, homeFolder())
-			if trail == "" {
-				trail = "Choose a folder"
-			}
-			drawText(hdc, trail, rect{card.left + 16, card.top + 44, card.right - 16, card.top + 66}, w.fonts.body,
-				ink, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-			exact := folderTail(start, 30)
-			if exact == "" {
-				exact = "No folder chosen yet"
-			}
-			drawText(hdc, exact, rect{card.left + 16, card.top + 68, card.right - 16, card.top + 88}, w.fonts.small,
-				muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-			w.button(hdc, "receive:confirm", rect{column.left, saveTop, buttonRight, saveTop + buttonHeight}, "Confirm", true)
-			w.button(hdc, "receive:discard", rect{column.left, ignoreTop, buttonRight, ignoreTop + buttonHeight}, "Ignore", false)
-			note = "Confirm to save these photos here."
-		} else {
-			y := stackTop
-			shown := len(request.files)
-			if shown > 3 {
-				shown = 3
-			}
-			for i := 0; i < shown; i++ {
-				if i == 2 && len(request.files) > 3 {
-					drawText(hdc, fmt.Sprintf("and %d more", len(request.files)-2), rect{column.left, y, column.right, y + 22},
-						w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtNoPrefix)
-					break
-				}
-				drawText(hdc, filename(request.files[i].Name), rect{column.left, y, column.right, y + 22}, w.fonts.small, inkSoft,
-					dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-				y += 24
-			}
-			saveTop := y + 16
-			ignoreTop = saveTop + buttonHeight + 8
-			w.button(hdc, "receive:save", rect{column.left, saveTop, buttonRight, saveTop + buttonHeight}, "Save", true)
-			w.button(hdc, "receive:discard", rect{column.left, ignoreTop, buttonRight, ignoreTop + buttonHeight}, "Ignore", false)
-			note = "Nothing has been saved to this PC yet."
-		}
-
-		zipTop := ignoreTop + buttonHeight + 12
-		drawText(hdc, "One ZIP file", rect{column.left, zipTop, column.left + 104, zipTop + 24}, w.fonts.body, inkSoft,
-			dtSingleLine|dtVCenter|dtNoPrefix)
-		w.switchButton(hdc, "receive:zip", rect{column.left + 112, zipTop, column.left + 158, zipTop + 24}, request.zip)
-		drawText(hdc, note, rect{column.left, zipTop + 30, column.right, zipTop + 50}, w.fonts.small, muted,
-			dtSingleLine|dtVCenter|dtNoPrefix)
-		return
-	}
-
 	drawText(hdc, "WAITING FOR YOUR PHONE", rect{column.left + 30, column.top, column.right, column.top + 18}, w.fonts.monoBold, accent,
 		dtSingleLine|dtVCenter|dtNoPrefix)
 	drawText(hdc, "The code is\nready.", rect{column.left, column.top + 30, column.right, column.top + 98}, w.fonts.lead, ink,
@@ -1163,6 +1055,147 @@ func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, request *req
 		rect{column.left, column.top + 110, column.right - 30, column.top + 148}, w.fonts.body, muted, dtWordBreak|dtNoPrefix)
 
 	w.arrivals(hdc, rect{column.left, column.top + 180, column.right, box.bottom}, state)
+}
+
+// saveCard is the foreground card that books a phone batch. While photos wait
+// it is the only thing drawn on the pane, so there is one decision to make and
+// nothing competes with it. Both steps keep the card, the header and the
+// buttons in the same place; only the band under the thumbnails changes, from
+// the names that arrived to the folder they will go to.
+func (w *Window) saveCard(hdc uintptr, box rect, state snapshot, request *request, busy string) {
+	const cardWidth, cardHeight = 436, 460
+	left := box.left + (box.right-box.left-cardWidth)/2
+	if left+cardWidth > box.right-16 {
+		left = box.right - 16 - cardWidth
+	}
+	if left < box.left+16 {
+		left = box.left + 16
+	}
+	top := box.top + (box.bottom-box.top-cardHeight)/2
+	if top < box.top+18 {
+		top = box.top + 18
+	}
+	card := rect{left, top, left + cardWidth, top + cardHeight}
+	raisedPanel(hdc, card, paper2, ruleStrong, 18)
+
+	var total int64
+	for _, file := range request.files {
+		total += file.Size
+	}
+	header := "READY TO SAVE"
+	if total > 0 {
+		header += " · " + humanSize(total)
+	}
+	fill(hdc, rect{card.left + 24, card.top + 21, card.left + 46, card.top + 23}, accent)
+	drawText(hdc, header, rect{card.left + 56, card.top + 12, card.right - 24, card.top + 32},
+		w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
+	drawText(hdc, fmt.Sprintf("%d %s from your phone", len(request.files), plural(len(request.files), "photo", "photos")),
+		rect{card.left + 24, card.top + 36, card.right - 24, card.top + 70}, w.fonts.lead, ink,
+		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+
+	// Contact sheet: three capped loopback previews, reserved before the bytes
+	// arrive so the card never jumps while they load.
+	const thumbSide, thumbGap = 108, 12
+	thumbLeft := card.left + (cardWidth-(3*thumbSide+2*thumbGap))/2
+	thumbTop := card.top + 86
+	for i := 0; i < 3; i++ {
+		tile := rect{thumbLeft + int32(i)*(thumbSide+thumbGap), thumbTop,
+			thumbLeft + int32(i)*(thumbSide+thumbGap) + thumbSide, thumbTop + thumbSide}
+		panel(hdc, tile, paper, rule, 12)
+		if i < len(request.thumbs) && request.thumbs[i] != nil {
+			drawFrame(hdc, request.thumbs[i], tile.left+2, tile.top+2, thumbSide-4)
+		} else {
+			drawText(hdc, "PHOTO", rect{tile.left, tile.top, tile.right, tile.bottom}, w.fonts.monoBold, muted,
+				dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+		}
+	}
+
+	fill(hdc, rect{card.left + 24, card.top + 204, card.right - 24, card.top + 205}, rule)
+
+	bandTop := card.top + 214
+	locked := busy != ""
+	if request.reviewing {
+		// Step two: where the photos land, in full, before anything is copied.
+		start := reviewFolder(request, state)
+		drawText(hdc, "SAVE TO", rect{card.left + 24, bandTop, card.right - 140, bandTop + 16},
+			w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
+		change := rect{card.right - 24 - 92, bandTop - 2, card.right - 24, bandTop + 42}
+		switch {
+		case request.choosing:
+			drawText(hdc, "Choosing…", change, w.fonts.small, muted,
+				dtSingleLine|dtVCenter|dtCenter|dtEndEllipse|dtNoPrefix)
+		case locked:
+			panel(hdc, change, paper, rule, buttonRadius)
+			drawText(hdc, "Change", change, w.fonts.body, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+		default:
+			w.button(hdc, "receive:change", change, "Change", false)
+		}
+		trail := folderTrail(start, homeFolder())
+		if trail == "" {
+			trail = "Choose a folder"
+		}
+		drawText(hdc, trail, rect{card.left + 24, bandTop + 18, change.left - 12, bandTop + 40}, w.fonts.body,
+			ink, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+		exact := folderTail(start, 34)
+		if exact == "" {
+			exact = "No folder chosen yet"
+		}
+		drawText(hdc, exact, rect{card.left + 24, bandTop + 42, change.left - 12, bandTop + 60}, w.fonts.small,
+			muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+	} else {
+		// Two names say what arrived without turning the card into a list;
+		// the rest is a count, and the tiles already show the pictures.
+		shown := len(request.files)
+		if shown > 2 {
+			shown = 2
+		}
+		y := bandTop
+		for i := 0; i < shown; i++ {
+			drawText(hdc, filename(request.files[i].Name), rect{card.left + 24, y, card.right - 24, y + 20}, w.fonts.small,
+				inkSoft, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+			y += 20
+		}
+		if len(request.files) > shown {
+			drawText(hdc, fmt.Sprintf("and %d more", len(request.files)-shown), rect{card.left + 24, y, card.right - 24, y + 20},
+				w.fonts.small, muted, dtSingleLine|dtVCenter|dtNoPrefix)
+		}
+	}
+
+	// Save and Confirm share one place, so the second step is a change of what
+	// the card says, not a new card to read.
+	saveTop := card.top + 282
+	save := rect{card.left + 24, saveTop, card.right - 24, saveTop + tapHeight}
+	ignore := rect{save.left, saveTop + 52, save.right, saveTop + 52 + tapHeight}
+	action, label := "receive:save", "Save"
+	if request.reviewing {
+		action, label = "receive:confirm", "Confirm"
+	}
+	if locked {
+		// The card keeps its shape while the save runs: the buttons stop being
+		// hotspots but stay where they were, so nothing jumps under the hand.
+		panel(hdc, save, paper3, rule, buttonRadius)
+		drawText(hdc, label, rect{save.left + 10, save.top, save.right - 10, save.bottom}, w.fonts.bodyBold, muted,
+			dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+		panel(hdc, ignore, paper2, rule, buttonRadius)
+		drawText(hdc, "Ignore", rect{ignore.left + 10, ignore.top, ignore.right - 10, ignore.bottom}, w.fonts.bodyBold,
+			muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+	} else {
+		w.button(hdc, action, save, label, true)
+		w.button(hdc, "receive:discard", ignore, "Ignore", false)
+	}
+
+	zipTop := card.top + 390
+	drawText(hdc, "One ZIP file", rect{card.left + 24, zipTop, card.left + 150, zipTop + 24}, w.fonts.body, inkSoft,
+		dtSingleLine|dtVCenter|dtNoPrefix)
+	w.switchButton(hdc, "receive:zip", rect{card.left + 158, zipTop, card.left + 204, zipTop + 24}, request.zip)
+
+	note := "Nothing is copied until you confirm the folder."
+	if request.reviewing {
+		note = "Confirm copies these photos into the folder above."
+	}
+
+	drawText(hdc, note, rect{card.left + 24, card.top + 420, card.right - 24, card.top + 440}, w.fonts.small, muted,
+		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 }
 
 // arrivals is the "Received photos" card. Every row reserves its thumbnail,

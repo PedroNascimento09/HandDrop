@@ -81,6 +81,15 @@ func homeFolder() string {
 	return homePath
 }
 
+// reviewFolder is the folder the destination card shows: what Change picked,
+// or where the card started when nothing has been picked yet.
+func reviewFolder(request *request, state snapshot) string {
+	if request != nil && request.chosen != "" {
+		return request.chosen
+	}
+	return receiveStartFolder(request, state)
+}
+
 // receiveStartFolder is where the destination card starts: the folder the code
 // was opened with, then the saved preference, then the send folder.
 func receiveStartFolder(request *request, state snapshot) string {
