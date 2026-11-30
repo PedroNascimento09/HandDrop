@@ -22,6 +22,7 @@ import (
 	"flag"
 	"fmt"
 	"image"
+	"image/draw"
 	"image/png"
 	"io"
 	"math"
@@ -128,6 +129,7 @@ func main() {
 	resizeHeight := flag.Int("height", 0, "resize the window to this many design units tall")
 	clickX := flag.Int("click-x", 0, "click this design-unit x before the shot")
 	clickY := flag.Int("click-y", 0, "click this design-unit y before the shot")
+	pinDemo := flag.String("pin-demo", "", "drive the live window into the PIN editor and write its PNGs here")
 	var drops pathsFlag
 	flag.Var(&drops, "drop", "file or folder to drop on the window (repeatable)")
 	var folders pathsFlag
@@ -152,8 +154,8 @@ func main() {
 	}
 
 	all := append(append([]string{}, drops...), folders...)
-	if len(all) == 0 {
-		fmt.Fprintln(os.Stderr, "hdprobe: pass at least one -drop or -folder")
+	if len(all) == 0 && *pinDemo == "" {
+		fmt.Fprintln(os.Stderr, "hdprobe: pass at least one -drop, -folder or -pin-demo")
 		os.Exit(2)
 	}
 
@@ -164,6 +166,14 @@ func main() {
 	}
 	appPID := windowPID(window)
 	pass("window: hwnd=%d pid=%d", window, appPID)
+
+	if *pinDemo != "" {
+		if err := checkPinDialog(window, *pinDemo, pass, fail); err != nil {
+			fail("pin demo: %v", err)
+		}
+		finish(failures)
+		return
+	}
 
 	// A window that is not per-monitor DPI aware is drawn at 96 DPI and then
 	// stretched by the compositor, which is what makes small text soft on a
@@ -321,6 +331,212 @@ func main() {
 	}
 
 	finish(failures)
+}
+
+// checkPinDialog drives the running window into the PIN editor with posted
+// mouse messages at the rectangles its own layout recorded, captures the live
+// frames, and checks what only a live window can show: the card is painted, the
+// footer stays untouched, a click on the pane behind it is swallowed, and
+// Cancel puts the window back on exactly the pixels it had before.
+func checkPinDialog(window syscall.Handle, dir string, pass, fail func(string, ...any)) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	if err := resizeWindow(window, designWidth, designHeight); err != nil {
+		return err
+	}
+	procShowWindow.Call(uintptr(window), 1)
+	time.Sleep(400 * time.Millisecond)
+
+	zoom, err := windowZoom(window)
+	if err != nil {
+		return err
+	}
+	shot := func(name string) (*image.RGBA, error) {
+		path := filepath.Join(dir, name)
+		if err := captureWindow(window, path); err != nil {
+			return nil, err
+		}
+		return readPNG(path)
+	}
+	click := func(x, y int32) error {
+		if err := clickWindow(window, x, y); err != nil {
+			return err
+		}
+		time.Sleep(400 * time.Millisecond)
+		return nil
+	}
+
+	if err := click(261, 84); err != nil { // the Settings tab
+		return err
+	}
+	before, err := shot("01-settings.png")
+	if err != nil {
+		return err
+	}
+	if err := click(416, 582); err != nil { // the row action that opens the editor
+		return err
+	}
+	open, err := shot("02-pin-dialog.png")
+	if err != nil {
+		return err
+	}
+	if err := click(414, 330); err != nil { // the ZIP switch, hidden under the card
+		return err
+	}
+	modal, err := shot("03-modal-click.png")
+	if err != nil {
+		return err
+	}
+	if err := click(518, 400); err != nil { // Cancel, inside the card
+		return err
+	}
+	after, err := shot("04-cancelled.png")
+	if err != nil {
+		return err
+	}
+
+	card := scaledRect(rect{290, 227, 710, 453}, zoom)
+	footer := scaledRect(rect{0, designHeight - 58, designWidth, designHeight}, zoom)
+
+	if changed, _ := regionDiff(before, open, card); changed < 20000 {
+		fail("pin demo: the dialog only repainted %d pixels of its card", changed)
+	} else {
+		pass("pin demo: the dialog card is painted over the settings pane (%d pixels changed)", changed)
+	}
+	if changed, worst := regionDiff(before, open, footer); changed != 0 {
+		fail("pin demo: the dialog touched the footer band (%d pixels, worst channel delta %d)", changed, worst)
+	} else {
+		pass("pin demo: the footer band is pixel-identical with the editor open")
+	}
+	if changed, _ := regionDiff(open, modal, footer); changed != 0 {
+		fail("pin demo: a click outside the buttons changed the frame (%d pixels)", changed)
+	} else if changed, _ := regionDiff(open, modal, scaledRect(rect{0, 0, designWidth, designHeight}, zoom)); changed > 0 {
+		fail("pin demo: the modal click was not swallowed (%d pixels changed)", changed)
+	} else {
+		pass("pin demo: a click on the switch hidden under the card changed nothing")
+	}
+	if changed, worst := regionDiff(before, after, scaledRect(rect{0, 0, designWidth, designHeight}, zoom)); changed != 0 {
+		fail("pin demo: Cancel left %d pixels changed from the frame before the editor opened (worst delta %d)", changed, worst)
+	} else {
+		pass("pin demo: Cancel restored the settings pane pixel for pixel")
+	}
+	boxes := scaledRect(rect{337, 311, 679, 359}, zoom)
+	if borders, ink := boxRow(open, boxes, zoom); borders < 12 || ink < 800 {
+		fail("pin demo: the six-box row shows %d borders and %d ink pixels", borders, ink)
+	} else {
+		pass("pin demo: six boxes drawn inside the card (%d borders, %d ink pixels)", borders, ink)
+	}
+
+	// Leave the window on the pane it was found on.
+	if err := click(68, 84); err != nil {
+		return err
+	}
+	return nil
+}
+
+func scaledRect(box rect, zoom float64) rect {
+	return rect{
+		left:   int32(float64(box.left)*zoom + 0.5),
+		top:    int32(float64(box.top)*zoom + 0.5),
+		right:  int32(float64(box.right)*zoom + 0.5),
+		bottom: int32(float64(box.bottom)*zoom + 0.5),
+	}
+}
+
+func readPNG(path string) (*image.RGBA, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	source, err := png.Decode(file)
+	if err != nil {
+		return nil, err
+	}
+	bounds := source.Bounds()
+	picture := image.NewRGBA(image.Rect(0, 0, bounds.Dx(), bounds.Dy()))
+	draw.Draw(picture, picture.Bounds(), source, bounds.Min, draw.Src)
+	return picture, nil
+}
+
+// regionDiff counts how many pixels of box differ between two frames and how
+// far the worst channel drifted, so a check can tell "nothing changed" from
+// "changed by an antialiased edge".
+func regionDiff(a, b *image.RGBA, box rect) (changed, worst int) {
+	for y := box.top; y < box.bottom; y++ {
+		if y < 0 || int(y) >= a.Bounds().Dy() || int(y) >= b.Bounds().Dy() {
+			continue
+		}
+		for x := box.left; x < box.right; x++ {
+			if x < 0 || int(x) >= a.Bounds().Dx() || int(x) >= b.Bounds().Dx() {
+				continue
+			}
+			ao, bo := a.PixOffset(int(x), int(y)), b.PixOffset(int(x), int(y))
+			delta := 0
+			for channel := 0; channel < 3; channel++ {
+				d := int(a.Pix[ao+channel]) - int(b.Pix[bo+channel])
+				if d < 0 {
+					d = -d
+				}
+				if d > delta {
+					delta = d
+				}
+			}
+			if delta > 3 {
+				changed++
+			}
+			if delta > worst {
+				worst = delta
+			}
+		}
+	}
+	return changed, worst
+}
+
+// boxRow measures the six-box row against the card it sits on: how much ink the
+// band carries, and how many separate vertical borders a line through the boxes
+// crosses. Six boxes have twelve edges, so twelve runs is the shape the live
+// window has to show; a card that failed to paint, or a single long field, does
+// not reach it.
+func boxRow(picture *image.RGBA, box rect, zoom float64) (borders, ink int) {
+	if box.left >= box.right || box.top >= box.bottom {
+		return 0, 0
+	}
+	x0, y0 := int(box.left), int(box.top)
+	if x0 >= picture.Bounds().Dx() || y0 >= picture.Bounds().Dy() || y0 < 8 {
+		return 0, 0
+	}
+	if y0 < 6 {
+		return 0, 0
+	}
+	offset := picture.PixOffset(x0+4, y0-6)
+	br, bg, bb := int(picture.Pix[offset]), int(picture.Pix[offset+1]), int(picture.Pix[offset+2])
+	isInk := func(x, y int) bool {
+		o := picture.PixOffset(x, y)
+		dr, dg, db := int(picture.Pix[o])-br, int(picture.Pix[o+1])-bg, int(picture.Pix[o+2])-bb
+		return dr*dr+dg*dg+db*db > 1600
+	}
+	for y := box.top; y < box.bottom && int(y) < picture.Bounds().Dy(); y++ {
+		for x := box.left; x < box.right && int(x) < picture.Bounds().Dx(); x++ {
+			if isInk(int(x), int(y)) {
+				ink++
+			}
+		}
+	}
+	line := box.top + (box.bottom-box.top)/2
+	if line < 0 || int(line) >= picture.Bounds().Dy() {
+		return 0, ink
+	}
+	run := false
+	for x := box.left; x < box.right && int(x) < picture.Bounds().Dx(); x++ {
+		here := isInk(int(x), int(line))
+		if here && !run {
+			borders++
+		}
+		run = here
+	}
+	return borders, ink
 }
 
 func finish(failures int) {

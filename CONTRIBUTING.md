@@ -72,6 +72,10 @@ It prints the config path, the save folder and whether it is writable, the port
 and whether something else owns it, the LAN address HandDrop would put in the
 QR, and the log path. It starts nothing and changes nothing.
 
+## Driving the live window
+
+`tools/hdprobe -pin-demo docs/proofs/pin-dialog` posts real mouse messages at the rectangles the window's own layout recorded, so the PIN editor can be reached without anyone touching the mouse. It writes four PNGs of the running window and fails unless the dialog card is painted, the footer stays untouched, a click on the pane behind the card is swallowed, and Cancel restores the settings pane pixel for pixel. Run it against the installed build after changing the window; the frames in `docs/proofs/pin-dialog` are its output.
+
 ## Before you open a pull request
 
 ```bash
