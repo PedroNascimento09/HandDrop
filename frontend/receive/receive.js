@@ -122,6 +122,44 @@
     el.thumbs.textContent = '';
   };
 
+  // A tile is about 80 px wide. A phone photo is often 12 MP, and letting the
+  // browser paint it into an <img> decodes and keeps a full 4000×3000 frame
+  // (about 48 MB) for every tile: six of them are a quarter of a gigabyte on a
+  // screen that shows six squares. Decoding once at the tile's own size keeps
+  // the grid identical on screen and spends a fraction of the time and memory,
+  // which is what makes a fifty-photo selection feel instant instead of heavy.
+  const TILE = 256;
+
+  const paintTile = async (figure, file) => {
+    const label = file.name || 'Photo';
+    if (typeof createImageBitmap === 'function') {
+      try {
+        const bitmap = await createImageBitmap(file, { resizeWidth: TILE, resizeQuality: 'high' });
+        const canvas = document.createElement('canvas');
+        canvas.width = TILE;
+        canvas.height = TILE;
+        const context = canvas.getContext('2d');
+        const scale = Math.max(TILE / bitmap.width, TILE / bitmap.height);
+        const width = bitmap.width * scale;
+        const height = bitmap.height * scale;
+        context.drawImage(bitmap, (TILE - width) / 2, (TILE - height) / 2, width, height);
+        bitmap.close();
+        canvas.setAttribute('role', 'img');
+        canvas.setAttribute('aria-label', label);
+        figure.append(canvas);
+        return;
+      } catch {
+        // A browser without scaled decoding still gets the plain element.
+      }
+    }
+    const img = document.createElement('img');
+    img.alt = label;
+    const url = URL.createObjectURL(file);
+    state.objects.push(url);
+    img.src = url;
+    figure.append(img);
+  };
+
   const renderThumbs = () => {
     clearThumbs();
 
@@ -129,13 +167,10 @@
     const shown = files.slice(0, 6);
     for (const file of shown) {
       const figure = document.createElement('figure');
-      const img = document.createElement('img');
-      img.alt = file.name || 'Photo';
-      const url = URL.createObjectURL(file);
-      state.objects.push(url);
-      img.src = url;
-      figure.append(img);
+      // The square is reserved before its pixels exist, so the grid and the
+      // Send button never jump under the thumb.
       el.thumbs.append(figure);
+      paintTile(figure, file);
     }
     if (files.length > shown.length) {
       const more = document.createElement('figure');

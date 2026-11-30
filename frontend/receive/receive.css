@@ -302,7 +302,8 @@ button:disabled {
   background: var(--paper);
 }
 
-.thumbs img {
+.thumbs img,
+.thumbs canvas {
   display: block;
   width: 100%;
   height: 100%;

@@ -14,6 +14,7 @@ HandDrop keeps every original byte for byte. These are the boundaries around tha
 - **Previews never replace originals.** JPEG, PNG, GIF and HEIC/HEIF previews are generated lazily in the app's temporary cache, never beside the original: a 2048 px JPEG for the viewer and a separate 320 px tile for the Received photos list. The list falls back to the large preview if a tile cannot be built, and a missing tile is never replaced by the original.
 - **HEIC stays HEIC.** A HEIC photo also gets a full-resolution JPEG for the phone's display and gallery, so Android does not save the embedded thumbnail; the `.heic` original stays untouched. A conversion failure never replaces or deletes the original; the page falls back to a clear placeholder.
 - **Previews are bounded.** Phone previews are capped at four files, 3 MB each and 6 MB total. Above 24 MB of originals the save sheet shows one image at a time to protect phone memory.
+- **The confirm grid decodes at tile size.** Before sending, the phone decodes each pick once at 256 px and crops it to the square instead of painting a full-resolution frame per tile: six 12 MP photos hold about 1.6 MB of bitmaps instead of 290 MB. The crop is the same one `object-fit: cover` produced, and a browser without scaled decoding falls back to the plain element.
 
 ## The Received photos list
 
