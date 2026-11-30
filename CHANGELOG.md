@@ -5,6 +5,30 @@ semantic versioning.
 
 ## [Unreleased]
 
+## [1.2.9.2] - 2026-11-30
+
+### Fixed
+
+- **A file name could stop a request.** `storage.SafeBase` truncated long names to keep their extension, and a name that was almost all extension (`0.` followed by 120 zeros) made that arithmetic go negative — a slice panic on upload. The name is now capped without the extension when there is no room for both, and a trailing dot is removed so Windows cannot store a different name than the one the server recorded. Found by the new `FuzzSafeBase`.
+- **A malformed checksum list blamed the download.** `update.checksumFor` accepted any 64-character field, so a release file with a stray character reported “the installer checksum does not match” instead of saying the list was unusable. It now validates hexadecimal. Found by the new `FuzzChecksumFor`.
+- **The update test no longer fails on a healthy build.** Windows Defender can hold a freshly written `.exe` for a moment, and the temporary directory then failed to clean up. The fixture is removed with a short retry.
+
+### Changed
+
+- **One PIN budget, everywhere.** `/api/pin` and `/api/security/pin` used a second limiter with its own threshold, so a phone could spend five tries on a code and another six on the PIN door inside the same two minutes. Both now spend from the same per-phone allowance as the QR gates, and a refusal says how many tries are left or how long the cooldown lasts.
+- **One number per build, checked by the build.** `version.Version` now carries a comment saying what it is (the last released number, which the manifests and a tag test depend on) and what a local build does — `build-installer.sh` stamps it with `-X`, so the window, `/health` and the installer name agree within a build. The installer is built as `1.2.9.2`.
+- **`/health` stops advertising the build.** The version is now returned only to loopback callers; a phone on the Wi-Fi still gets the machine's name, which mDNS already announces.
+- **The phone stops polling in the background.** The liveness timer pauses while the page is hidden and backs off to 30 seconds after a failed answer, returning to six on the first good one.
+- **Release archives are reproducible.** The build uses `-trimpath` and archive entries carry the commit timestamp, so two builds of one commit match.
+- **Documentation caught up.** `docs/architecture.md` now lists the packages that grew after it was written and says the window is native, not a browser; the gallery page is linked from the README.
+- **The window's painter is five files instead of one.** `appui_windows_paint.go` had grown to 2,323 lines holding every pane, dialog and primitive. It is now the frame setup (`paint`), the drawing kit (`kit`), the panes (`panes`), the controls (`controls`) and the dialogs (`dialogs`) — no logic changed, only where it lives.
+- **The design proofs can be rendered again.** `go test ./internal/appui -tags proofs -run TestLookProofs` writes `docs/proofs/redesign`, which the repository tracked but could not reproduce: the generator had been a throwaway test.
+- **The palette cannot drift in silence.** A test reads `frontend/tokens.css` and compares the colours the window installs against it, in both rooms and within a small tolerance, so a colour changed for the phone cannot leave the window behind.
+- **The runtime keeps its threads.** `runServe` pinned GOMAXPROCS to four; a 12 MP decode benchmarks at 72.7 ms both at four and at eight, so the cap bought nothing and took CPU from the preview pool, the zipper and the GC.
+- **Input edges are fuzzed.** Three targets now run on every push: the client-supplied file name, the bytes that decide a file's type, and the release checksum list.
+
+## [1.2.9.1] - 2026-11-30
+
 ### Added
 
 - **A close button on the phone, after receiving.** The Receive tab and the save screen of a QR drop now end with **Close page**. A tab the browser owns cannot be closed by a script, so the page tries `window.close()` and, when that is refused, replaces the site with a blank page: HandDrop leaves the screen and the browser stays exactly where it was, with no back entry that returns to it.

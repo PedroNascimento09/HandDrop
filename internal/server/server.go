@@ -89,7 +89,6 @@ type Server struct {
 	// so the test that proves they refuse foreign callers can walk the real
 	// list instead of a copy that rots.
 	localRoutes []string
-	guard       *limiter
 	pinGuard    *pinAttempts
 	// attemptSecret signs the per-phone attempt cookie so a client cannot mint
 	// a fresh identity for every guess. It is never exposed to clients.
@@ -174,7 +173,6 @@ func New(cfg config.Config, sess *session.Session, store *storage.Store, trusted
 			Note:      "Direct Wi-Fi is available in the Windows app.",
 		},
 		tempDir:  tempDir,
-		guard:    newLimiter(),
 		pinGuard: newPINAttempts(),
 	}
 	s.attemptSecret = make([]byte, 32)

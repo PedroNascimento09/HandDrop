@@ -7,75 +7,12 @@ import (
 	"time"
 )
 
-type limiter struct {
-	mu       sync.Mutex
-	attempts map[string]*bucket
-}
-
-type bucket struct {
-	count int
-	until time.Time
-	last  time.Time
-}
-
-func newLimiter() *limiter {
-	return &limiter{attempts: make(map[string]*bucket)}
-}
-
-func (l *limiter) allow(key string) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	now := time.Now()
-	if len(l.attempts) > 512 {
-		for candidate, bucket := range l.attempts {
-			if now.Sub(bucket.last) > 2*time.Minute {
-				delete(l.attempts, candidate)
-			}
-		}
-		if len(l.attempts) > 1024 {
-			var oldestKey string
-			var oldest time.Time
-			for candidate, bucket := range l.attempts {
-				if oldestKey == "" || bucket.last.Before(oldest) {
-					oldestKey = candidate
-					oldest = bucket.last
-				}
-			}
-			if oldestKey != "" {
-				delete(l.attempts, oldestKey)
-			}
-		}
-	}
-
-	entry, ok := l.attempts[key]
-	if !ok {
-		entry = &bucket{last: now}
-		l.attempts[key] = entry
-	}
-	entry.last = now
-
-	if now.Before(entry.until) {
-		return false
-	}
-
-	entry.count++
-	if entry.count > 5 {
-		entry.count = 0
-		entry.until = now.Add(2 * time.Minute)
-		return false
-	}
-	return true
-}
-
-func (l *limiter) reset(key string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	delete(l.attempts, key)
-}
-
-// pinAttempts is a per-phone budget. It is deliberately separate from the
-// code stores: five wrong PINs block that phone for a short cooldown, while
-// every other phone and the owner's PIN remain untouched.
+// pinAttempts is the one and only PIN budget. Every door that accepts a PIN —
+// /api/pin and /api/security/pin as well as each QR code — spends from the
+// same per-phone allowance with the same cooldown, so "five wrong tries"
+// means the same thing wherever the person taps. It is deliberately separate
+// from the code stores: five wrong PINs block that phone for a short cooldown,
+// while every other phone and the owner's PIN remain untouched.
 const (
 	maxPINAttempts   = 5
 	pinBlockDuration = 2 * time.Minute
@@ -144,6 +81,11 @@ func (p *pinAttempts) fail(key string) (blocked bool, left int, retryAfter time.
 	if entry.failures >= maxPINAttempts {
 		entry.failures = 0
 		entry.blockedUntil = now.Add(pinBlockDuration)
+		// The fifth wrong try is itself the lockout: it returns a cooldown and
+		// zero tries left, so nobody has to guess whether "no tries left"
+		// still leaves one more request. Both the code gates and the PIN doors
+		// answer through this one function, which is the point of the budget
+		// being single.
 		return true, 0, pinBlockDuration
 	}
 	return false, maxPINAttempts - entry.failures, 0

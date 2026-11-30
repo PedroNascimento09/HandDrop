@@ -50,13 +50,11 @@ func main() {
 }
 
 func runServe(args []string) {
-	// A desktop hand-off does no CPU-heavy work while it waits, so there is no
-	// reason to keep one scheduler thread per core on a large machine. Four
-	// covers image work and transfers while keeping the idle runtime smaller.
-	if runtime.NumCPU() > 4 {
-		runtime.GOMAXPROCS(4)
-	}
-
+	// This used to pin the runtime to four threads "to keep idle small". The
+	// preview benchmark disagrees: one 12 MP decode costs the same 72 ms per
+	// operation at four and at eight, so the cap never made a single photo
+	// faster, while it did take CPU away from the preview pool, the zipper and
+	// the garbage collector on a large album. The runtime keeps its default.
 	cfg, err := config.Load()
 
 	flags := flag.NewFlagSet("handdrop", flag.ExitOnError)

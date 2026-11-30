@@ -179,13 +179,15 @@ go build -tags native -ldflags "-H=windowsgui" -o handdrop.exe ./cmd/handdrop
 
 ### Unreleased local builds
 
-Public releases use `vX.Y.Z` tags and are built only from a tagged commit. For testing before a release, the build can be labelled with a fourth number, for example **0.1.2.1**, without changing the public source version. That number is local: it does not get a tag, a GitHub release or a public installer.
+Public releases use `vX.Y.Z` tags and are built only from a tagged commit. For testing before a release, the build can be labelled with a fourth number without changing the public source version. The number is local: it does not get a tag, a GitHub release or a public installer.
+
+`internal/version/version.go` holds the number a plain `go build` reports, so the window, `/health` and the installer never disagree. To stamp another one:
 
 ```bash
-scripts/build-installer.sh 0.1.2.1 amd64
+scripts/build-installer.sh 1.2.9.1 amd64
 ```
 
-The installer is written to `dist/handdrop-setup_0.1.2.1_windows_amd64.exe` and its window shows **0.1.2.1**. A newer public tag (for example `v0.1.3`) still replaces the local build through the normal updater; the local label is never published as a release.
+The installer is written to `dist/handdrop-setup_1.2.9.1_windows_amd64.exe` and its window shows **1.2.9.1**. A newer public tag still replaces the local build through the normal updater; the local label is never published as a release.
 
 ## Documentation
 
@@ -199,6 +201,7 @@ The installer is written to `dist/handdrop-setup_0.1.2.1_windows_amd64.exe` and 
 | [Changelog](CHANGELOG.md) | Every release, in order |
 | [Verifying a download](docs/verifying-a-download.md) | Hash, signature and build provenance, and what each one proves |
 | [Code signing](docs/code-signing.md) | The free SignPath Foundation route, and where it stands |
+| [Saving to the gallery](docs/guardar-na-galeria.md) | Where a received photo lands on the phone, and how to keep the original |
 | [Terminal sending](docs/enviar-via-terminal.md) | The `curl` equivalent of a send |
 | [iPhone shortcut](docs/atalho-iphone.md) | A free Shortcuts workflow, no paid signing |
 

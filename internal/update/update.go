@@ -322,13 +322,31 @@ func checksumFor(body []byte, asset string) string {
 		}
 		name := strings.TrimPrefix(fields[1], "*")
 		if name == asset {
-			if len(fields[0]) == 64 {
+			if isDigest(fields[0]) {
 				return strings.ToLower(fields[0])
 			}
 			return ""
 		}
 	}
 	return ""
+}
+
+// isDigest rejects anything that is not 64 hexadecimal characters. A line with
+// a stray character used to be accepted by length alone, which turned a
+// malformed release file into "the installer checksum does not match" — a
+// message pointing at the download when the list itself was wrong.
+func isDigest(value string) bool {
+	if len(value) != 64 {
+		return false
+	}
+	for _, r := range value {
+		switch {
+		case r >= '0' && r <= '9', r >= 'a' && r <= 'f', r >= 'A' && r <= 'F':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func download(ctx context.Context, client *http.Client, raw string, limit int64) ([]byte, error) {

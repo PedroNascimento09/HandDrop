@@ -353,13 +353,17 @@ func TestPinExchangeAndRateLimit(t *testing.T) {
 
 	fresh := newHarness(t)
 	wrong, _ := json.Marshal(map[string]string{"pin": "000000"})
-	for i := 0; i < 6; i++ {
+	// Five wrong tries is the budget, and the fifth answer is the cooldown
+	// itself — the same shape the QR gates use, since both spend from one
+	// per-phone allowance.
+	for i := 0; i < 5; i++ {
 		code := fresh.request(http.MethodPost, "/api/pin", wrong, jsonHeader()).Code
-		if i < 5 && code != http.StatusUnauthorized {
-			t.Fatalf("attempt %d: expected 401, got %d", i+1, code)
+		want := http.StatusUnauthorized
+		if i == 4 {
+			want = http.StatusTooManyRequests
 		}
-		if i == 5 && code != http.StatusTooManyRequests {
-			t.Fatalf("expected 429 after six attempts, got %d", code)
+		if code != want {
+			t.Fatalf("attempt %d: expected %d, got %d", i+1, want, code)
 		}
 	}
 }
@@ -2453,36 +2457,41 @@ func TestKeepAliveAndClearReceived(t *testing.T) {
 
 func TestSecurityPinIsRateLimited(t *testing.T) {
 	h := newHarness(t)
-	for attempt := 0; attempt < 5; attempt++ {
-		body := []byte(`{"pin":"000000"}`)
+	body := []byte(`{"pin":"000000"}`)
+	for attempt := 0; attempt < 4; attempt++ {
 		if rec := h.local(http.MethodPost, "/api/security/pin", body, jsonHeader()); rec.Code != http.StatusUnauthorized {
 			t.Fatalf("attempt %d = %d", attempt+1, rec.Code)
 		}
 	}
-	body := []byte(`{"pin":"000000"}`)
 	if rec := h.local(http.MethodPost, "/api/security/pin", body, jsonHeader()); rec.Code != http.StatusTooManyRequests {
-		t.Fatalf("expected rate limit, got %d", rec.Code)
+		t.Fatalf("fifth attempt: expected the cooldown, got %d", rec.Code)
+	}
+	if rec := h.local(http.MethodPost, "/api/security/pin", body, jsonHeader()); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("after the cooldown started: expected 429, got %d", rec.Code)
 	}
 }
 
-func TestLimiterDropsStaleBuckets(t *testing.T) {
-	l := newLimiter()
-	for index := 0; index < 513; index++ {
-		if !l.allow(fmt.Sprintf("peer-%d", index)) {
-			t.Fatalf("peer %d was unexpectedly blocked", index)
-		}
+// The PIN budget is the only limiter now, so this checks that its map stays
+// bounded instead: a long-lived window must not grow one entry per phone that
+// ever tried a PIN.
+func TestPINBudgetDropsStaleEntries(t *testing.T) {
+	budget := newPINAttempts()
+	for index := 0; index < 600; index++ {
+		budget.fail(fmt.Sprintf("phone-%d", index))
 	}
-	l.mu.Lock()
-	l.attempts["old"] = &bucket{last: time.Now().Add(-3 * time.Minute)}
-	l.mu.Unlock()
-	if !l.allow("new-peer") {
-		t.Fatal("new peer was unexpectedly blocked")
-	}
-	l.mu.Lock()
-	_, stillThere := l.attempts["old"]
-	l.mu.Unlock()
+	budget.mu.Lock()
+	budget.attempts["old"] = &pinAttempt{last: time.Now().Add(-3 * pinBlockDuration)}
+	budget.mu.Unlock()
+	budget.status("one-more")
+	budget.mu.Lock()
+	_, stillThere := budget.attempts["old"]
+	size := len(budget.attempts)
+	budget.mu.Unlock()
 	if stillThere {
-		t.Fatal("stale limiter bucket was not removed")
+		t.Fatal("a stale PIN budget entry was kept")
+	}
+	if size > 601 {
+		t.Fatalf("PIN budget kept %d entries", size)
 	}
 }
 

@@ -173,13 +173,21 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleHealth is the one route a phone may call before it proves anything,
+// so it says as little as possible: that HandDrop answers, and the machine's
+// display name (which mDNS already announces). The build number is for the PC
+// itself — publishing it to the whole Wi-Fi would let anyone on the network
+// enumerate which builds are running and pick a target.
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":      true,
-		"app":     "HandDrop",
-		"version": Version,
-		"pc":      s.session.Name(),
-	})
+	payload := map[string]any{
+		"ok":  true,
+		"app": "HandDrop",
+		"pc":  s.session.Name(),
+	}
+	if s.isLocal(r) {
+		payload["version"] = Version
+	}
+	writeJSON(w, http.StatusOK, payload)
 }
 
 func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
@@ -215,9 +223,12 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePin(w http.ResponseWriter, r *http.Request) {
+	// The PIN door spends from the same per-phone budget as a QR code, so a
+	// wrong PIN here cannot buy a second set of tries by moving to another
+	// route. A blocked phone is told when to come back instead of guessing.
 	key := s.pinKey(w, r)
-	if !s.guard.allow(key) {
-		writeJSON(w, http.StatusTooManyRequests, map[string]any{"ok": false, "error": "too many attempts"})
+	if blocked, left, retryAfter := s.pinGuard.status(key); blocked {
+		writePINRequired(w, left, blocked, retryAfter)
 		return
 	}
 
@@ -230,11 +241,12 @@ func (s *Server) handlePin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !s.session.Authorize("", body.Pin) {
-		writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "invalid pin"})
+		blocked, left, retryAfter := s.pinGuard.fail(key)
+		writePINRequired(w, left, blocked, retryAfter)
 		return
 	}
 
-	s.guard.reset(key)
+	s.pinGuard.reset(key)
 	s.setSessionCookie(w)
 
 	id := s.trust.Issue(s.session.Token())
@@ -254,8 +266,8 @@ func (s *Server) handlePin(w http.ResponseWriter, r *http.Request) {
 // needs the answer, and the actual save route remains loopback-only.
 func (s *Server) handleSecurityPIN(w http.ResponseWriter, r *http.Request) {
 	key := s.pinKey(w, r)
-	if !s.guard.allow(key) {
-		writeJSON(w, http.StatusTooManyRequests, map[string]any{"ok": false, "error": "too many attempts"})
+	if blocked, left, retryAfter := s.pinGuard.status(key); blocked {
+		writePINRequired(w, left, blocked, retryAfter)
 		return
 	}
 	var body struct {
@@ -266,10 +278,11 @@ func (s *Server) handleSecurityPIN(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.session.Authorize("", body.Pin) {
-		writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "invalid pin"})
+		blocked, left, retryAfter := s.pinGuard.fail(key)
+		writePINRequired(w, left, blocked, retryAfter)
 		return
 	}
-	s.guard.reset(key)
+	s.pinGuard.reset(key)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 

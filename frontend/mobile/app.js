@@ -139,6 +139,24 @@
     state.token = token;
   };
 
+  // The server explains a refusal now: how many tries are left, or how long
+  // this phone is in its cooldown. Repeating "wrong PIN" while the door is
+  // already shut only invites more guessing.
+  const pinMessage = (body) => {
+    if (body && body.blocked) {
+      const seconds = Number(body.retry_after) || 0;
+      if (seconds > 0) {
+        const minutes = Math.floor(seconds / 60);
+        const rest = String(seconds % 60).padStart(2, '0');
+        return `Too many tries. Try again in ${minutes}:${rest}.`;
+      }
+      return 'Too many tries. Try again in a couple of minutes.';
+    }
+    const left = body && Number(body.attempts_left);
+    if (left > 0) return `Wrong PIN. ${left} ${left === 1 ? 'try' : 'tries'} left.`;
+    return 'Wrong PIN. Check Settings → Security on the PC.';
+  };
+
   const requirePin = (message) => {
     saveToken('');
     el.tabs.classList.add('hidden');
@@ -161,9 +179,38 @@
       if (status !== 200) throw new Error();
       state.pc = body.pc || state.pc;
       setStatus('online', state.pc || 'PC');
+      return true;
     } catch {
       setStatus(state.token ? 'offline' : 'connecting', state.token ? 'No connection' : 'Connecting');
+      return false;
     }
+  };
+
+  // Liveness is cheap but not free: a phone that keeps this tab in the
+  // background should not wake the radio every six seconds for hours. The
+  // timer stops while the page is hidden and slows down after a failure,
+  // then returns to the fast cadence on the first good answer.
+  let healthTimer = null;
+  let healthFailures = 0;
+  const healthDelay = () => {
+    if (healthFailures <= 0) return 6000;
+    return Math.min(30000, 6000 * 2 ** (healthFailures - 1));
+  };
+  const stopHealth = () => {
+    if (healthTimer) clearTimeout(healthTimer);
+    healthTimer = null;
+  };
+  const healthTick = async () => {
+    healthTimer = null;
+    if (document.hidden) return;
+    const ok = await health();
+    healthFailures = ok ? 0 : healthFailures + 1;
+    if (document.hidden) return;
+    healthTimer = setTimeout(healthTick, healthDelay());
+  };
+  const resumeHealth = () => {
+    if (healthTimer) return;
+    healthTick();
   };
 
   const loadFiles = async () => {
@@ -622,7 +669,7 @@
     });
 
     if (status !== 200 || !body || !body.token) {
-      el.pinError.textContent = 'Wrong PIN. Check Settings → Security on the PC.';
+      el.pinError.textContent = pinMessage(body);
       el.pinError.hidden = false;
       el.pinInput.classList.add('shake');
       setTimeout(() => el.pinInput.classList.remove('shake'), 320);
@@ -642,8 +689,11 @@
   });
 
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'visible') return;
-    health();
+    if (document.visibilityState !== 'visible') {
+      stopHealth();
+      return;
+    }
+    resumeHealth();
     if (state.items.some((item) => item.status === 'queued' || item.status === 'uploading')) pump();
   });
 
@@ -658,8 +708,7 @@
       window.history.replaceState({}, '', window.location.pathname);
     }
     boot();
-    health();
-    setInterval(health, 6000);
+    healthTick();
   };
 
   start();

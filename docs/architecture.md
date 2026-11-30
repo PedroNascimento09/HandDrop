@@ -1,12 +1,15 @@
 # Architecture
 
 One process, one port, no dependencies beyond the Go standard library, a QR
-encoder and an mDNS library.
+encoder, an mDNS library and `golang.org/x/crypto` for the Access PIN hash.
+
+The desktop window is native GDI, not a browser: `internal/appui` paints every
+pane itself. The browser is only the phone's side of the hand-off.
 
 ```
                      ┌──────────────────────────────────────┐
-   browser           │            handdrop.exe             │
-  (this machine)     │                                      │
+   native            │            handdrop.exe             │
+  window (PC)         │                                      │
   ┌───────────┐      │  ┌──────────────┐   ┌─────────────┐  │
   │  window   │◄─────┼─►│   server     │──►│   session   │  │
   └───────────┘      │  │  (net/http)  │   │ token, PIN  │  │
@@ -27,7 +30,8 @@ encoder and an mDNS library.
 
 | Package | Responsibility |
 |---|---|
-| `cmd/handdrop` | Flags, interface selection, listener, graceful shutdown |
+| `cmd/handdrop` | Flags, interface selection, listener, graceful shutdown, `doctor` |
+| `internal/appui` | The native Windows window: layout, GDI painting, hotspots, drag and drop, dialogs |
 | `internal/server` | Routes, headers, authorization, rate limiting, multipart streaming |
 | `internal/session` | Token, salted Access PIN hash, sliding expiry, shared and received file lists |
 | `internal/drops` | One 128-bit link per photo batch, five minute TTL, claim, delivery acknowledgement and byte progress |
@@ -44,6 +48,12 @@ encoder and an mDNS library.
 | `internal/native` | Windows tray, menu, two global hotkeys and the QR card behind the `native` tag |
 | `internal/config` | JSON preferences in the user config directory |
 | `internal/hotkey` | Shared parser and canonical spelling for recorded global shortcuts |
+| `internal/pinauth` | PIN validation, scrypt hashing and verification |
+| `internal/folderpicker` | The native Windows folder dialog |
+| `internal/update` | GitHub release check, checksum-verified installer download and launch |
+| `internal/applog` | The rotating log file a double-clicked build writes for diagnosis |
+| `internal/brand` | The hand mark and the icon, shared by window, tray and pages |
+| `internal/version` | The single source of the displayed build number |
 
 ## Request flow
 

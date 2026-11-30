@@ -12,7 +12,22 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
+
+// removeInstaller deletes the downloaded fixture before t.TempDir cleans up.
+// A freshly written .exe can still be open by Windows Defender for a moment,
+// and RemoveAll then fails with "the directory is not empty" — a green test
+// reported as a failure. Retrying costs nothing and keeps the run stable.
+func removeInstaller(directory, asset string) {
+	target := filepath.Join(directory, asset)
+	for attempt := 0; attempt < 20; attempt++ {
+		if err := os.Remove(target); err == nil || os.IsNotExist(err) {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
 
 type fakeTransport func(*http.Request) (*http.Response, error)
 
@@ -57,6 +72,7 @@ func TestPrepareReportsProgressAndVerifies(t *testing.T) {
 		ChecksumURL: "https://github.com" + checksumPath,
 	}
 	directory := t.TempDir()
+	t.Cleanup(func() { removeInstaller(directory, asset) })
 	var progress []Progress
 	path, err := Prepare(context.Background(), client, info, directory, func(p Progress) {
 		progress = append(progress, p)
@@ -130,6 +146,7 @@ func TestPrepareRejectsAWrongChecksum(t *testing.T) {
 		ChecksumURL: "https://github.com" + checksumPath,
 	}
 	directory := t.TempDir()
+	t.Cleanup(func() { removeInstaller(directory, asset) })
 	if _, err := Prepare(context.Background(), client, info, directory, nil); err == nil {
 		t.Fatal("accepted an installer with the wrong checksum")
 	}

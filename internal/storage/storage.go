@@ -680,7 +680,21 @@ func SafeBase(name string) string {
 	}
 	if len(cleaned) > 120 {
 		ext := filepath.Ext(cleaned)
-		cleaned = cleaned[:120-len(ext)] + ext
+		if len(ext) >= 120 {
+			// A name that is almost nothing but extension ("0.000…") has no
+			// room for both halves. Keeping the stem is the useful half; the
+			// slice arithmetic for the other case would go negative here.
+			cleaned = cleaned[:120]
+		} else {
+			cleaned = cleaned[:120-len(ext)] + ext
+		}
+		// Truncation can leave a trailing dot, which Windows silently strips
+		// from the name it creates — and the file would then not be found
+		// under the name the server recorded.
+		cleaned = strings.TrimRight(cleaned, ". ")
+		if cleaned == "" {
+			return "file"
+		}
 	}
 	return cleaned
 }

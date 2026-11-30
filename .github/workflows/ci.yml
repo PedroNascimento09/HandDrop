@@ -28,7 +28,9 @@ jobs:
         run: go vet ./...
 
       - name: Test
-        run: go test ./... -race -count=1
+        # -shuffle catches tests that only pass in source order; a second run
+        # catches a test that leaves state for the next one.
+        run: go test ./... -race -count=1 -shuffle=on
 
       - name: Formatting
         if: runner.os == 'Linux'
@@ -39,6 +41,27 @@ jobs:
             echo "$unformatted"
             exit 1
           fi
+
+  fuzz:
+    name: fuzz smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: true
+
+      # The three parsers that eat arbitrary input from a phone or from a
+      # release: a client's file name, its first bytes, and the release
+      # checksum list. A short run each, on every push.
+      - name: Fuzz the input edges
+        run: |
+          set -euo pipefail
+          go test ./internal/storage -run '^$' -fuzz=FuzzSafeBase -fuzztime=25s
+          go test ./internal/storage -run '^$' -fuzz=FuzzSniff -fuzztime=25s
+          go test ./internal/update -run '^$' -fuzz=FuzzChecksumFor -fuzztime=25s
 
   analyze:
     name: static analysis
