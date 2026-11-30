@@ -38,8 +38,11 @@ if [ -z "$iscc" ] || [ ! -f "$iscc" ]; then
 fi
 
 mkdir -p dist
+# The native tag is what gives the installed app its tray icon and the two
+# global hotkeys. Building the installer without it shipped a window with no
+# Ctrl+Shift+V, so the gesture the README promises was missing in the download.
 GOOS=windows GOARCH="$arch" CGO_ENABLED=0 \
-  go build -trimpath \
+  go build -tags native -trimpath \
   -ldflags "-s -w -H=windowsgui -X github.com/PedroNascimento09/handdrop/internal/version.Version=${version}" \
   -o "dist/handdrop_windows_${arch}.exe" ./cmd/handdrop
 

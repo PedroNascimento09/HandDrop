@@ -7,6 +7,10 @@ on:
 
 permissions:
   contents: write
+  # The release now carries a signed build-provenance attestation, which needs
+  # an OIDC token and permission to write the attestation store.
+  id-token: write
+  attestations: write
 
 jobs:
   release:
@@ -51,6 +55,25 @@ jobs:
               -ldflags "-s -w -H=windowsgui -X github.com/PedroNascimento09/handdrop/internal/version.Version=${version}" \
               -o "dist/handdrop-tray_windows_${arch}.exe" ./cmd/handdrop
           done
+
+      - name: Generate the SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          path: dist
+          format: spdx-json
+          output-file: dist/handdrop-${{ github.ref_name }}-sbom.spdx.json
+          upload-release-assets: false
+
+      - name: Attach the SBOM
+        shell: bash
+        run: gh release upload "$GITHUB_REF_NAME" dist/*-sbom.spdx.json --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Attest the release archives
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: "dist/*.zip,dist/*.tar.gz"
 
       - name: Normalize release title
         shell: bash
