@@ -18,6 +18,7 @@ func (w *Window) click(x, y int32) {
 	w.mu.Lock()
 	prompt := w.updatePrompt
 	hotspotPrompt := w.hotspotPrompt
+	pinDialog := w.pinEditing && w.pane == paneSettings
 	w.mu.Unlock()
 	id := w.hotspotAt(x, y)
 	if prompt {
@@ -30,6 +31,15 @@ func (w *Window) click(x, y int32) {
 	}
 	if hotspotPrompt {
 		if strings.HasPrefix(id, "hotspot:") || strings.HasPrefix(id, "win:") || strings.HasPrefix(id, "theme:") {
+			w.run(id)
+		}
+		return
+	}
+	if pinDialog {
+		// The PIN card is modal for everything under it, but the window's own
+		// controls and the tabs stay reachable.
+		if strings.HasPrefix(id, "settings:pin") || strings.HasPrefix(id, "win:") ||
+			strings.HasPrefix(id, "theme:") || strings.HasPrefix(id, "tab:") {
 			w.run(id)
 		}
 		return

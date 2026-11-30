@@ -836,6 +836,32 @@ func TestScaleFrames(t *testing.T) {
 			}
 		}
 	}
+	// The PIN editor is the panel most likely to shift when the settings pane
+	// changes, so it gets its own frames: one being typed and one refused.
+	for _, pin := range []struct {
+		name    string
+		digits  string
+		invalid bool
+	}{
+		{"settings-pin", "123", false},
+		{"settings-pin-invalid", "12", true},
+	} {
+		w := proofWindow(paneSettings, true)
+		w.pinEditing = true
+		w.pin = pin.digits
+		w.pinInvalid = pin.invalid
+		for _, size := range proofSizes {
+			for _, zoom := range proofZooms {
+				frame := proofFrame(t, w, devicePixels(size.width, zoom), devicePixels(size.height, zoom), zoom)
+				name := fmt.Sprintf("%s-%s-%gx.png", pin.name, size.name, zoom)
+				if err := frame.save(filepath.Join(*framesDir, name)); err != nil {
+					t.Fatal(err)
+				}
+				written++
+			}
+		}
+	}
+
 	// The ordinary Send pane is the one that shows arrivals, so the delivered
 	// proof set needs a frame with both the picker and a full received list.
 	w := proofWindow(paneSend, true)

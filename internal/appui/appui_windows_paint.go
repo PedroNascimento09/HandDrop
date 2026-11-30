@@ -355,6 +355,8 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 	receiveQR := w.recvQR
 	view := w.pane
 	pin := w.pin
+	pinEditing := w.pinEditing
+	pinInvalid := w.pinInvalid
 	notice := w.notice
 	noticeBad := w.noticeBad
 	busy := w.busy
@@ -382,7 +384,7 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 		case paneReceive:
 			w.receivePane(dc, box, state, request, receiveQR, busy)
 		case paneSettings:
-			w.settingsPane(dc, box, state, pin)
+			w.settingsPane(dc, box, state)
 		default:
 			w.sendPane(dc, box, state, send, sendQR, busy)
 		}
@@ -398,6 +400,9 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 	}
 	if updatePrompt && state.Update != nil {
 		w.updateDialog(dc, designW, designH, *state.Update, updateState)
+	}
+	if view == paneSettings && pinEditing {
+		w.pinDialog(dc, designW, designH, pin, pinInvalid)
 	}
 }
 
@@ -564,6 +569,66 @@ func (w *Window) updateDialog(hdc uintptr, width, height int32, info updateInfo,
 // phone needs when there is no shared router: join the private network first,
 // then scan the ordinary HandDrop code. Keeping it modal avoids putting two
 // legends and two codes on the send card at the same time.
+// pinDialog is the six-box PIN editor. It is a card of its own instead of a
+// block grown inside the Security row: at the minimum window height that row
+// has no room left under it, and the boxes used to spill over the card and the
+// footer. Centred on the window it fits every size the layout allows.
+func (w *Window) pinDialog(hdc uintptr, width, height int32, pin string, invalid bool) {
+	const dialogW, dialogH = int32(420), int32(226)
+	left := (width - dialogW) / 2
+	top := (height - dialogH) / 2
+	if left < 0 || top < 0 {
+		return
+	}
+	card := rect{left, top, left + dialogW, top + dialogH}
+	raisedPanel(hdc, card, paper2, ruleStrong, 18)
+
+	mark, border := accent, ruleStrong
+	hint, hintInk := "Six digits. Your phone asks for it before it can connect.", muted
+	if invalid {
+		mark, border = bad, bad
+		hint, hintInk = "That PIN is already in use. Choose another one.", bad
+	}
+	fill(hdc, rect{card.left + 18, card.top, card.right - 18, card.top + 3}, mark)
+	drawText(hdc, "NEW PIN", rect{card.left + 28, card.top + 22, card.right - 28, card.top + 38},
+		w.fonts.monoBold, mark, dtSingleLine|dtVCenter|dtNoPrefix)
+	drawText(hdc, hint, rect{card.left + 28, card.top + 42, card.right - 28, card.top + 68},
+		w.fonts.body, hintInk, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+
+	// Six boxes say "six digits" without a sentence; the next empty box holds
+	// the caret, so the field reads as ready for the keyboard.
+	const boxWidth, boxHeight, gap = int32(46), int32(48), int32(10)
+	boxesLeft := card.left + (dialogW-(6*boxWidth+5*gap))/2
+	boxesTop := card.top + 84
+	for i := int32(0); i < 6; i++ {
+		cell := rect{boxesLeft + i*(boxWidth+gap), boxesTop, boxesLeft + i*(boxWidth+gap) + boxWidth, boxesTop + boxHeight}
+		edge := border
+		if i == int32(len(pin)) {
+			edge = mark
+		}
+		panel(hdc, cell, paper2, edge, 2)
+		switch {
+		case i < int32(len(pin)):
+			discAA(hdc, devicePixels(cell.left+23, gdiZoom), devicePixels(cell.top+24, gdiZoom),
+				max32(1, devicePixels(5, gdiZoom)), mark)
+		case i == int32(len(pin)):
+			fill(hdc, rect{cell.left + 22, cell.top + 12, cell.left + 24, cell.bottom - 12}, mark)
+		}
+	}
+	// The proof reads its geometry from these marks instead of copying the
+	// numbers above, so a redesign moves the check with it.
+	w.mark("pin-boxes-left", boxesLeft)
+	w.mark("pin-boxes-top", boxesTop)
+	w.mark("pin-box-width", boxWidth)
+	w.mark("pin-box-height", boxHeight)
+	w.mark("pin-box-gap", gap)
+
+	saveRight := card.right - 28
+	saveTop := boxesTop + boxHeight + 24
+	w.button(hdc, "settings:pin", rect{saveRight - 108, saveTop, saveRight, saveTop + 34}, "Save PIN", len(pin) == 6)
+	w.button(hdc, "settings:pin-cancel", rect{saveRight - 108 - 8 - 96, saveTop, saveRight - 108 - 8, saveTop + 34}, "Cancel", false)
+}
+
 func (w *Window) hotspotDialog(hdc uintptr, width, height int32, state snapshot, qr *frame, busy string) {
 	const dialogW, dialogH = int32(536), int32(438)
 	left := (width - dialogW) / 2
@@ -1296,7 +1361,7 @@ func (w *Window) arrivals(hdc uintptr, box rect, state snapshot) {
 
 // settingsPane is the page's Settings drawer, laid out in two columns. The
 // columns share whatever width the window has instead of assuming 1000px.
-func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pin string) {
+func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot) {
 	fill(hdc, rect{box.left, box.top + 6, box.left + 22, box.top + 8}, accent)
 	drawText(hdc, "PREFERENCES", rect{box.left + 30, box.top, box.left + 300, box.top + 18}, w.fonts.monoBold, accent,
 		dtSingleLine|dtVCenter|dtNoPrefix)
@@ -1420,48 +1485,6 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pin string)
 	}
 	drawText(hdc, value, rect{valueLeft, y, valueRight, y + 24}, w.fonts.body, muted,
 		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-	y += 32
-
-	if w.pinEditing {
-		// Six boxes say "six digits" without a sentence; the next empty box
-		// holds the caret, so the field reads as ready for the keyboard.
-		const boxWidth, boxHeight, gap = int32(25), int32(34), int32(5)
-		newPinInk := muted
-		if w.pinInvalid {
-			newPinInk = bad
-		}
-		drawText(hdc, "NEW PIN", rect{left, y, left + 130, y + 16}, w.fonts.monoBold, newPinInk,
-			dtSingleLine|dtVCenter|dtNoPrefix)
-		y += 20
-		for i := int32(0); i < 6; i++ {
-			cell := rect{left + i*(boxWidth+gap), y, left + i*(boxWidth+gap) + boxWidth, y + boxHeight}
-			border, mark := ruleStrong, accent
-			if w.pinInvalid {
-				border, mark = bad, bad
-			}
-			if i == int32(len(pin)) {
-				border = mark
-			}
-			panel(hdc, cell, paper2, border, 2)
-			switch {
-			case i < int32(len(pin)):
-				discAA(hdc, devicePixels(cell.left+14, gdiZoom), devicePixels(cell.top+18, gdiZoom),
-					max32(1, devicePixels(4, gdiZoom)), mark)
-			case i == int32(len(pin)):
-				fill(hdc, rect{cell.left + 13, cell.top + 9, cell.left + 15, cell.bottom - 9}, mark)
-			}
-		}
-		boxesRight := left + 6*(boxWidth+gap) - gap
-		if right-boxesRight >= 212 {
-			save := rect{boxesRight + 14, y, boxesRight + 110, y + boxHeight}
-			w.button(hdc, "settings:pin", save, "Save PIN", len(pin) == 6)
-			w.button(hdc, "settings:pin-cancel", rect{save.right + 8, y, save.right + 90, y + boxHeight}, "Cancel", false)
-		} else {
-			save := rect{left, y + boxHeight + 10, left + 100, y + boxHeight*2 + 10}
-			w.button(hdc, "settings:pin", save, "Save PIN", len(pin) == 6)
-			w.button(hdc, "settings:pin-cancel", rect{save.right + 10, save.top, save.right + 94, save.bottom}, "Cancel", false)
-		}
-	}
 
 	y2 := w.section(hdc, column, sheetTop+16, colRight, "SHORTCUTS", "03")
 	y2 = w.shortcutRow(hdc, column, y2, colRight, "Send shortcut", state.Hotkey, "send")

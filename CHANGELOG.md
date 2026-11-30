@@ -24,6 +24,7 @@ semantic versioning.
 
 ### Fixed
 
+- **The PIN editor no longer spills out of the settings card.** With the editor open, the six boxes and their two buttons were drawn below the card and across the footer, so **PIN SAVED** showed through them at the default window size. The editor is now a centred card of its own, modal for the settings pane, with the boxes, **Save PIN** and **Cancel** inside it; a refused PIN turns it red and says why. A pixel proof reads the box geometry the dialog records and checks every edge at 100, 125, 150 and 200 percent.
 - **The 0.1.2.1 entry described features that were not in the build.** It now says what the local beta actually is: the published 0.1.2 interface with a fourth version number and no release.
 - **Every loopback-only route is covered by one test.** The routes register through a helper that records their patterns, and the test walks that list instead of a copy that rots: LAN peer, foreign `Host`, foreign `Origin`, forwarded header and cross-site fetch must all answer 403.
 
