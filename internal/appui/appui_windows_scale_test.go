@@ -211,7 +211,7 @@ func TestTheAuditIsRecording(t *testing.T) {
 	for _, draw := range frame.audit.texts {
 		seen[draw.text] = true
 	}
-	for _, want := range []string{"HandDrop", "Settings", "PREFERENCES", "SEND"} {
+	for _, want := range []string{"Hand", "Drop", "Settings", "PREFERENCES", "SEND"} {
 		if !seen[want] {
 			t.Fatalf("the audit never saw %q", want)
 		}

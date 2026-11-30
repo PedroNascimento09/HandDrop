@@ -89,18 +89,19 @@ func (w *Window) mark(name string, value int32) {
 }
 
 type windowFonts struct {
-	brand     syscall.Handle
-	display   syscall.Handle
-	italic    syscall.Handle
-	lead      syscall.Handle
-	mid       syscall.Handle
-	body      syscall.Handle
-	bodyBold  syscall.Handle
-	small     syscall.Handle
-	smallBold syscall.Handle
-	mono      syscall.Handle
-	monoBold  syscall.Handle
-	tab       syscall.Handle
+	brand       syscall.Handle
+	brandItalic syscall.Handle
+	display     syscall.Handle
+	italic      syscall.Handle
+	lead        syscall.Handle
+	mid         syscall.Handle
+	body        syscall.Handle
+	bodyBold    syscall.Handle
+	small       syscall.Handle
+	smallBold   syscall.Handle
+	mono        syscall.Handle
+	monoBold    syscall.Handle
+	tab         syscall.Handle
 }
 
 // surface is the off-screen bitmap every frame is composed into. Reusing it is
@@ -156,6 +157,7 @@ func (w *Window) ensureFonts(zoom float64) {
 	// the bold cut at 700, so asking Segoe for 600 is the semibold cut, which
 	// stays crisp at ten pixels where a smeared bold would not.
 	w.fonts.brand = makeFont(size(21), fwBold, false, "Georgia")
+	w.fonts.brandItalic = makeFont(size(21), fwBold, true, "Georgia")
 	w.fonts.display = makeFont(size(34), fwNormal, false, "Georgia")
 	w.fonts.italic = makeFont(size(34), fwNormal, true, "Georgia")
 	w.fonts.lead = makeFont(size(27), fwNormal, false, "Georgia")
@@ -182,7 +184,7 @@ func (w *Window) ensureFonts(zoom float64) {
 
 func (w *Window) dropFonts() {
 	for _, font := range []syscall.Handle{
-		w.fonts.brand, w.fonts.display, w.fonts.italic, w.fonts.lead, w.fonts.mid,
+		w.fonts.brand, w.fonts.brandItalic, w.fonts.display, w.fonts.italic, w.fonts.lead, w.fonts.mid,
 		w.fonts.body, w.fonts.bodyBold, w.fonts.small, w.fonts.smallBold,
 		w.fonts.mono, w.fonts.monoBold, w.fonts.tab,
 	} {
@@ -792,42 +794,74 @@ func (w *Window) masthead(hdc uintptr, width int32, state snapshot) {
 	mark := rect{left - 2, 11, left + 32, 45}
 	brandMark(hdc, deviceRect(mark))
 
-	drawText(hdc, "HandDrop", rect{left + 42, 8, left + 314, 48}, w.fonts.brand, ink,
-		dtSingleLine|dtVCenter|dtNoPrefix)
+	// The wordmark sets one word upright and one in italic: a printed folio,
+	// not a logo lockup. The mono line beside it says what the app is, in the
+	// voice the rest of the window uses for metadata.
+	hand := textWidth(hdc, "Hand", w.fonts.brand)
+	drop := textWidth(hdc, "Drop", w.fonts.brandItalic)
+	drawMixed(hdc, rect{left + 42, 8, left + 42 + hand + drop, 48}, w.fonts.brand, []piece{
+		{"Hand", w.fonts.brand, ink},
+		{"Drop", w.fonts.brandItalic, ink},
+	})
+	tag := left + 42 + hand + drop + 20
+	if width > 720 {
+		fill(hdc, rect{tag, 27, tag + 8, 29}, accent)
+		drawText(hdc, "PHOTO HANDOFF", rect{tag + 16, 19, tag + 170, 37}, w.fonts.mono, muted,
+			dtSingleLine|dtVCenter|dtNoPrefix)
+	}
 
 	// The right end of this strip is the window caption: a quiet version, the
-	// theme switch and the three window buttons. The old tagline and status
-	// pill made the masthead read like three competing headers; the mark and
-	// the wordmark are enough identity for the app itself.
+	// theme switch and the three window buttons.
 	w.brandChrome(hdc, width, state)
 
 	fill(hdc, rect{left, 56, width - 32, 57}, ruleStrong)
+	fill(hdc, rect{left, 55, left + 30, 57}, accent)
 }
 
-// tabs are a segmented row of pills: the open pane is a dark chip, so the
-// window says where you are before it says anything else.
+// tabs are an index, not a row of buttons: a numbered, tracked label with an
+// accent rule under the open one. The pills made every pane look like a
+// toolbar; an index reads like a page and points at where you are.
 func (w *Window) tabs(hdc uintptr, width, margin int32, view pane) {
-	x := margin
-	for _, item := range []pane{paneSend, paneReceive, paneSettings} {
+	x := margin - 2
+	end := x
+	for i, item := range []pane{paneSend, paneReceive, paneSettings} {
 		label := strings.ToUpper(item.name())
-		wide := textWidth(hdc, label, w.fonts.tab) + 36
+		index := fmt.Sprintf("%02d", i+1)
+		indexWide := textWidth(hdc, index, w.fonts.mono)
+		wide := indexWide + 12 + textWidth(hdc, label, w.fonts.tab) + 26
 		box := rect{x, 66, x + wide, 102}
 		id := "tab:" + strings.ToLower(item.name())
-		switch {
-		case item == view:
-			panel(hdc, box, accent, accent, chipRadius)
-			drawText(hdc, label, rect{box.left + 18, box.top, box.right - 18, box.bottom}, w.fonts.tab, paper2,
-				dtSingleLine|dtVCenter|dtNoPrefix)
-		case w.hover == id:
-			panel(hdc, box, accentWash, accentWash, chipRadius)
-			drawText(hdc, label, rect{box.left + 18, box.top, box.right - 18, box.bottom}, w.fonts.tab, accent,
-				dtSingleLine|dtVCenter|dtNoPrefix)
-		default:
-			drawText(hdc, label, rect{box.left + 18, box.top, box.right - 18, box.bottom}, w.fonts.tab, muted,
-				dtSingleLine|dtVCenter|dtNoPrefix)
+		color := muted
+		mark := muted
+		if item == view {
+			color, mark = ink, accent
+		} else if w.hover == id {
+			color, mark = accent, accent
+		}
+		drawText(hdc, index, rect{box.left, box.top, box.left + indexWide, box.bottom}, w.fonts.mono, mark,
+			dtSingleLine|dtVCenter|dtNoPrefix)
+		drawText(hdc, label, rect{box.left + indexWide + 12, box.top, box.right, box.bottom}, w.fonts.tab, color,
+			dtSingleLine|dtVCenter|dtNoPrefix)
+		if item == view {
+			fill(hdc, rect{box.left, 92, box.right - 12, 94}, accent)
 		}
 		w.hit(id, box)
-		x += wide + 8
+		x += wide
+		end = box.right
+	}
+
+	// The far end of the index says which way the photos travel in this pane.
+	meta := map[pane]string{
+		paneSend:     "THIS PC → PHONE",
+		paneReceive:  "PHONE → THIS PC",
+		paneSettings: "LOCAL ONLY · NO CLOUD",
+	}[view]
+	if meta != "" {
+		metaWide := textWidth(hdc, meta, w.fonts.mono)
+		if end+40+metaWide < width-margin {
+			drawText(hdc, meta, rect{width - margin - metaWide, 66, width - margin, 102}, w.fonts.mono, muted,
+				dtSingleLine|dtVCenter|dtNoPrefix)
+		}
 	}
 	fill(hdc, rect{margin, 112, width - 32, 113}, rule)
 }
@@ -928,34 +962,77 @@ func crossMark(hdc uintptr, box rect, color uintptr, width int32) {
 	procSelectObject.Call(hdc, previous)
 }
 
+// chip is a tracked label in a rounded outline: a spec that carries itself
+// without a sentence around it.
+func (w *Window) chip(hdc uintptr, box rect, label string, color uintptr) {
+	panel(hdc, box, paper2, ruleStrong, chipRadius)
+	drawText(hdc, label, box, w.fonts.monoBold, color, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+}
+
+// cropMarks draws the four corner ticks of a print sheet. They are the quiet
+// way to say "this is a frame you can put something in" without another box.
+func cropMarks(hdc uintptr, box rect, color uintptr, length, inset int32) {
+	pixels := deviceRect(box)
+	side := devicePixels(length, gdiZoom)
+	pad := devicePixels(inset, gdiZoom)
+	pen := penFor(color, max32(1, devicePixels(1, gdiZoom)))
+	previous, _, _ := procSelectObject.Call(hdc, pen)
+	line := func(x1, y1, x2, y2 int32) {
+		procMoveToEx.Call(hdc, uintptr(x1), uintptr(y1), 0)
+		procLineTo.Call(hdc, uintptr(x2), uintptr(y2))
+	}
+	left, right := pixels.left+pad, pixels.right-pad
+	top, bottom := pixels.top+pad, pixels.bottom-pad
+	line(left, top, left+side, top)
+	line(left, top, left, top+side)
+	line(right, top, right-side, top)
+	line(right, top, right, top+side)
+	line(left, bottom, left+side, bottom)
+	line(left, bottom, left, bottom-side)
+	line(right, bottom, right-side, bottom)
+	line(right, bottom, right, bottom-side)
+	procSelectObject.Call(hdc, previous)
+}
+
 // dropCard is the big white sheet that invites a drop, as on the page.
 func (w *Window) dropCard(hdc uintptr, box rect) {
 	raisedPanel(hdc, box, paper2, paper2, cardRadius)
 	// The dashed rim is the invitation: it reads as a place to put something,
-	// not as another card.
+	// not as another card. The crop marks are the print-shop signature over it.
 	dashedBorder(hdc, box, muted, max32(1, devicePixels(1, gdiZoom)), cardRadius,
 		float64(devicePixels(6, gdiZoom)), float64(devicePixels(5, gdiZoom)))
+	cropMarks(hdc, box, accent, 18, 12)
 
 	center := box.centerX()
+	// A hairline ring, not a filled badge: the sheet stays paper and the eye
+	// goes to the words first.
 	badge := rect{center - 34, box.top + 34, center + 34, box.top + 102}
-	panel(hdc, badge, accentWash, accentSoft, 34)
-	drawGlyph(hdc, rect{center - 17, box.top + 51, center + 17, box.top + 85}, accent)
+	stroke(hdc, badge, ruleStrong, max32(1, devicePixels(1, gdiZoom)), 0, 34)
+	drawGlyph(hdc, rect{center - 15, box.top + 54, center + 15, box.top + 82}, accent)
 
 	title := rect{box.left + 24, box.top + 110, box.right - 24, box.top + 158}
 	drawMixed(hdc, title, w.fonts.display, []piece{
 		{"Drop ", w.fonts.display, ink},
 		{"photos", w.fonts.italic, ink},
-		{" here.", w.fonts.display, ink},
+		{" here", w.fonts.display, ink},
+		{".", w.fonts.display, accent},
 	})
 
-	chose := rect{center - 104, box.top + 164, center + 104, box.top + 214}
+	chose := rect{center - 110, box.top + 164, center + 110, box.top + 214}
 	panel(hdc, chose, accent, accent, 12)
-	drawText(hdc, "Choose photos", chose, w.fonts.bodyBold, paper, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+	drawText(hdc, "Choose photos  →", chose, w.fonts.bodyBold, paper,
+		dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 	w.hit("send:choose", chose)
 
-	drawText(hdc, "JPG · PNG · HEIC · GIF      UP TO 2 GB",
-		rect{box.left + 20, box.bottom - 58, box.right - 20, box.bottom - 42},
-		w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+	formats, limit := "JPG · PNG · HEIC · GIF", "UP TO 2 GB"
+	// Tracking is applied after every glyph, including the last, so a tracked
+	// label measures one step narrower than it paints.
+	formatsWide := textWidth(hdc, formats, w.fonts.monoBold) + 38
+	limitWide := textWidth(hdc, limit, w.fonts.monoBold) + 38
+	chipsLeft := center - (formatsWide+8+limitWide)/2
+	w.chip(hdc, rect{chipsLeft, box.bottom - 66, chipsLeft + formatsWide, box.bottom - 40}, formats, inkSoft)
+	w.chip(hdc, rect{chipsLeft + formatsWide + 8, box.bottom - 66, chipsLeft + formatsWide + 8 + limitWide,
+		box.bottom - 40}, limit, muted)
 	// The whole sheet is the button: that is how the page behaves too. The
 	// direct link is recorded after it so the nested action wins the hit test.
 	w.hit("send:choose", rect{box.left, box.top, box.right, box.bottom - 36})
@@ -976,18 +1053,22 @@ func (w *Window) howItWorks(hdc uintptr, box rect, state snapshot) {
 	drawText(hdc, "From this screen\nto your phone.", rect{box.left, box.top + 30, box.right, box.top + 92},
 		w.fonts.mid, ink, dtWordBreak|dtNoPrefix)
 
-	y := box.top + 112
+	y := box.top + 108
 	steps := [][2]string{
 		{"01", "Choose the photos here, or press the send shortcut in Explorer."},
 		{"02", "Scan the code with your phone camera."},
 		{"03", "Save them on the phone. The originals stay untouched."},
 	}
-	for _, step := range steps {
-		badge := rect{box.left, y, box.left + 22, y + 22}
-		panel(hdc, badge, accentWash, accentWash, 11)
-		drawText(hdc, step[0], badge, w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
-		drawText(hdc, step[1], rect{box.left + 34, y, box.right, y + 48}, w.fonts.small, inkSoft,
+	for i, step := range steps {
+		// A serif numeral and a hairline between the steps: a printed
+		// sequence, not three badges.
+		drawText(hdc, step[0], rect{box.left, y - 4, box.left + 40, y + 22}, w.fonts.mid, accent,
+			dtSingleLine|dtVCenter|dtNoPrefix)
+		drawText(hdc, step[1], rect{box.left + 44, y, box.right, y + 48}, w.fonts.small, inkSoft,
 			dtWordBreak|dtNoPrefix)
+		if i < len(steps)-1 {
+			fill(hdc, rect{box.left + 9, y + 26, box.left + 10, y + 48}, rule)
+		}
 		y += 52
 	}
 
@@ -1029,6 +1110,18 @@ func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, request *req
 			w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtNoPrefix)
 		w.textButton(hdc, "hotspot:open", rect{box.left, box.top + 234, box.left + 300, box.top + 256},
 			"No shared Wi-Fi? Direct link")
+
+		// The pane answers "where do they land?" before the question is asked;
+		// the folder itself is edited in Settings, so this is a label, not a
+		// second control.
+		if box.top+340-(box.top+320) >= 12 {
+			fill(hdc, rect{box.left, box.top + 277, box.left + 22, box.top + 279}, accent)
+			drawText(hdc, "SAVING TO", rect{box.left + 30, box.top + 268, textRight, box.top + 288},
+				w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
+			drawText(hdc, shortenMiddle(state.ReceiveFolder, 52),
+				rect{box.left, box.top + 292, textRight, box.top + 316}, w.fonts.body, inkSoft,
+				dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+		}
 
 		if showArt {
 			art := rect{box.right - artWidth, box.top + 4, box.right, box.top + 320}
@@ -1371,11 +1464,47 @@ func (w *Window) arrivals(hdc uintptr, box rect, state snapshot) {
 	}
 
 	if len(state.Received) == 0 {
-		message := "Nothing here yet — photos you save from your phone appear here."
 		if state.Err != "" {
-			message = state.Err
+			drawText(hdc, state.Err, rect{box.left + 18, contentTop, box.right - 18, contentTop + 22}, w.fonts.small,
+				muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+			return
 		}
-		drawText(hdc, message, rect{box.left + 18, contentTop, box.right - 18, contentTop + 22}, w.fonts.small, muted,
+		// An empty shelf is still a designed place: a dashed slot and a serif
+		// line, instead of a grey sentence in the corner.
+		empty := rect{box.left + 14, contentTop, box.right - 14, box.bottom - 12}
+		// The serif line needs a row of its own (a 20pt face is about 26 design
+		// units tall); a short window keeps the plain sentence instead.
+		if empty.bottom-empty.top >= 78 {
+			dashedBorder(hdc, empty, rule, max32(1, devicePixels(1, gdiZoom)), 10,
+				float64(devicePixels(5, gdiZoom)), float64(devicePixels(5, gdiZoom)))
+			line := rect{empty.left + 16, empty.top + 4, empty.right - 16, empty.top + 44}
+			drawMixed(hdc, line, w.fonts.mid, []piece{
+				{"Nothing here ", w.fonts.mid, ink},
+				{"yet", w.fonts.italic, ink},
+				{".", w.fonts.mid, ink},
+			})
+			drawText(hdc, "Photos you save from your phone land here.",
+				rect{empty.left + 16, empty.top + 46, empty.right - 16, empty.top + 68},
+				w.fonts.small, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+			return
+		}
+		// A short shelf keeps the serif line without the frame: the sentence is
+		// the same at every height, only the ornament drops away.
+		if empty.bottom-empty.top >= 44 {
+			drawMixed(hdc, rect{empty.left, empty.top + 2, empty.right, empty.top + 42}, w.fonts.mid, []piece{
+				{"Nothing here ", w.fonts.mid, ink},
+				{"yet", w.fonts.italic, ink},
+				{".", w.fonts.mid, ink},
+			})
+			if empty.bottom-empty.top >= 66 {
+				drawText(hdc, "Photos you save from your phone land here.",
+					rect{empty.left, empty.top + 44, empty.right, empty.top + 62}, w.fonts.small, muted,
+					dtSingleLine|dtVCenter|dtCenter|dtEndEllipse|dtNoPrefix)
+			}
+			return
+		}
+		drawText(hdc, "Nothing here yet — photos you save from your phone appear here.",
+			rect{box.left + 18, contentTop, box.right - 18, contentTop + 22}, w.fonts.small, muted,
 			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 		return
 	}
@@ -1653,9 +1782,8 @@ func (w *Window) shortcutRow(hdc uintptr, left, y, right int32, label, keys, whi
 func (w *Window) section(hdc uintptr, left, y, right int32, title, number string) int32 {
 	drawText(hdc, title, rect{left, y, left + 260, y + 20}, w.fonts.monoBold, ink, dtSingleLine|dtVCenter|dtNoPrefix)
 	if number != "" {
-		chip := rect{right - 28, y + 2, right, y + 18}
-		panel(hdc, chip, paper3, paper3, 8)
-		drawText(hdc, number, chip, w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+		drawText(hdc, number, rect{right - 34, y - 5, right, y + 19}, w.fonts.mid, accent,
+			dtSingleLine|dtVCenter|dtRight|dtNoPrefix)
 	}
 	fill(hdc, rect{left, y + 24, right, y + 25}, rule)
 	return y + 38
