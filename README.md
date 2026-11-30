@@ -83,7 +83,13 @@ The winget package is still in review. Until it lands, use the installer from th
 - [Windows arm64 installer](https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.2/handdrop-setup_0.1.2_windows_arm64.exe)
 - [Portable x64 zip](https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.2/handdrop_0.1.2_windows_amd64.zip) · [Portable arm64 zip](https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.2/handdrop_0.1.2_windows_arm64.zip)
 
-No administrator rights are needed. You get a Start menu entry, an entry in **Settings → Apps**, and the app's own Win32 window — no browser engine, no Electron, no second process.
+No administrator rights are needed. You get a Start menu entry, an entry in **Settings → Apps**, the app's own Win32 window, a tray icon and both global hotkeys — no browser engine, no Electron, no second process.
+
+| Download | What it is |
+|---|---|
+| `handdrop-setup_<version>_windows_<arch>.exe` | The full Windows app: window, tray icon and the two global hotkeys. |
+| `handdrop-tray_windows_<arch>.exe` | The same app as one portable executable, attached to every release. |
+| `handdrop_<version>_windows_<arch>.zip` | The server build without the tray layer, for a scripted or headless run. |
 
 ### macOS and Linux
 
@@ -133,6 +139,7 @@ The best way to shape the roadmap is to [open an issue](https://github.com/Pedro
 - **HEIC stays HEIC.** The original is always stored unchanged. A JPEG preview is generated when one of `heif-convert`, `magick`, `ffmpeg`, `sips` or `convert` is available; without one, the HEIC still downloads and a placeholder is shown.
 - **Phones still have browser limits.** iOS and Android can block automatic downloads or a share sheet on a very large selection; HandDrop falls back to a ZIP or a button. See [docs/device-matrix.md](docs/device-matrix.md).
 - **Windows is the app; macOS and Linux are the server.** The direct hotspot is Windows-only today.
+- **A phone that cannot connect has an answer.** Run `handdrop doctor` from a terminal: it prints the config path, the save folder and whether it is writable, the port, the LAN address that would go in the QR, and the log path — without starting the server or changing a setting.
 
 The full limits, preview cache rules and keyboard behaviour are in [docs/limits.md](docs/limits.md).
 

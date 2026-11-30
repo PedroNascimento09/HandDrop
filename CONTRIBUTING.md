@@ -17,6 +17,28 @@ go build -o handdrop ./cmd/handdrop
 Open `http://127.0.0.1:8778/desktop/` for the PC window and the printed address
 on a phone for the mobile page.
 
+## Windows installer
+
+`make check` builds the binaries, not the installer. On Windows:
+
+```bash
+scripts/build-installer.sh 0.1.2.1 amd64
+```
+
+It needs Inno Setup 6 (`ISCC.exe` on `PATH`, or in
+`C:\Program Files (x86)\Inno Setup 6`). The build uses `-tags native`, so the
+installed app keeps its tray icon and both global hotkeys.
+
+## When a phone cannot connect
+
+```bash
+handdrop doctor
+```
+
+It prints the config path, the save folder and whether it is writable, the port
+and whether something else owns it, the LAN address HandDrop would put in the
+QR, and the log path. It starts nothing and changes nothing.
+
 ## Before you open a pull request
 
 ```bash

@@ -36,9 +36,15 @@ import (
 
 func main() {
 	args := os.Args[1:]
-	if len(args) > 0 && args[0] == "discover" {
-		runDiscover(args[1:])
-		return
+	if len(args) > 0 {
+		switch args[0] {
+		case "discover":
+			runDiscover(args[1:])
+			return
+		case "doctor":
+			runDoctor(args[1:])
+			return
+		}
 	}
 	runServe(args)
 }
