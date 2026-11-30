@@ -205,6 +205,7 @@ type Window struct {
 	arrivalsVisible  int
 	arrivalsTotal    int
 	qrFor            string
+	qrBase           string
 	recvQR           *frame
 	recvID           string
 	hotspotQR        *frame
@@ -1027,6 +1028,9 @@ func (w *Window) fetch() bool {
 		next.Theme = "light"
 	}
 	w.theme = next.Theme
+	if w.noteBaseChange(next.URL) {
+		changed = true
+	}
 	// One source of truth: whatever the server says is open is what the pane
 	// shows, whether it came from this window, the hotkey or the tray.
 	switch {
@@ -1200,6 +1204,20 @@ type dropStatus struct {
 	TotalBytes int64
 	Connection connectionInfo
 	Expired    bool
+}
+
+// noteBaseChange forgets both cached codes when the address a phone has to
+// open changes. A direct link swaps the router's address for 192.168.137.1, and
+// a code kept from before would open a network the phone is no longer on. The
+// caller holds w.mu.
+func (w *Window) noteBaseChange(url string) bool {
+	if url == w.qrBase {
+		return false
+	}
+	w.qrBase = url
+	w.qr, w.recvQR = nil, nil
+	w.qrFor, w.recvID = "", ""
+	return true
 }
 
 // openCodeIDs returns the ids the caller must poll. The window lock must be

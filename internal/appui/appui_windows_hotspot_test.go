@@ -100,6 +100,7 @@ func TestHotspotDialogFitsAtDefaultAndNarrowSizes(t *testing.T) {
 			Clients:   1,
 		}
 		w.hotspotQR = proofQR()
+		w.recvQR = proofQR()
 		w.hotspotPrompt = true
 		frame := proofFrame(t, w, size.width, size.height, 1)
 
@@ -111,7 +112,7 @@ func TestHotspotDialogFitsAtDefaultAndNarrowSizes(t *testing.T) {
 				t.Fatalf("%s: %q is outside the window: %+v", size.name, draw.text, draw.box)
 			}
 		}
-		for _, want := range []string{"DIRECT LINK", "1 · JOIN THIS WI-FI", "PASSWORD", "JuniperLake482", "2 · SCAN THE HANDDROP CODE"} {
+		for _, want := range []string{"DIRECT LINK", "1 · JOIN THIS WI-FI", "PASSWORD", "JuniperLake482", "2 · OPEN HANDDROP"} {
 			if !seen[want] {
 				t.Fatalf("%s: the direct dialog never drew %q", size.name, want)
 			}

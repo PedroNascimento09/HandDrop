@@ -400,7 +400,16 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 	}
 	w.footer(dc, designW, designH, margin, message, noticeBad && busy == "")
 	if hotspotPrompt {
-		w.hotspotDialog(dc, designW, designH, state, hotspotQR, busy)
+		// The Direct Link card shows the code the phone needs next: the Receive
+		// code while the user sends photos from the phone, the Send code while
+		// they pull files onto it, so the second scan happens in this card.
+		pageQR := receiveQR
+		if view == paneSend && sendQR != nil {
+			pageQR = sendQR
+		} else if receiveQR == nil {
+			pageQR = sendQR
+		}
+		w.hotspotDialog(dc, designW, designH, state, hotspotQR, pageQR, busy)
 	}
 	if updatePrompt && state.Update != nil {
 		w.updateDialog(dc, designW, designH, *state.Update, updateState)
@@ -635,8 +644,15 @@ func (w *Window) pinDialog(hdc uintptr, width, height int32, pin string, invalid
 	w.button(hdc, "settings:pin-cancel", rect{saveRight - 108 - 8 - 96, saveTop, saveRight - 108 - 8, saveTop + 34}, "Cancel", false)
 }
 
-func (w *Window) hotspotDialog(hdc uintptr, width, height int32, state snapshot, qr *frame, busy string) {
-	const dialogW, dialogH = int32(536), int32(438)
+func (w *Window) hotspotDialog(hdc uintptr, width, height int32, state snapshot, qr, page *frame, busy string) {
+	// The dialog only grows once there are two codes to show; the offer keeps
+	// its original, shorter shape.
+	status := state.Hotspot
+	const dialogW = int32(536)
+	dialogH := int32(438)
+	if status.State == "on" && status.SSID != "" && status.Password != "" {
+		dialogH = 500
+	}
 	left := (width - dialogW) / 2
 	top := (height - dialogH) / 2
 	if left < 16 {
@@ -662,41 +678,57 @@ func (w *Window) hotspotDialog(hdc uintptr, width, height int32, state snapshot,
 		max32(1, devicePixels(2, gdiZoom)))
 	w.hit("hotspot:close", shut)
 
-	status := state.Hotspot
 	if status.State == "on" && status.SSID != "" && status.Password != "" {
-		// Left: the network itself. The Wi-Fi QR joins it through the
-		// phone's camera; the typed password is the fallback for a camera
-		// that cannot read a WIFI: payload.
-		panel(hdc, rect{card.left + 28, card.top + 100, card.right - 28, card.top + 404}, paper, rule, 12)
-		drawText(hdc, "1 · JOIN THIS WI-FI", rect{card.left + 48, card.top + 116, card.right - 48, card.top + 134},
-			w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
+		// Two steps, one card: join the network, then open HandDrop. The second
+		// code used to live in another tab, which made a two-step job look like
+		// a detour.
+		panel(hdc, rect{card.left + 28, card.top + 96, card.right - 28, card.bottom - 64}, paper, rule, 12)
+		right := card.left + 180
 
-		qrBox := rect{card.left + 48, card.top + 144, card.left + 48 + 132, card.top + 144 + 132}
-		panel(hdc, qrBox, white, rule, 8)
+		drawText(hdc, "1 · JOIN THIS WI-FI", rect{card.left + 48, card.top + 108, card.right - 48, card.top + 126},
+			w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
+		join := rect{card.left + 48, card.top + 132, card.left + 164, card.top + 248}
+		panel(hdc, join, white, rule, 8)
 		if qr != nil {
-			drawFrame(hdc, qr, qrBox.left+4, qrBox.top+4, 124)
+			drawFrame(hdc, qr, join.left+4, join.top+4, 108)
 		} else {
-			drawText(hdc, "PREPARING…", qrBox, w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+			drawText(hdc, "PREPARING…", join, w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 		}
-
-		drawText(hdc, shortenMiddle(status.SSID, 30), rect{card.left + 198, card.top + 146, card.right - 48, card.top + 174},
+		drawText(hdc, shortenMiddle(status.SSID, 28), rect{right, card.top + 134, card.right - 48, card.top + 162},
 			w.fonts.mid, ink, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-		drawText(hdc, "PASSWORD", rect{card.left + 198, card.top + 184, card.right - 48, card.top + 200},
+		drawText(hdc, "PASSWORD", rect{right, card.top + 168, card.right - 48, card.top + 184},
 			w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtNoPrefix)
-		drawText(hdc, status.Password, rect{card.left + 198, card.top + 202, card.right - 48, card.top + 228},
-			w.fonts.monoBold, ink, dtSingleLine|dtVCenter|dtNoPrefix)
-		drawText(hdc, "Or type the name and password in the phone's Wi-Fi settings.",
-			rect{card.left + 198, card.top + 234, card.right - 48, card.top + 272}, w.fonts.small, inkSoft,
-			dtWordBreak|dtNoPrefix)
+		drawText(hdc, status.Password, rect{right, card.top + 186, card.right - 48, card.top + 212},
+			w.fonts.monoBold, ink, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+		drawText(hdc, "Point the phone camera at this code and tap Join. Or type the name and password in Wi-Fi settings.",
+			rect{right, card.top + 218, card.right - 48, card.top + 250}, w.fonts.small, inkSoft, dtWordBreak|dtNoPrefix)
 
-		drawText(hdc, "2 · SCAN THE HANDDROP CODE", rect{card.left + 48, card.top + 294, card.right - 48, card.top + 312},
+		fill(hdc, rect{card.left + 48, card.top + 262, card.right - 48, card.top + 263}, rule)
+
+		drawText(hdc, "2 · OPEN HANDDROP", rect{card.left + 48, card.top + 272, card.right - 48, card.top + 290},
 			w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
-		drawText(hdc, "The code in Send or Receive now points at this private network. No shared router and no phone app are needed.",
-			rect{card.left + 48, card.top + 318, card.right - 48, card.top + 358}, w.fonts.body, inkSoft,
-			dtWordBreak|dtNoPrefix)
+		open := rect{card.left + 48, card.top + 296, card.left + 164, card.top + 412}
+		panel(hdc, open, white, rule, 8)
+		switch {
+		case page != nil:
+			drawFrame(hdc, page, open.left+4, open.top+4, 108)
+		case qr == nil:
+			drawText(hdc, "PREPARING…", open, w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+		default:
+			drawText(hdc, "START A CODE\nIN SEND OR\nRECEIVE", rect{open.left + 8, open.top, open.right - 8, open.bottom},
+				w.fonts.monoBold, muted, dtWordBreak|dtVCenter|dtCenter|dtNoPrefix)
+		}
+		address := strings.TrimPrefix(strings.TrimSuffix(state.URL, "/"), "http://")
+		if address == "" {
+			address = state.Address
+		}
+		drawText(hdc, shortenMiddle(address, 26), rect{right, card.top + 298, card.right - 48, card.top + 326},
+			w.fonts.monoBold, ink, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+		drawText(hdc, "Now scan this one: the page opens and the photos go straight to this PC. If the phone warns the network has no internet, keep it joined.",
+			rect{right, card.top + 332, card.right - 48, card.top + 386}, w.fonts.small, inkSoft, dtWordBreak|dtNoPrefix)
 		if status.Clients > 0 {
 			drawText(hdc, fmt.Sprintf("%d %s on this network", status.Clients, plural(status.Clients, "phone", "phones")),
-				rect{card.left + 48, card.top + 366, card.right - 48, card.top + 386}, w.fonts.monoBold, muted,
+				rect{right, card.top + 392, card.right - 48, card.top + 412}, w.fonts.monoBold, accent,
 				dtSingleLine|dtVCenter|dtNoPrefix)
 		}
 	} else {
