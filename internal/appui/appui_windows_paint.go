@@ -365,6 +365,9 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 	hotspotPrompt := w.hotspotPrompt
 	hotspotQR := w.hotspotQR
 	w.hits = w.hits[:0]
+	w.regions = nil
+	w.lastZoom = zoom
+	w.clientW, w.clientH = width, height
 	w.mu.Unlock()
 
 	applyPalette(state.Theme == "dark")
@@ -379,6 +382,7 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 	w.tabs(dc, designW, margin, view)
 
 	box := rect{margin, 126, designW - margin, designH - 58}
+	w.region("footer", rect{0, designH - 58, designW, designH})
 	if box.right > box.left && box.bottom > box.top {
 		switch view {
 		case paneReceive:
@@ -581,6 +585,7 @@ func (w *Window) pinDialog(hdc uintptr, width, height int32, pin string, invalid
 		return
 	}
 	card := rect{left, top, left + dialogW, top + dialogH}
+	w.region("pin-dialog", card)
 	raisedPanel(hdc, card, paper2, ruleStrong, 18)
 
 	mark, border := accent, ruleStrong
@@ -622,6 +627,7 @@ func (w *Window) pinDialog(hdc uintptr, width, height int32, pin string, invalid
 	w.mark("pin-box-width", boxWidth)
 	w.mark("pin-box-height", boxHeight)
 	w.mark("pin-box-gap", gap)
+	w.region("pin-boxes", rect{boxesLeft, boxesTop, boxesLeft + 6*(boxWidth+gap) - gap, boxesTop + boxHeight})
 
 	saveRight := card.right - 28
 	saveTop := boxesTop + boxHeight + 24

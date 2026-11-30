@@ -226,6 +226,14 @@ type Window struct {
 	// when the PIN was asked for and is not six digits yet.
 	pinEditing bool
 	pinInvalid bool
+
+	// regions names parts of the last frame that are not click targets, for
+	// the layout dump tools/hdprobe reads. lastZoom, clientW and clientH travel
+	// with it so a caller can turn design units into client pixels.
+	regions  map[string]rect
+	lastZoom float64
+	clientW  int32
+	clientH  int32
 	// recording is the shortcut row waiting for keys: "send", "receive" or
 	// empty when nothing is listening.
 	recording string
@@ -765,6 +773,11 @@ func windowProc(handle syscall.Handle, message uint32, wParam, lParam uintptr) u
 				w.stepShimmer()
 				return 0
 			}
+		}
+		return 0
+	case wmCopyData:
+		if w := current(); w != nil {
+			return w.describeLayout(lParam)
 		}
 		return 0
 	case wmEraseBkgnd:

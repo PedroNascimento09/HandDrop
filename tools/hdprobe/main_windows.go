@@ -47,6 +47,7 @@ var (
 
 	procFindWindowW            = user32.NewProc("FindWindowW")
 	procPostMessageW           = user32.NewProc("PostMessageW")
+	procSendMessageW           = user32.NewProc("SendMessageW")
 	procShowWindow             = user32.NewProc("ShowWindow")
 	procIsIconic               = user32.NewProc("IsIconic")
 	procIsWindowVisible        = user32.NewProc("IsWindowVisible")
@@ -87,6 +88,8 @@ const (
 	wmCommand               = 0x0111
 	wmDropFile              = 0x0233
 	wmLButtonUp             = 0x0202
+	wmCopyData              = 0x004A
+	layoutDumpTag           = 0x4844504C // "HDPL", the tag internal/appui answers to
 	monitorDefaultToNearest = 2
 	th32csSnap              = 0x00000002
 	queryLimitedInformation = 0x1000
@@ -348,10 +351,6 @@ func checkPinDialog(window syscall.Handle, dir string, pass, fail func(string, .
 	procShowWindow.Call(uintptr(window), 1)
 	time.Sleep(400 * time.Millisecond)
 
-	zoom, err := windowZoom(window)
-	if err != nil {
-		return err
-	}
 	shot := func(name string) (*image.RGBA, error) {
 		path := filepath.Join(dir, name)
 		if err := captureWindow(window, path); err != nil {
@@ -359,36 +358,50 @@ func checkPinDialog(window syscall.Handle, dir string, pass, fail func(string, .
 		}
 		return readPNG(path)
 	}
-	click := func(x, y int32) error {
-		if err := clickWindow(window, x, y); err != nil {
+	// open asks the window where a hotspot is right now and clicks its centre.
+	// Nothing in this demo knows a coordinate of its own.
+	clickHotspot := func(id string) error {
+		layout, err := requestLayout(window)
+		if err != nil {
+			return err
+		}
+		box, err := layout.hotspot(id)
+		if err != nil {
+			return err
+		}
+		if err := clickWindow(window, (box.left+box.right)/2, (box.top+box.bottom)/2); err != nil {
 			return err
 		}
 		time.Sleep(400 * time.Millisecond)
 		return nil
 	}
 
-	if err := click(261, 84); err != nil { // the Settings tab
+	if err := clickHotspot("tab:settings"); err != nil {
 		return err
 	}
 	before, err := shot("01-settings.png")
 	if err != nil {
 		return err
 	}
-	if err := click(416, 582); err != nil { // the row action that opens the editor
+	if err := clickHotspot("settings:pin-edit"); err != nil {
 		return err
 	}
-	open, err := shot("02-pin-dialog.png")
+	opened, err := shot("02-pin-dialog.png")
 	if err != nil {
 		return err
 	}
-	if err := click(414, 330); err != nil { // the ZIP switch, hidden under the card
+	dialog, err := requestLayout(window)
+	if err != nil {
+		return err
+	}
+	if err := clickHotspot("settings:zip"); err != nil {
 		return err
 	}
 	modal, err := shot("03-modal-click.png")
 	if err != nil {
 		return err
 	}
-	if err := click(518, 400); err != nil { // Cancel, inside the card
+	if err := clickHotspot("settings:pin-cancel"); err != nil {
 		return err
 	}
 	after, err := shot("04-cancelled.png")
@@ -396,43 +409,134 @@ func checkPinDialog(window syscall.Handle, dir string, pass, fail func(string, .
 		return err
 	}
 
-	card := scaledRect(rect{290, 227, 710, 453}, zoom)
-	footer := scaledRect(rect{0, designHeight - 58, designWidth, designHeight}, zoom)
+	zoom := dialog.Zoom
+	card, err := dialog.region("pin-dialog")
+	if err != nil {
+		return err
+	}
+	footer, err := dialog.region("footer")
+	if err != nil {
+		return err
+	}
+	boxes, err := dialog.region("pin-boxes")
+	if err != nil {
+		return err
+	}
+	card, footer, boxes = scaledRect(card, zoom), scaledRect(footer, zoom), scaledRect(boxes, zoom)
+	whole := rect{0, 0, dialog.ClientW, dialog.ClientH}
 
-	if changed, _ := regionDiff(before, open, card); changed < 20000 {
+	if changed, _ := regionDiff(before, opened, card); changed < 20000 {
 		fail("pin demo: the dialog only repainted %d pixels of its card", changed)
 	} else {
 		pass("pin demo: the dialog card is painted over the settings pane (%d pixels changed)", changed)
 	}
-	if changed, worst := regionDiff(before, open, footer); changed != 0 {
+	if changed, worst := regionDiff(before, opened, footer); changed != 0 {
 		fail("pin demo: the dialog touched the footer band (%d pixels, worst channel delta %d)", changed, worst)
 	} else {
 		pass("pin demo: the footer band is pixel-identical with the editor open")
 	}
-	if changed, _ := regionDiff(open, modal, footer); changed != 0 {
+	if changed, _ := regionDiff(opened, modal, footer); changed != 0 {
 		fail("pin demo: a click outside the buttons changed the frame (%d pixels)", changed)
-	} else if changed, _ := regionDiff(open, modal, scaledRect(rect{0, 0, designWidth, designHeight}, zoom)); changed > 0 {
+	} else if changed, _ := regionDiff(opened, modal, whole); changed > 0 {
 		fail("pin demo: the modal click was not swallowed (%d pixels changed)", changed)
 	} else {
 		pass("pin demo: a click on the switch hidden under the card changed nothing")
 	}
-	if changed, worst := regionDiff(before, after, scaledRect(rect{0, 0, designWidth, designHeight}, zoom)); changed != 0 {
+	if changed, worst := regionDiff(before, after, whole); changed != 0 {
 		fail("pin demo: Cancel left %d pixels changed from the frame before the editor opened (worst delta %d)", changed, worst)
 	} else {
 		pass("pin demo: Cancel restored the settings pane pixel for pixel")
 	}
-	boxes := scaledRect(rect{337, 311, 679, 359}, zoom)
-	if borders, ink := boxRow(open, boxes, zoom); borders < 12 || ink < 800 {
+	if borders, ink := boxRow(opened, boxes, zoom); borders < 12 || ink < 800 {
 		fail("pin demo: the six-box row shows %d borders and %d ink pixels", borders, ink)
 	} else {
 		pass("pin demo: six boxes drawn inside the card (%d borders, %d ink pixels)", borders, ink)
 	}
 
 	// Leave the window on the pane it was found on.
-	if err := click(68, 84); err != nil {
+	if err := clickHotspot("tab:send"); err != nil {
 		return err
 	}
 	return nil
+}
+
+// windowLayout is the answer internal/appui gives to a layout request: the
+// rectangles of the frame it last painted, in design units, plus the scale and
+// client size needed to turn them into click points.
+type windowLayout struct {
+	Tag      string              `json:"tag"`
+	Zoom     float64             `json:"zoom"`
+	ClientW  int32               `json:"client_w"`
+	ClientH  int32               `json:"client_h"`
+	Hotspots []layoutHotspot     `json:"hotspots"`
+	Regions  map[string]probeBox `json:"regions"`
+}
+
+type layoutHotspot struct {
+	ID  string   `json:"id"`
+	Box probeBox `json:"box"`
+}
+
+type probeBox struct {
+	Left, Top, Right, Bottom int32
+}
+
+func (b probeBox) rect() rect { return rect{b.Left, b.Top, b.Right, b.Bottom} }
+
+func (l windowLayout) hotspot(id string) (rect, error) {
+	for _, spot := range l.Hotspots {
+		if spot.ID == id {
+			return spot.Box.rect(), nil
+		}
+	}
+	return rect{}, fmt.Errorf("the window reports no %q hotspot", id)
+}
+
+func (l windowLayout) region(name string) (rect, error) {
+	box, ok := l.Regions[name]
+	if !ok {
+		return rect{}, fmt.Errorf("the window reports no %q region", name)
+	}
+	return box.rect(), nil
+}
+
+type copyDataRequest struct {
+	dwData uintptr
+	cbData uint32
+	lpData uintptr
+}
+
+// requestLayout asks the running window to write down the layout it painted and
+// reads it back. WM_COPYDATA carries the request path to the app; the answer
+// comes back through the file, because that message has no reply direction.
+func requestLayout(window syscall.Handle) (windowLayout, error) {
+	file, err := os.CreateTemp("", "handdrop-layout-*.json")
+	if err != nil {
+		return windowLayout{}, err
+	}
+	path := file.Name()
+	file.Close()
+	os.Remove(path)
+	defer os.Remove(path)
+
+	raw := append([]byte(path), 0)
+	request := copyDataRequest{dwData: layoutDumpTag, cbData: uint32(len(raw)), lpData: uintptr(unsafe.Pointer(&raw[0]))}
+	if ok, _, _ := procSendMessageW.Call(uintptr(window), wmCopyData, 0,
+		uintptr(unsafe.Pointer(&request))); ok == 0 {
+		return windowLayout{}, errors.New("the window did not answer a layout request")
+	}
+	payload, err := os.ReadFile(path)
+	if err != nil {
+		return windowLayout{}, fmt.Errorf("no layout dump was written: %w", err)
+	}
+	var layout windowLayout
+	if err := json.Unmarshal(payload, &layout); err != nil {
+		return windowLayout{}, fmt.Errorf("layout dump is not JSON: %w", err)
+	}
+	if layout.Tag != "handdrop-layout-1" {
+		return windowLayout{}, fmt.Errorf("layout dump has tag %q", layout.Tag)
+	}
+	return layout, nil
 }
 
 func scaledRect(box rect, zoom float64) rect {
