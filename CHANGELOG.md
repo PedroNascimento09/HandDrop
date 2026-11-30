@@ -5,25 +5,27 @@ semantic versioning.
 
 ## [Unreleased]
 
-## [0.1.2.1] - 2026-11-29 — unpublished local build
-
-This build is for local testing only. It has no tag and no GitHub release; the
-latest public release remains 0.1.2.
-
 ### Added
 
-- **Pair a phone from Settings.** The missing shortcut now opens the Receive flow directly, so a new phone can be linked without hunting through tabs.
-- **One confirmation for every destructive action.** Discarding a drop or received photos, cancelling a code, forgetting a phone, clearing arrivals and changing the Access PIN now name the consequence and always offer **Keep**, the corner ×, or Escape.
-- **Receipts that say what happened.** Short confirmations explain where files went, when a direct link is ready or off, and whether an update was hidden or failed; they dismiss themselves or can be closed without losing the state behind them.
+- **`handdrop doctor`.** The command prints the config path, the save folder and whether it is writable, the port and whether something else owns it, the LAN address that would go in the QR, and the log path. It starts no server and changes no setting, so a phone that cannot connect can be diagnosed from a terminal.
+- **An SBOM and a build-provenance attestation per release.** The release job now publishes an SPDX bill of materials and attests the built archives, so a download can be traced to the workflow and commit that produced it.
 
 ### Changed
 
-- **Receive flow polish.** Saving a batch now gives a clear receipt, the arrivals list has a conditional Clear action and the update card can be hidden without cancelling its download.
-- **Safer PIN changes.** The app explains that changing the PIN unlinks remembered phones before the change happens.
+- **The Windows installer ships the tray and both global hotkeys.** The installer was built without the `native` tag, so a fresh install had no tray icon and no `Ctrl+Shift+V`/`Ctrl+Shift+R` — the gesture the README leads with. The installer and the portable tray executable are now the same full app.
+- **The README names which download is which.** The installer, the portable tray executable and the zip are compared in one table instead of being left to guesswork.
 
 ### Fixed
 
-- **Preview-cache test stability.** The storage test now counts completed JPEG previews instead of racing a transient cache state.
+- **The 0.1.2.1 entry described features that were not in the build.** It now says what the local beta actually is: the published 0.1.2 interface with a fourth version number and no release.
+- **Every loopback-only route is covered by one test.** The routes register through a helper that records their patterns, and the test walks that list instead of a copy that rots: LAN peer, foreign `Host`, foreign `Origin`, forwarded header and cross-site fetch must all answer 403.
+
+## [0.1.2.1] - 2026-11-29 — unpublished local build
+
+This build is for local testing only. It has no tag and no GitHub release; the
+latest public release remains 0.1.2. Its interface and behaviour are the ones
+shipped in 0.1.2, so a local test never hides a difference a user would not
+see.
 
 ## [0.1.2] - 2026-11-29
 
