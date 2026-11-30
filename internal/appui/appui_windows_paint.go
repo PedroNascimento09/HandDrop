@@ -885,15 +885,15 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, drop *drop, cod
 		if showAside {
 			origin += (total - (cardWidth + 40 + 340)) / 2
 		}
-		card := rect{origin, box.top + 4, origin + cardWidth, box.top + 314}
+		card := rect{origin, box.top + 6, origin + cardWidth, box.top + 292}
 		w.dropCard(hdc, card)
 
-		w.hotkeyLine(hdc, rect{origin, card.bottom + 18, card.right, card.bottom + 42}, state.Hotkey)
+		w.hotkeyLine(hdc, rect{origin, card.bottom + 20, card.right, card.bottom + 44}, state.Hotkey)
 
 		if showAside {
-			w.howItWorks(hdc, rect{card.right + 40, box.top + 4, card.right + 380, card.bottom}, state)
+			w.howItWorks(hdc, rect{card.right + 44, box.top + 6, card.right + 384, card.bottom}, state)
 		}
-		w.arrivals(hdc, rect{box.left, card.bottom + 58, box.right, box.bottom}, state)
+		w.arrivals(hdc, rect{box.left, card.bottom + 52, box.right, box.bottom}, state)
 		return
 	}
 
@@ -969,31 +969,6 @@ func (w *Window) chip(hdc uintptr, box rect, label string, color uintptr) {
 	drawText(hdc, label, box, w.fonts.monoBold, color, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 }
 
-// cropMarks draws the four corner ticks of a print sheet. They are the quiet
-// way to say "this is a frame you can put something in" without another box.
-func cropMarks(hdc uintptr, box rect, color uintptr, length, inset int32) {
-	pixels := deviceRect(box)
-	side := devicePixels(length, gdiZoom)
-	pad := devicePixels(inset, gdiZoom)
-	pen := penFor(color, max32(1, devicePixels(1, gdiZoom)))
-	previous, _, _ := procSelectObject.Call(hdc, pen)
-	line := func(x1, y1, x2, y2 int32) {
-		procMoveToEx.Call(hdc, uintptr(x1), uintptr(y1), 0)
-		procLineTo.Call(hdc, uintptr(x2), uintptr(y2))
-	}
-	left, right := pixels.left+pad, pixels.right-pad
-	top, bottom := pixels.top+pad, pixels.bottom-pad
-	line(left, top, left+side, top)
-	line(left, top, left, top+side)
-	line(right, top, right-side, top)
-	line(right, top, right, top+side)
-	line(left, bottom, left+side, bottom)
-	line(left, bottom, left, bottom-side)
-	line(right, bottom, right-side, bottom)
-	line(right, bottom, right, bottom-side)
-	procSelectObject.Call(hdc, previous)
-}
-
 // dropCard is the big white sheet that invites a drop, as on the page.
 func (w *Window) dropCard(hdc uintptr, box rect) {
 	raisedPanel(hdc, box, paper2, paper2, cardRadius)
@@ -1001,16 +976,15 @@ func (w *Window) dropCard(hdc uintptr, box rect) {
 	// not as another card. The crop marks are the print-shop signature over it.
 	dashedBorder(hdc, box, muted, max32(1, devicePixels(1, gdiZoom)), cardRadius,
 		float64(devicePixels(6, gdiZoom)), float64(devicePixels(5, gdiZoom)))
-	cropMarks(hdc, box, accent, 18, 12)
 
 	center := box.centerX()
 	// A hairline ring, not a filled badge: the sheet stays paper and the eye
 	// goes to the words first.
-	badge := rect{center - 34, box.top + 34, center + 34, box.top + 102}
-	stroke(hdc, badge, ruleStrong, max32(1, devicePixels(1, gdiZoom)), 0, 34)
-	drawGlyph(hdc, rect{center - 15, box.top + 54, center + 15, box.top + 82}, accent)
+	badge := rect{center - 28, box.top + 20, center + 28, box.top + 76}
+	stroke(hdc, badge, ruleStrong, max32(1, devicePixels(1, gdiZoom)), 0, 28)
+	drawGlyph(hdc, rect{center - 13, box.top + 34, center + 13, box.top + 62}, accent)
 
-	title := rect{box.left + 24, box.top + 110, box.right - 24, box.top + 158}
+	title := rect{box.left + 24, box.top + 88, box.right - 24, box.top + 132}
 	drawMixed(hdc, title, w.fonts.display, []piece{
 		{"Drop ", w.fonts.display, ink},
 		{"photos", w.fonts.italic, ink},
@@ -1018,7 +992,7 @@ func (w *Window) dropCard(hdc uintptr, box rect) {
 		{".", w.fonts.display, accent},
 	})
 
-	chose := rect{center - 110, box.top + 164, center + 110, box.top + 214}
+	chose := rect{center - 110, box.top + 146, center + 110, box.top + 194}
 	panel(hdc, chose, accent, accent, 12)
 	drawText(hdc, "Choose photos  →", chose, w.fonts.bodyBold, paper,
 		dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
@@ -1030,16 +1004,18 @@ func (w *Window) dropCard(hdc uintptr, box rect) {
 	formatsWide := textWidth(hdc, formats, w.fonts.monoBold) + 38
 	limitWide := textWidth(hdc, limit, w.fonts.monoBold) + 38
 	chipsLeft := center - (formatsWide+8+limitWide)/2
-	w.chip(hdc, rect{chipsLeft, box.bottom - 66, chipsLeft + formatsWide, box.bottom - 40}, formats, inkSoft)
-	w.chip(hdc, rect{chipsLeft + formatsWide + 8, box.bottom - 66, chipsLeft + formatsWide + 8 + limitWide,
-		box.bottom - 40}, limit, muted)
+	w.chip(hdc, rect{chipsLeft, box.top + 206, chipsLeft + formatsWide, box.top + 230}, formats, inkSoft)
+	w.chip(hdc, rect{chipsLeft + formatsWide + 8, box.top + 206, chipsLeft + formatsWide + 8 + limitWide,
+		box.top + 230}, limit, muted)
 	// The whole sheet is the button: that is how the page behaves too. The
 	// direct link is recorded after it so the nested action wins the hit test.
-	w.hit("send:choose", rect{box.left, box.top, box.right, box.bottom - 36})
+	// The sheet is a button everywhere except the direct-link row, which owns
+	// the last strip; two targets that overlap make a click ambiguous.
+	w.hit("send:choose", rect{box.left, box.top, box.right, box.top + 232})
 	directLabel := strings.ToUpper("No shared Wi-Fi? Direct link")
 	directWide := textWidth(hdc, directLabel, w.fonts.monoBold)
-	w.textButton(hdc, "hotspot:open", rect{box.centerX() - directWide/2, box.bottom - 30,
-		box.centerX() - directWide/2 + directWide, box.bottom - 10}, "No shared Wi-Fi? Direct link")
+	w.textButton(hdc, "hotspot:open", rect{box.centerX() - directWide/2, box.top + 240,
+		box.centerX() - directWide/2 + directWide, box.top + 262}, "No shared Wi-Fi? Direct link")
 	if w.hover == "send:choose" {
 		stroke(hdc, box, accent, 2, 1, cardRadius)
 	}
@@ -1102,25 +1078,25 @@ func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, request *req
 		drawText(hdc, "Receive", rect{box.left, box.top + 22, box.left + 320, box.top + 68}, w.fonts.display, ink,
 			dtSingleLine|dtVCenter|dtNoPrefix)
 		drawText(hdc, "Photos land in a folder on this PC. No app on the phone,\nno account, nothing in the cloud.",
-			rect{box.left, box.top + 78, textRight, box.top + 128}, w.fonts.body, inkSoft, dtWordBreak|dtNoPrefix)
+			rect{box.left, box.top + 86, textRight, box.top + 136}, w.fonts.body, inkSoft, dtWordBreak|dtNoPrefix)
 
-		w.button(hdc, "receive:start", rect{box.left, box.top + 148, box.left + 220, box.top + 196}, "Generate a code", true)
+		w.button(hdc, "receive:start", rect{box.left, box.top + 158, box.left + 220, box.top + 206}, "Generate a code", true)
 		drawText(hdc, "OR PRESS "+strings.ToUpper(state.ReceiveHotkey)+" ANYWHERE",
-			rect{box.left, box.top + 206, box.left + 380, box.top + 224},
+			rect{box.left, box.top + 218, box.left + 380, box.top + 236},
 			w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtNoPrefix)
-		w.textButton(hdc, "hotspot:open", rect{box.left, box.top + 234, box.left + 300, box.top + 256},
+		w.textButton(hdc, "hotspot:open", rect{box.left, box.top + 248, box.left + 300, box.top + 270},
 			"No shared Wi-Fi? Direct link")
 
 		// The pane answers "where do they land?" before the question is asked;
 		// the folder itself is edited in Settings, so this is a label, not a
-		// second control.
-		if box.top+340-(box.top+320) >= 12 {
-			fill(hdc, rect{box.left, box.top + 277, box.left + 22, box.top + 279}, accent)
-			drawText(hdc, "SAVING TO", rect{box.left + 30, box.top + 268, textRight, box.top + 288},
+		// second control. The path is cut at the end, not in the middle: a
+		// path you can still read from the start is worth more than a tidy one.
+		if textRight-box.left > 120 {
+			fill(hdc, rect{box.left, box.top + 303, box.left + 22, box.top + 305}, accent)
+			drawText(hdc, "SAVING TO", rect{box.left + 30, box.top + 294, textRight, box.top + 314},
 				w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
-			drawText(hdc, shortenMiddle(state.ReceiveFolder, 52),
-				rect{box.left, box.top + 292, textRight, box.top + 316}, w.fonts.body, inkSoft,
-				dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+			drawText(hdc, state.ReceiveFolder, rect{box.left, box.top + 318, textRight, box.top + 342},
+				w.fonts.body, inkSoft, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 		}
 
 		if showArt {
@@ -1139,7 +1115,7 @@ func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, request *req
 				dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 		}
 
-		w.arrivals(hdc, rect{box.left, box.top + 340, box.right, box.bottom}, state)
+		w.arrivals(hdc, rect{box.left, box.top + 362, box.right, box.bottom}, state)
 		return
 	}
 
@@ -1380,8 +1356,11 @@ func (w *Window) arrivals(hdc uintptr, box rect, state snapshot) {
 		}
 	}
 
-	contentTop := box.top + 35
-	contentBottom := box.bottom - 6
+	// The heading owns its own band: a rule under it keeps the first row and
+	// the title from touching, which is what made a short card look broken.
+	fill(hdc, rect{box.left + 18, box.top + 40, box.right - 18, box.top + 41}, rule)
+	contentTop := box.top + 50
+	contentBottom := box.bottom - 8
 	if contentBottom-contentTop < 28 {
 		w.mu.Lock()
 		previous := w.shimmerTicking
@@ -1469,36 +1448,31 @@ func (w *Window) arrivals(hdc uintptr, box rect, state snapshot) {
 				muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 			return
 		}
-		// An empty shelf is still a designed place: a dashed slot and a serif
-		// line, instead of a grey sentence in the corner.
-		empty := rect{box.left + 14, contentTop, box.right - 14, box.bottom - 12}
-		// The serif line needs a row of its own (a 20pt face is about 26 design
-		// units tall); a short window keeps the plain sentence instead.
-		if empty.bottom-empty.top >= 78 {
-			dashedBorder(hdc, empty, rule, max32(1, devicePixels(1, gdiZoom)), 10,
-				float64(devicePixels(5, gdiZoom)), float64(devicePixels(5, gdiZoom)))
-			line := rect{empty.left + 16, empty.top + 4, empty.right - 16, empty.top + 44}
-			drawMixed(hdc, line, w.fonts.mid, []piece{
-				{"Nothing here ", w.fonts.mid, ink},
+		// An empty shelf is still a designed place. The group is centred as a
+		// whole in the room that is left, and the dashed slot only appears when
+		// there is room for it and its own margin — never pressed against the
+		// heading.
+		empty := rect{box.left + 16, contentTop, box.right - 16, contentBottom}
+		height := empty.bottom - empty.top
+		if height >= 44 {
+			line := "Nothing here "
+			group := int32(40)
+			withNote := height >= 84
+			if withNote {
+				group += 24
+			}
+			top := empty.top + (height-group)/2
+			if top < empty.top {
+				top = empty.top
+			}
+			drawMixed(hdc, rect{empty.left, top, empty.right, top + 40}, w.fonts.mid, []piece{
+				{line, w.fonts.mid, ink},
 				{"yet", w.fonts.italic, ink},
 				{".", w.fonts.mid, ink},
 			})
-			drawText(hdc, "Photos you save from your phone land here.",
-				rect{empty.left + 16, empty.top + 46, empty.right - 16, empty.top + 68},
-				w.fonts.small, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
-			return
-		}
-		// A short shelf keeps the serif line without the frame: the sentence is
-		// the same at every height, only the ornament drops away.
-		if empty.bottom-empty.top >= 44 {
-			drawMixed(hdc, rect{empty.left, empty.top + 2, empty.right, empty.top + 42}, w.fonts.mid, []piece{
-				{"Nothing here ", w.fonts.mid, ink},
-				{"yet", w.fonts.italic, ink},
-				{".", w.fonts.mid, ink},
-			})
-			if empty.bottom-empty.top >= 66 {
+			if withNote {
 				drawText(hdc, "Photos you save from your phone land here.",
-					rect{empty.left, empty.top + 44, empty.right, empty.top + 62}, w.fonts.small, muted,
+					rect{empty.left, top + 44, empty.right, top + 64}, w.fonts.small, muted,
 					dtSingleLine|dtVCenter|dtCenter|dtEndEllipse|dtNoPrefix)
 			}
 			return
@@ -1624,10 +1598,10 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot) {
 		origin + columnWidth + settingsGap + columnWidth, box.bottom}
 	raisedPanel(hdc, sheetLeft, paper2, rule, cardRadius)
 	raisedPanel(hdc, sheetRight, paper2, rule, cardRadius)
-	left := sheetLeft.left + 20
-	right := sheetLeft.right - 20
-	column := sheetRight.left + 20
-	colRight := sheetRight.right - 20
+	left := sheetLeft.left + 24
+	right := sheetLeft.right - 24
+	column := sheetRight.left + 24
+	colRight := sheetRight.right - 24
 	y := sheetTop + 16
 
 	y = w.section(hdc, left, y, right, "TRANSFERS", "01")
@@ -1650,7 +1624,7 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot) {
 	w.switchButton(hdc, "settings:zip", zipSwitch, state.ReceiveZip)
 	drawText(hdc, "Bundle a batch into one archive.", rect{left, y + 34, right, y + 56}, w.fonts.body, muted,
 		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-	y += 80
+	y += 76
 
 	// The direct link is a transport, not a preference: one row is enough to
 	// show whether the private Wi-Fi exists and to open its join card. The
@@ -1679,7 +1653,7 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot) {
 		w.fonts.body, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 	drawText(hdc, "A private Wi-Fi for a phone without your router.", rect{left, y + 30, right, y + 52},
 		w.fonts.body, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-	y += 68
+	y += 64
 	y = w.section(hdc, left, y, right, "SECURITY", "02")
 
 	// A settings row puts its control at the column's right edge, so label,
@@ -1694,7 +1668,7 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot) {
 	}
 	drawText(hdc, modeHint, rect{left, y + 34, right, y + 56}, w.fonts.body, muted,
 		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-	y += 70
+	y += 66
 
 	// The PIN is one row: what it is, whether one exists, and the action that
 	// opens the six-box editor. No field sits here uninvited.
@@ -1724,15 +1698,25 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot) {
 	y2 = w.shortcutRow(hdc, column, y2, colRight, "Send shortcut", state.Hotkey, "send")
 	y2 = w.shortcutRow(hdc, column, y2, colRight, "Receive shortcut", state.ReceiveHotkey, "receive")
 
-	y2 = w.section(hdc, column, y2+18, colRight, "PHONES", "04")
+	// ABOUT is anchored to the bottom of its card, so its actions can never fall
+	// off the sheet the way they did when the phone list grew. The list is
+	// capped to whatever room is left between the two.
+	aboutTop := box.bottom - 150
+	phonesTop := y2 + 24
+	room := aboutTop - phonesTop - 44
+	maxPhones := int(room / 30)
+	if maxPhones < 1 {
+		maxPhones = 1
+	}
+	phones := w.section(hdc, column, phonesTop, colRight, "PHONES", "04")
 	if len(state.Pairs) == 0 {
-		drawText(hdc, "No phones remembered yet.", rect{column, y2, colRight, y2 + 22}, w.fonts.body, muted,
+		drawText(hdc, "No phones remembered yet.", rect{column, phones, colRight, phones + 22}, w.fonts.body, muted,
 			dtSingleLine|dtVCenter|dtNoPrefix)
-		y2 += 24
 	} else {
 		for i, device := range state.Pairs {
-			if i == 4 {
-				drawText(hdc, fmt.Sprintf("and %d more", len(state.Pairs)-4), rect{column, y2, colRight, y2 + 22},
+			row := phones + int32(i)*30
+			if i == maxPhones-1 && len(state.Pairs) > maxPhones {
+				drawText(hdc, fmt.Sprintf("and %d more", len(state.Pairs)-i), rect{column, row, colRight, row + 22},
 					w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtNoPrefix)
 				break
 			}
@@ -1740,19 +1724,19 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot) {
 			if when, err := time.Parse(time.RFC3339, device.LastSeen); err == nil {
 				label += " · " + ago(when)
 			}
-			drawText(hdc, shortenMiddle(label, 26), rect{column, y2, colRight - 80, y2 + 22}, w.fonts.body, ink,
+			drawText(hdc, shortenMiddle(label, 26), rect{column, row, colRight - 80, row + 22}, w.fonts.body, ink,
 				dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-			w.textButton(hdc, "pair:"+device.ID, rect{colRight - 72, y2, colRight, y2 + 22}, "Forget")
-			y2 += 28
+			w.textButton(hdc, "pair:"+device.ID, rect{colRight - 72, row, colRight, row + 22}, "Forget")
 		}
 	}
 
-	y2 = w.section(hdc, column, y2+26, colRight, "ABOUT", "05")
-	drawText(hdc, "HandDrop "+state.Version, rect{column, y2, colRight, y2 + 22}, w.fonts.body, ink, dtSingleLine|dtVCenter|dtNoPrefix)
-	drawText(hdc, "No app on the phone. Nothing in the cloud.", rect{column, y2 + 24, colRight, y2 + 46},
+	about := w.section(hdc, column, aboutTop, colRight, "ABOUT", "05")
+	drawText(hdc, "HandDrop "+state.Version, rect{column, about, colRight, about + 22}, w.fonts.body, ink,
+		dtSingleLine|dtVCenter|dtNoPrefix)
+	drawText(hdc, "No app on the phone. Nothing in the cloud.", rect{column, about + 24, colRight, about + 46},
 		w.fonts.body, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-	w.textButton(hdc, "settings:log", rect{column, y2 + 54, column + 130, y2 + 86}, "Open log")
-	w.textButton(hdc, "settings:update", rect{column + 150, y2 + 54, column + 338, y2 + 86}, "Check for updates")
+	w.textButton(hdc, "settings:log", rect{column, about + 58, column + 130, about + 88}, "Open log")
+	w.textButton(hdc, "settings:update", rect{column + 152, about + 58, column + 340, about + 88}, "Check for updates")
 	// The notice itself is the footer's job; drawing it here would put it on
 	// top of the PIN field as soon as the window is short.
 }
