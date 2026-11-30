@@ -48,6 +48,21 @@ headers: any `Forwarded`, `X-Forwarded-For` or `X-Real-IP` header makes the
 request look remote, and the local-only routes reject it. Running it behind a
 proxy is therefore unsupported rather than quietly insecure.
 
+## Verifying a download
+
+A signature proves the installer came from this project and was not modified
+after signing; the release checksums prove the bytes match the published list.
+Check the signature before running an installer that did not come straight from
+the release page:
+
+```powershell
+Get-AuthenticodeSignature .\handdrop-setup_<version>_windows_<arch>.exe | Format-List Status, SignerCertificate
+```
+
+`Status` must be `Valid`. An unsigned build looks the same as one whose
+signature was stripped, so treat an unexpected `NotSigned` as a reason to
+download again from the release page rather than a warning to click through.
+
 ## What the server refuses
 
 - File names containing path separators or parent references.

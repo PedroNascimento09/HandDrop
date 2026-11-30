@@ -29,6 +29,33 @@ It needs Inno Setup 6 (`ISCC.exe` on `PATH`, or in
 `C:\Program Files (x86)\Inno Setup 6`). The build uses `-tags native`, so the
 installed app keeps its tray icon and both global hotkeys.
 
+## Code signing
+
+`scripts/sign-windows.sh` signs and verifies any Windows executable, and the
+installer script calls it for both the payload and the setup program, so the
+installed `handdrop.exe` is signed too. It finds `signtool.exe` in the newest
+installed Windows SDK.
+
+```bash
+SIGN_PFX=/path/to/certificate.pfx SIGN_PFX_PASSWORD=... \
+  scripts/build-installer.sh 0.1.2.1 amd64
+```
+
+| Variable | Use |
+|---|---|
+| `SIGN_PFX` + `SIGN_PFX_PASSWORD` | A `.pfx` on this machine |
+| `SIGN_PFX_BASE64` + `SIGN_PFX_PASSWORD` | The same file base64 encoded, as CI secrets (`WINDOWS_SIGN_PFX_BASE64`, `WINDOWS_SIGN_PFX_PASSWORD`) |
+| `SIGN_THUMBPRINT` | A certificate already in the user's store, which is how a hardware token or a cloud HSM is used |
+
+Without any of them the build prints `note: ... unsigned` and continues, so a
+local beta never needs a certificate. Set `REQUIRE_SIGNATURE=1` in a release job
+to make a missing certificate a failure. A signature that does not chain to a
+trusted root also fails the build; `ALLOW_UNTRUSTED_SIGNATURE=1` downgrades that
+to a warning and exists only for testing with a self-signed certificate.
+
+Signatures are timestamped (`SIGN_TIMESTAMP_URL`, DigiCert by default), so they
+keep verifying after the certificate expires.
+
 ## When a phone cannot connect
 
 ```bash

@@ -44,18 +44,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build Windows tray binaries
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
-          for arch in amd64 arm64; do
-            GOOS=windows GOARCH="$arch" CGO_ENABLED=0 \
-              go build -tags native -trimpath \
-              -ldflags "-s -w -H=windowsgui -X github.com/PedroNascimento09/handdrop/internal/version.Version=${version}" \
-              -o "dist/handdrop-tray_windows_${arch}.exe" ./cmd/handdrop
-          done
-
       - name: Generate the SBOM
         uses: anchore/sbom-action@v0
         with:
@@ -78,12 +66,6 @@ jobs:
       - name: Normalize release title
         shell: bash
         run: gh release edit "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME"
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Attach Windows tray binaries
-        shell: bash
-        run: gh release upload "$GITHUB_REF_NAME" dist/handdrop-tray_windows_*.exe --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -112,12 +94,45 @@ jobs:
 
       - name: Build Windows installers
         shell: bash
+        env:
+          # Set these once a code-signing certificate exists. Without them the
+          # build still succeeds and prints "leaving ... unsigned".
+          SIGN_PFX_BASE64: ${{ secrets.WINDOWS_SIGN_PFX_BASE64 }}
+          SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGN_PFX_PASSWORD }}
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
           for arch in amd64 arm64; do
             bash scripts/build-installer.sh "$version" "$arch"
           done
+
+      # The tray executables are built here, not on Linux with the archives:
+      # signtool only exists on Windows, and a binary uploaded before signing
+      # would no longer match its published checksum.
+      - name: Build the portable tray executables
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          for arch in amd64 arm64; do
+            GOOS=windows GOARCH="$arch" CGO_ENABLED=0 \
+              go build -tags native -trimpath \
+              -ldflags "-s -w -H=windowsgui -X github.com/PedroNascimento09/handdrop/internal/version.Version=${version}" \
+              -o "dist/handdrop-tray_windows_${arch}.exe" ./cmd/handdrop
+          done
+
+      - name: Sign the tray binaries
+        shell: bash
+        env:
+          SIGN_PFX_BASE64: ${{ secrets.WINDOWS_SIGN_PFX_BASE64 }}
+          SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGN_PFX_PASSWORD }}
+        run: bash scripts/sign-windows.sh dist/handdrop-tray_windows_*.exe
+
+      - name: Attach the tray binaries
+        shell: bash
+        run: gh release upload "$GITHUB_REF_NAME" dist/handdrop-tray_windows_*.exe --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Attach Windows installers
         shell: bash
@@ -132,7 +147,7 @@ jobs:
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
-          ( cd dist && sha256sum handdrop-setup_*.exe > installer-checksums.txt )
+          ( cd dist && sha256sum handdrop-setup_*.exe handdrop-tray_windows_*.exe > installer-checksums.txt )
           gh release upload "$GITHUB_REF_NAME" dist/installer-checksums.txt --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -142,7 +157,7 @@ jobs:
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
-          ( cd dist && sha256sum handdrop-setup_*.exe > installer-checksums.txt )
+          ( cd dist && sha256sum handdrop-setup_*.exe handdrop-tray_windows_*.exe > installer-checksums.txt )
           cat dist/checksums.txt dist/installer-checksums.txt > dist/all-checksums.txt
           bash scripts/update-packaging.sh "$version" dist/all-checksums.txt
           tar -czf "dist/handdrop-packaging_${version}.tar.gz" -C packaging .

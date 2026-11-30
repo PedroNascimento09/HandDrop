@@ -7,6 +7,7 @@ semantic versioning.
 
 ### Added
 
+- **Authenticode signing in the build.** `scripts/sign-windows.sh` signs the app payload, the setup program and the portable tray executable, verifies the chain and timestamps the signature. Without a certificate the build prints that the file is unsigned and continues; `REQUIRE_SIGNATURE=1` turns a missing certificate into a failure for a release.
 - **`handdrop doctor`.** The command prints the config path, the save folder and whether it is writable, the port and whether something else owns it, the LAN address that would go in the QR, and the log path. It starts no server and changes no setting, so a phone that cannot connect can be diagnosed from a terminal.
 - **An SBOM and a build-provenance attestation per release.** The release job now publishes an SPDX bill of materials and attests the built archives, so a download can be traced to the workflow and commit that produced it.
 

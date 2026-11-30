@@ -91,6 +91,17 @@ No administrator rights are needed. You get a Start menu entry, an entry in **Se
 | `handdrop-tray_windows_<arch>.exe` | The same app as one portable executable, attached to every release. |
 | `handdrop_<version>_windows_<arch>.zip` | The server build without the tray layer, for a scripted or headless run. |
 
+### Verify a download
+
+Releases are signed with Authenticode as soon as a code-signing certificate is configured in the release pipeline; until then the installer is unsigned and Windows shows its usual "unknown publisher" prompt. Either check below proves the bytes came from this project and were not changed after signing:
+
+```powershell
+Get-AuthenticodeSignature .\handdrop-setup_0.1.2.1_windows_amd64.exe | Format-List Status, SignerCertificate
+signtool verify /pa /v .\handdrop-setup_0.1.2.1_windows_amd64.exe
+```
+
+`Status` reads `Valid` for a signed installer with a trusted chain. `checksums.txt` and `installer-checksums.txt` cover the bytes either way.
+
 ### macOS and Linux
 
 The same server and phone pages build from source and run on macOS and Linux. They currently have no native PC window: the command line prints the address, and the phone page is the way in. Use [Go 1.26+](https://go.dev/dl/) and the two commands in [Build from source](#build-from-source).

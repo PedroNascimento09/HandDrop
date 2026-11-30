@@ -46,9 +46,17 @@ GOOS=windows GOARCH="$arch" CGO_ENABLED=0 \
   -ldflags "-s -w -H=windowsgui -X github.com/PedroNascimento09/handdrop/internal/version.Version=${version}" \
   -o "dist/handdrop_windows_${arch}.exe" ./cmd/handdrop
 
+# Sign the payload before Inno packages it, so the installed handdrop.exe is
+# signed too, not only the setup program. Without a configured certificate the
+# helper prints a note and the local build continues unsigned.
+bash scripts/sign-windows.sh "dist/handdrop_windows_${arch}.exe"
+
 MSYS2_ARG_CONV_EXCL='*' "$iscc" "/DAppVersion=${version}" "/DArch=${inno_arch}" "/DGoArch=${arch}" \
   "/DPayload=$(cygpath -wa "dist/handdrop_windows_${arch}.exe" 2>/dev/null || echo "$root/dist/handdrop_windows_${arch}.exe")" \
   packaging/windows/handdrop.iss
 
 rm -f "dist/handdrop_windows_${arch}.exe"
+
+# The setup program is what people download, so it needs its own signature.
+bash scripts/sign-windows.sh "dist/handdrop-setup_${version}_windows_${arch}.exe"
 echo "dist/handdrop-setup_${version}_windows_${arch}.exe"
