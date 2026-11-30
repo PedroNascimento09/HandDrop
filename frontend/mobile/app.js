@@ -46,7 +46,6 @@
     shareButtonAlt: $('shareButtonAlt'),
     fileCamera: $('fileCamera'),
     fileLibrary: $('fileLibrary'),
-    fileAny: $('fileAny'),
     queue: $('queue'),
     files: $('files'),
     receiveSub: $('receiveSub'),
@@ -512,13 +511,6 @@
   el.cameraButton.addEventListener('click', () => el.fileCamera.click());
   el.libraryButton.addEventListener('click', () => el.fileLibrary.click());
 
-  document.querySelectorAll('.links button[data-accept]').forEach((button) => {
-    button.addEventListener('click', () => {
-      el.fileAny.accept = button.dataset.accept || '*/*';
-      el.fileAny.click();
-    });
-  });
-
   el.shareButton.addEventListener('click', openShare);
   el.shareButtonAlt.addEventListener('click', openShare);
 
@@ -532,7 +524,6 @@
 
   watch(el.fileCamera);
   watch(el.fileLibrary);
-  watch(el.fileAny);
 
   el.moreButton.addEventListener('click', () => {
     for (const item of state.items) revokePreview(item);
