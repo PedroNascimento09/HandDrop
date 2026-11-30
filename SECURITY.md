@@ -75,6 +75,12 @@ proxy is therefore unsupported rather than quietly insecure.
   Changing the PIN, enabling Security mode or resetting the session revokes
   every remembered browser.
 
+Every local-only route is registered through one helper that records its
+pattern, and a test walks that list: each route must answer 403 to a LAN peer, a
+foreign `Host`, a foreign `Origin`, a forwarded header and a cross-site fetch. A
+new local route fails the test until all five hold, so the rule cannot be
+forgotten in a future handler.
+
 ## What the server keeps
 
 Sessions live in memory. Shared files live in a temporary folder that is

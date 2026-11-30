@@ -13,6 +13,15 @@ import (
 	"strings"
 )
 
+// local registers a loopback-only route and records its pattern. The record
+// lets one test walk every local route, so a new route cannot be added
+// without proving it refuses a foreign peer, Host, Origin or forwarded
+// request.
+func (s *Server) local(pattern string, handler http.HandlerFunc) {
+	s.localRoutes = append(s.localRoutes, pattern)
+	s.mux.HandleFunc(pattern, s.localOnly(handler))
+}
+
 func (s *Server) localOnly(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !s.isLocal(r) || !s.hostAllowed(r.Host) || !s.originAllowed(r) {

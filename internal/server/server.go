@@ -85,8 +85,12 @@ type Server struct {
 	tempDir      string
 	tempMu       sync.RWMutex
 	mux          *http.ServeMux
-	guard        *limiter
-	pinGuard     *pinAttempts
+	// localRoutes records every loopback-only pattern at registration time,
+	// so the test that proves they refuse foreign callers can walk the real
+	// list instead of a copy that rots.
+	localRoutes []string
+	guard       *limiter
+	pinGuard    *pinAttempts
 	// attemptSecret signs the per-phone attempt cookie so a client cannot mint
 	// a fresh identity for every guess. It is never exposed to clients.
 	attemptSecret []byte
@@ -204,6 +208,8 @@ func New(cfg config.Config, sess *session.Session, store *storage.Store, trusted
 	s.receiveZip.Store(cfg.ReceiveZip)
 
 	mux := http.NewServeMux()
+	// local() writes through the same mux, so it must exist first.
+	s.mux = mux
 
 	mux.HandleFunc("GET /health", s.handleHealth)
 	mux.HandleFunc("GET /icon.svg", s.handleIcon)
@@ -220,40 +226,40 @@ func New(cfg config.Config, sess *session.Session, store *storage.Store, trusted
 	mux.HandleFunc("GET /api/share", s.handleShare)
 	mux.HandleFunc("POST /api/upload", s.handleUpload)
 	mux.HandleFunc("GET /f/{id}", s.handleFile)
-	mux.HandleFunc("GET /qr.png", s.localOnly(s.handleQR))
+	s.local("GET /qr.png", s.handleQR)
 
-	mux.HandleFunc("GET /api/state", s.localOnly(s.handleState))
-	mux.HandleFunc("POST /api/hotspot/start", s.localOnly(s.handleHotspotStart))
-	mux.HandleFunc("POST /api/hotspot/stop", s.localOnly(s.handleHotspotStop))
-	mux.HandleFunc("GET /api/hotspot/wifi.png", s.localOnly(s.handleHotspotWiFiQR))
-	mux.HandleFunc("POST /api/keepalive", s.localOnly(s.handleKeepAlive))
-	mux.HandleFunc("GET /api/diagnostics", s.localOnly(s.handleDiagnostics))
-	mux.HandleFunc("POST /api/settings", s.localOnly(s.handleSettings))
-	mux.HandleFunc("POST /api/hotkeys/pause", s.localOnly(s.handleHotkeysPause))
-	mux.HandleFunc("POST /api/hotkeys/resume", s.localOnly(s.handleHotkeysResume))
-	mux.HandleFunc("POST /api/update/check", s.localOnly(s.handleUpdateCheck))
-	mux.HandleFunc("POST /api/update/apply", s.localOnly(s.handleUpdateApply))
-	mux.HandleFunc("GET /api/update/progress", s.localOnly(s.handleUpdateProgress))
-	mux.HandleFunc("POST /api/update/restart", s.localOnly(s.handleUpdateRestart))
-	mux.HandleFunc("POST /api/share/upload", s.localOnly(s.handleShareUpload))
-	mux.HandleFunc("POST /api/share/reset", s.localOnly(s.handleShareReset))
-	mux.HandleFunc("GET /api/received", s.localOnly(s.handleReceived))
-	mux.HandleFunc("POST /api/received/warm", s.localOnly(s.handleReceivedWarm))
-	mux.HandleFunc("POST /api/received/clear", s.localOnly(s.handleClearReceived))
-	mux.HandleFunc("POST /api/received/open", s.localOnly(s.handleOpenFolder))
-	mux.HandleFunc("POST /api/received/{id}/open", s.localOnly(s.handleReceivedAction))
-	mux.HandleFunc("POST /api/received/{id}/reveal", s.localOnly(s.handleReceivedAction))
-	mux.HandleFunc("POST /api/logs/open", s.localOnly(s.handleOpenLog))
-	mux.HandleFunc("GET /received/{id}", s.localOnly(s.handleReceivedFile))
+	s.local("GET /api/state", s.handleState)
+	s.local("POST /api/hotspot/start", s.handleHotspotStart)
+	s.local("POST /api/hotspot/stop", s.handleHotspotStop)
+	s.local("GET /api/hotspot/wifi.png", s.handleHotspotWiFiQR)
+	s.local("POST /api/keepalive", s.handleKeepAlive)
+	s.local("GET /api/diagnostics", s.handleDiagnostics)
+	s.local("POST /api/settings", s.handleSettings)
+	s.local("POST /api/hotkeys/pause", s.handleHotkeysPause)
+	s.local("POST /api/hotkeys/resume", s.handleHotkeysResume)
+	s.local("POST /api/update/check", s.handleUpdateCheck)
+	s.local("POST /api/update/apply", s.handleUpdateApply)
+	s.local("GET /api/update/progress", s.handleUpdateProgress)
+	s.local("POST /api/update/restart", s.handleUpdateRestart)
+	s.local("POST /api/share/upload", s.handleShareUpload)
+	s.local("POST /api/share/reset", s.handleShareReset)
+	s.local("GET /api/received", s.handleReceived)
+	s.local("POST /api/received/warm", s.handleReceivedWarm)
+	s.local("POST /api/received/clear", s.handleClearReceived)
+	s.local("POST /api/received/open", s.handleOpenFolder)
+	s.local("POST /api/received/{id}/open", s.handleReceivedAction)
+	s.local("POST /api/received/{id}/reveal", s.handleReceivedAction)
+	s.local("POST /api/logs/open", s.handleOpenLog)
+	s.local("GET /received/{id}", s.handleReceivedFile)
 
 	// One QR per screenshot, not one per session: the tray uploads through
 	// /api/drop and the popup draws the returned link.
-	mux.HandleFunc("POST /api/drop", s.localOnly(s.handleDropCreate))
-	mux.HandleFunc("DELETE /api/drop/{id}", s.localOnly(s.handleDropDelete))
+	s.local("POST /api/drop", s.handleDropCreate)
+	s.local("DELETE /api/drop/{id}", s.handleDropDelete)
 	mux.HandleFunc("GET /d/{id}", s.handleDropPage)
 	mux.HandleFunc("POST /d/{id}/scan", s.handleDropScan)
 	mux.HandleFunc("POST /d/{id}/unlock", s.handleDropUnlock)
-	mux.HandleFunc("GET /api/drop/{id}/status", s.localOnly(s.handleDropStatus))
+	s.local("GET /api/drop/{id}/status", s.handleDropStatus)
 	mux.HandleFunc("GET /d/{id}/state", s.handleDropState)
 	mux.HandleFunc("GET /d/{id}/photo", s.handleDropPhoto)
 	mux.HandleFunc("GET /d/{id}/zip", s.handleDropZip)
@@ -266,16 +272,16 @@ func New(cfg config.Config, sess *session.Session, store *storage.Store, trusted
 
 	// Phone to PC: the PC opens a disposable receive code, the phone scans
 	// it and sends straight into the destination folder. One use, no PIN.
-	mux.HandleFunc("POST /api/receive", s.localOnly(s.handleReceiveCreate))
-	mux.HandleFunc("DELETE /api/receive/{id}", s.localOnly(s.handleReceiveCancel))
-	mux.HandleFunc("GET /api/receive/{id}", s.localOnly(s.handleReceiveState))
-	mux.HandleFunc("GET /api/receive/{id}/events", s.localOnly(s.handleReceiveEvents))
-	mux.HandleFunc("GET /api/receive/{id}/qr.png", s.localOnly(s.handleReceiveQR))
-	mux.HandleFunc("GET /api/receive/{id}/preview", s.localOnly(s.handleReceivePreview))
-	mux.HandleFunc("POST /api/receive/{id}/save", s.localOnly(s.handleReceiveSave))
-	mux.HandleFunc("POST /api/receive/{id}/discard", s.localOnly(s.handleReceiveDiscard))
-	mux.HandleFunc("POST /api/folder", s.localOnly(s.handleFolderPick))
-	mux.HandleFunc("POST /api/security/pin", s.localOnly(s.handleSecurityPIN))
+	s.local("POST /api/receive", s.handleReceiveCreate)
+	s.local("DELETE /api/receive/{id}", s.handleReceiveCancel)
+	s.local("GET /api/receive/{id}", s.handleReceiveState)
+	s.local("GET /api/receive/{id}/events", s.handleReceiveEvents)
+	s.local("GET /api/receive/{id}/qr.png", s.handleReceiveQR)
+	s.local("GET /api/receive/{id}/preview", s.handleReceivePreview)
+	s.local("POST /api/receive/{id}/save", s.handleReceiveSave)
+	s.local("POST /api/receive/{id}/discard", s.handleReceiveDiscard)
+	s.local("POST /api/folder", s.handleFolderPick)
+	s.local("POST /api/security/pin", s.handleSecurityPIN)
 	mux.HandleFunc("GET /r/{id}", s.handleReceivePage)
 	mux.HandleFunc("POST /r/{id}/scan", s.handleReceiveScan)
 	mux.HandleFunc("POST /r/{id}/unlock", s.handleReceiveUnlock)
@@ -294,15 +300,14 @@ func New(cfg config.Config, sess *session.Session, store *storage.Store, trusted
 	mux.HandleFunc("GET /api/phone", s.handlePhoneInfo)
 	mux.HandleFunc("POST /api/phone/upload", s.handlePhoneUpload)
 	mux.HandleFunc("POST /api/phone/forget", s.handlePhoneForget)
-	mux.HandleFunc("GET /api/phone/inbox", s.localOnly(s.handlePhoneInbox))
-	mux.HandleFunc("GET /api/pairs", s.localOnly(s.handlePairs))
-	mux.HandleFunc("DELETE /api/pairs/{id}", s.localOnly(s.handlePairDelete))
+	s.local("GET /api/phone/inbox", s.handlePhoneInbox)
+	s.local("GET /api/pairs", s.handlePairs)
+	s.local("DELETE /api/pairs/{id}", s.handlePairDelete)
 
 	if mobile, err := fs.Sub(handdrop.MobileFS, "frontend/mobile"); err == nil {
 		mux.Handle("GET /", http.FileServer(http.FS(mobile)))
 	}
 
-	s.mux = mux
 	return s
 }
 
