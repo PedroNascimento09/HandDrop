@@ -93,14 +93,17 @@ No administrator rights are needed. You get a Start menu entry, an entry in **Se
 
 ### Verify a download
 
-Releases are signed with Authenticode as soon as a code-signing certificate is configured in the release pipeline; until then the installer is unsigned and Windows shows its usual "unknown publisher" prompt. Either check below proves the bytes came from this project and were not changed after signing:
+Current releases are unsigned, so Windows shows its usual "unknown publisher" prompt. Trust does not depend on that prompt:
+
+- **SHA-256** against `installer-checksums.txt` proves the bytes are the published ones.
+- **Build provenance** (`gh attestation verify <file> --repo PedroNascimento09/HandDrop`) proves this repository's workflow built them, from a specific commit.
+- **Authenticode** names the publisher and proves the file was not changed after signing, once the free signing certificate is approved.
 
 ```powershell
-Get-AuthenticodeSignature .\handdrop-setup_0.1.2.1_windows_amd64.exe | Format-List Status, SignerCertificate
-signtool verify /pa /v .\handdrop-setup_0.1.2.1_windows_amd64.exe
+.\scripts\verify-download.ps1 .\handdrop-setup_0.1.2.1_windows_amd64.exe
 ```
 
-`Status` reads `Valid` for a signed installer with a trusted chain. `checksums.txt` and `installer-checksums.txt` cover the bytes either way.
+That one command prints the hash, compares it with a published list beside the file, reports the signature, and asks the GitHub CLI for the attestation. The full explanation, including why SmartScreen still warns about a signed binary with no reputation, is in [docs/verifying-a-download.md](docs/verifying-a-download.md); the free signing route is in [docs/code-signing.md](docs/code-signing.md).
 
 ### macOS and Linux
 
@@ -194,6 +197,8 @@ The installer is written to `dist/handdrop-setup_0.1.2.1_windows_amd64.exe` and 
 | [Device matrix](docs/device-matrix.md) | What has been tested on which phone and browser |
 | [Security](SECURITY.md) | Threat model and the trust boundaries |
 | [Changelog](CHANGELOG.md) | Every release, in order |
+| [Verifying a download](docs/verifying-a-download.md) | Hash, signature and build provenance, and what each one proves |
+| [Code signing](docs/code-signing.md) | The free SignPath Foundation route, and where it stands |
 | [Terminal sending](docs/enviar-via-terminal.md) | The `curl` equivalent of a send |
 | [iPhone shortcut](docs/atalho-iphone.md) | A free Shortcuts workflow, no paid signing |
 

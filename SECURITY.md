@@ -63,6 +63,13 @@ Get-AuthenticodeSignature .\handdrop-setup_<version>_windows_<arch>.exe | Format
 signature was stripped, so treat an unexpected `NotSigned` as a reason to
 download again from the release page rather than a warning to click through.
 
+Hashes and build-provenance attestations cover the bytes even while a release
+is unsigned; `scripts/verify-download.ps1` checks all three signals at once and
+[docs/verifying-a-download.md](docs/verifying-a-download.md) explains what each
+one proves. The project is eligible for free signing through SignPath
+Foundation, and [docs/code-signing.md](docs/code-signing.md) records the exact
+status of that application.
+
 ## What the server refuses
 
 - File names containing path separators or parent references.

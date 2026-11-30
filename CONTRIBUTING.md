@@ -56,6 +56,11 @@ to a warning and exists only for testing with a self-signed certificate.
 Signatures are timestamped (`SIGN_TIMESTAMP_URL`, DigiCert by default), so they
 keep verifying after the certificate expires.
 
+No certificate and no budget? HandDrop is eligible for the free SignPath
+Foundation programme for open-source projects: the application, the owner steps
+and the workflow job to add after approval are in
+[docs/code-signing.md](docs/code-signing.md).
+
 ## When a phone cannot connect
 
 ```bash
