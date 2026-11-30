@@ -1,0 +1,245 @@
+/* HandDrop design tokens.
+   The single source of colour, type, space, radius, depth and motion.
+   Nothing outside this file may hard-code a colour value.
+
+   Two moods, one system:
+   light = warm ivory paper + deep forest green
+   dark  = warm espresso charcoal + brass / champagne gold
+   The accent always means "primary action or active", never decoration. */
+
+@font-face {
+  font-family: "Inter";
+  src: url("/fonts/inter.woff2") format("woff2-variations"),
+       url("/fonts/inter.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ---------------------------------------------------------------- light */
+:root {
+  color-scheme: light;
+
+  --bg: #F4EFE5;
+  --bg-gradient:
+    radial-gradient(1200px 600px at 15% -10%, rgba(255, 255, 255, .8), transparent 60%),
+    radial-gradient(900px 500px at 100% 100%, rgba(43, 92, 69, .05), transparent 60%),
+    #F4EFE5;
+  --surface-1: #FFFDF8;
+  --surface-2: #FAF6EC;
+  --surface-3: #F0EADC;
+  --border: rgba(46, 36, 16, .10);
+  --border-strong: rgba(46, 36, 16, .20);
+  /* Boundaries of real controls (inputs, secondary buttons) must clear 3:1,
+     which a decorative hairline never will. This is that line. */
+  --control-border: color-mix(in srgb, var(--text-2) 68%, transparent);
+  --text-1: #1C1912;
+  --text-2: #4D473A;
+  --text-3: #6B6455;
+  --accent: #2B5C45;
+  --accent-hover: #234C39;
+  --accent-press: #1B3D2E;
+  --accent-soft: rgba(43, 92, 69, .09);
+  --on-accent: #FBF8F1;
+  --success: #2F7D55;
+  --success-soft: rgba(47, 125, 85, .10);
+  --danger: #B3412F;
+  --danger-soft: rgba(179, 65, 47, .10);
+  --warning: #9A6B12;
+  --qr-ink: #14110C;
+  --glass: rgba(244, 239, 229, .72);
+  --grain: .025;
+  --focus-ring: 0 0 0 2px #F4EFE5, 0 0 0 4px #2B5C45;
+  --shadow-sm: 0 1px 2px rgba(60, 45, 15, .08);
+  --shadow-md: 0 1px 0 rgba(255, 255, 255, .9) inset, 0 6px 20px rgba(60, 45, 15, .08);
+  --shadow-lg: 0 1px 0 rgba(255, 255, 255, .9) inset, 0 24px 56px rgba(60, 45, 15, .14);
+
+  /* Motion */
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
+  --ease-spring: cubic-bezier(.34, 1.56, .64, 1);
+  --t-micro: 120ms;
+  --t-hover: 200ms;
+  --t-panel: 320ms;
+  --t-page: 480ms;
+
+  /* Type */
+  --font-display: "Newsreader", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --font-sans: "Inter", "Avenir Next", Avenir, "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", ui-monospace, "SFMono-Regular", "SF Mono", Menlo, Consolas, monospace;
+
+  --fs-display: 44px;
+  --fs-h1: 32px;
+  --fs-h2: 22px;
+  --fs-h3: 17px;
+  --fs-body: 15px;
+  --fs-small: 13px;
+  --fs-caption: 12px;
+  --fs-eyebrow: 12px;
+  --fs-mobile-body: 16px;
+
+  --lh-heading: 1.15;
+  --lh-body: 1.55;
+  --tracking-heading: -.015em;
+  --tracking-eyebrow: .08em;
+
+  /* Space, on a 4px grid */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 20px;
+  --s-6: 24px;
+  --s-7: 32px;
+  --s-8: 40px;
+  --s-9: 56px;
+  --s-10: 72px;
+
+  /* Radii */
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 18px;
+  --r-xl: 24px;
+  --r-pill: 999px;
+
+  --tap: 44px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+
+/* ----------------------------------------------------------------- dark */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+
+    --bg: #12110E;
+    --bg-gradient:
+      radial-gradient(1200px 600px at 20% -10%, rgba(226, 190, 138, .07), transparent 60%),
+      radial-gradient(900px 500px at 100% 100%, rgba(226, 190, 138, .04), transparent 60%),
+      #12110E;
+    --surface-1: #1A1914;
+    --surface-2: #221F19;
+    --surface-3: #2B2820;
+    --border: rgba(255, 240, 215, .08);
+    --border-strong: rgba(255, 240, 215, .16);
+    --control-border: color-mix(in srgb, var(--text-2) 68%, transparent);
+    --text-1: #F5F0E6;
+    --text-2: #C4BCAC;
+    --text-3: #9A9384;
+    --accent: #E2BE8A;
+    --accent-hover: #EBCB9C;
+    --accent-press: #CFA974;
+    --accent-soft: rgba(226, 190, 138, .12);
+    --on-accent: #1A1408;
+    --success: #8FCBA6;
+    --success-soft: rgba(143, 203, 166, .12);
+    --danger: #F08A7B;
+    --danger-soft: rgba(240, 138, 123, .12);
+    --warning: #E8C170;
+    --qr-ink: #14110C;
+    --glass: rgba(18, 17, 14, .66);
+    --grain: .04;
+    --focus-ring: 0 0 0 2px #12110E, 0 0 0 4px #E2BE8A;
+    --shadow-sm: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 1px 2px rgba(0, 0, 0, .4);
+    --shadow-md: 0 1px 0 rgba(255, 255, 255, .04) inset, 0 8px 24px rgba(0, 0, 0, .35);
+    --shadow-lg: 0 1px 0 rgba(255, 255, 255, .05) inset, 0 24px 60px rgba(0, 0, 0, .5);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #12110E;
+  --bg-gradient:
+    radial-gradient(1200px 600px at 20% -10%, rgba(226, 190, 138, .07), transparent 60%),
+    radial-gradient(900px 500px at 100% 100%, rgba(226, 190, 138, .04), transparent 60%),
+    #12110E;
+  --surface-1: #1A1914;
+  --surface-2: #221F19;
+  --surface-3: #2B2820;
+  --border: rgba(255, 240, 215, .08);
+  --border-strong: rgba(255, 240, 215, .16);
+  --control-border: color-mix(in srgb, var(--text-2) 68%, transparent);
+  --text-1: #F5F0E6;
+  --text-2: #C4BCAC;
+  --text-3: #9A9384;
+  --accent: #E2BE8A;
+  --accent-hover: #EBCB9C;
+  --accent-press: #CFA974;
+  --accent-soft: rgba(226, 190, 138, .12);
+  --on-accent: #1A1408;
+  --success: #8FCBA6;
+  --success-soft: rgba(143, 203, 166, .12);
+  --danger: #F08A7B;
+  --danger-soft: rgba(240, 138, 123, .12);
+  --warning: #E8C170;
+  --qr-ink: #14110C;
+  --glass: rgba(18, 17, 14, .66);
+  --grain: .04;
+  --focus-ring: 0 0 0 2px #12110E, 0 0 0 4px #E2BE8A;
+  --shadow-sm: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 1px 2px rgba(0, 0, 0, .4);
+  --shadow-md: 0 1px 0 rgba(255, 255, 255, .04) inset, 0 8px 24px rgba(0, 0, 0, .35);
+  --shadow-lg: 0 1px 0 rgba(255, 255, 255, .05) inset, 0 24px 60px rgba(0, 0, 0, .5);
+}
+
+/* ------------------------------------------------- legacy surface names
+   The page stylesheets were written against these names. Mapping them here
+   means every screen picks up the new palette from one place instead of
+   fifty scattered declarations. */
+:root {
+  --paper: var(--bg);
+  --paper-2: var(--surface-1);
+  --paper-3: var(--surface-2);
+  --ink: var(--text-1);
+  --ink-soft: var(--text-2);
+  --muted: var(--text-3);
+  --rule: var(--border);
+  --rule-strong: var(--border-strong);
+  --accent-wash: var(--accent-soft);
+  /* Hairline in the accent hue, for rules and quiet borders. */
+  --accent-line: color-mix(in srgb, var(--accent) 34%, transparent);
+  --ok: var(--success);
+  --warn: var(--warning);
+  --error: var(--danger);
+  --mark-bg: var(--accent);
+  --mark-ink: var(--on-accent);
+  --ambient: var(--accent-soft);
+  --shadow-card: var(--shadow-md);
+  --shadow-float: var(--shadow-lg);
+  --shadow-hard: var(--shadow-sm);
+  --shadow-dialog: var(--shadow-lg);
+  --shadow-stamp: none;
+  --focus: 2px solid var(--accent);
+  --page-pad: 32px;
+  --gap: 32px;
+  --shell-max: 1040px;
+  --radius: var(--r-sm);
+  --radius-card: var(--r-lg);
+  --radius-pill: var(--r-pill);
+  --tap-lg: 52px;
+  --fs-3xs: 12px;
+  --fs-2xs: 12px;
+  --fs-xs: 13px;
+  --fs-sm: 14px;
+  --fs-copy: 15px;
+  --fs-base: 16px;
+  --fs-md: 20px;
+  --fs-lg: 22px;
+  --fs-h1: var(--fs-h1);
+  --lh-tight: var(--lh-heading);
+  --lh-copy: var(--lh-body);
+  --space-1: var(--s-1);
+  --space-2: var(--s-2);
+  --space-3: var(--s-3);
+  --space-4: var(--s-4);
+  --space-5: var(--s-5);
+  --space-6: var(--s-6);
+  --space-7: var(--s-7);
+  --space-8: var(--s-8);
+  --space-9: var(--s-9);
+  --space-10: var(--s-10);
+  --display: var(--font-display);
+  --sans: var(--font-sans);
+  --mono: var(--font-mono);
+}

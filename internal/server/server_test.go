@@ -1783,8 +1783,16 @@ func TestThemeAssetsAreServed(t *testing.T) {
 	if css.Code != http.StatusOK || css.Header().Get("Content-Type") != "text/css; charset=utf-8" {
 		t.Fatalf("theme css: %d %s", css.Code, css.Header().Get("Content-Type"))
 	}
-	if !strings.Contains(css.Body.String(), "data-theme=\"dark\"") {
-		t.Fatal("theme css has no dark palette")
+	if !strings.Contains(css.Body.String(), "var(--bg") {
+		t.Fatal("theme css does not consume the token layer")
+	}
+
+	tokens := h.request(http.MethodGet, "/tokens.css", nil, nil)
+	if tokens.Code != http.StatusOK || tokens.Header().Get("Content-Type") != "text/css; charset=utf-8" {
+		t.Fatalf("token css: %d %s", tokens.Code, tokens.Header().Get("Content-Type"))
+	}
+	if !strings.Contains(tokens.Body.String(), "[data-theme=\"dark\"]") {
+		t.Fatal("token css has no dark palette")
 	}
 
 	js := h.request(http.MethodGet, "/theme.js", nil, nil)
@@ -1818,6 +1826,11 @@ func TestThemeAssetsAreServed(t *testing.T) {
 	}
 	if font.Body.Len() < 1000 {
 		t.Fatalf("display font is suspiciously small: %d bytes", font.Body.Len())
+	}
+
+	ui := h.request(http.MethodGet, "/fonts/inter.woff2", nil, nil)
+	if ui.Code != http.StatusOK || ui.Header().Get("Content-Type") != "font/woff2" || ui.Body.Len() < 1000 {
+		t.Fatalf("ui font: %d %s %d bytes", ui.Code, ui.Header().Get("Content-Type"), ui.Body.Len())
 	}
 }
 
@@ -2544,7 +2557,7 @@ func TestTextAssetsCompressAndRevalidate(t *testing.T) {
 		t.Fatalf("gzip body: %v", err)
 	}
 	body, err := io.ReadAll(reader)
-	if err != nil || !strings.Contains(string(body), "--paper") {
+	if err != nil || !strings.Contains(string(body), "--bg") {
 		t.Fatalf("compressed theme.css did not decode: %v", err)
 	}
 

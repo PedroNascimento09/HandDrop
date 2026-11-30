@@ -25,7 +25,7 @@
 
     const light = document.querySelector('meta[name="theme-color"][media*="light"]');
     const dark = document.querySelector('meta[name="theme-color"][media*="dark"]');
-    const color = theme === 'dark' ? '#0E1310' : '#EFEDE6';
+    const color = theme === 'dark' ? '#12110E' : '#F4EFE5';
     if (light) light.content = color;
     if (dark) dark.content = color;
 

@@ -186,10 +186,13 @@ func proofFrame(t *testing.T, w *Window, width, height int32, zoom float64) *ren
 
 // isInk is "not the paper": type, rules, panels and the accent, but not the
 // background the frame was filled with.
+// isInk reads the palette instead of a frozen hex value, so a palette change
+// moves the reference with it instead of turning every background pixel into
+// "ink" and failing the mapping proof for the wrong reason.
 func isInk(r, g, b uint8) bool {
-	dr := int(r) - 0xef
-	dg := int(g) - 0xed
-	db := int(b) - 0xe6
+	dr := int(r) - int(paper&0xff)
+	dg := int(g) - int((paper>>8)&0xff)
+	db := int(b) - int((paper>>16)&0xff)
 	return dr*dr+dg*dg+db*db > 64
 }
 

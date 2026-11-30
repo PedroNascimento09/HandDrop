@@ -23,7 +23,7 @@
   flex: none;
   min-height: 1.7rem;
   padding: .2rem .6rem;
-  border: 1px solid var(--accent-soft);
+  border: 1px solid var(--accent-line);
   border-radius: var(--radius-pill);
   background: var(--accent-wash);
   color: var(--accent);

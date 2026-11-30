@@ -832,7 +832,7 @@ h1 {
   margin: 0 auto var(--space-4);
   display: grid;
   place-items: center;
-  border: 1px solid var(--accent-soft);
+  border: 1px solid var(--accent-line);
   border-radius: 50%;
   background: var(--accent-wash);
   color: var(--accent);
@@ -863,7 +863,7 @@ h1 {
   position: relative;
   margin-top: var(--space-5);
   padding: var(--space-4);
-  border: 1px solid var(--accent-soft);
+  border: 1px solid var(--accent-line);
   border-radius: 8px;
   background: var(--accent-wash);
   box-shadow: none;

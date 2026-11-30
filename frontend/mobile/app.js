@@ -477,6 +477,8 @@
   const switchTab = (name) => {
     el.tabSend.classList.toggle('active', name === 'send');
     el.tabReceive.classList.toggle('active', name === 'receive');
+    el.tabSend.setAttribute('aria-selected', String(name === 'send'));
+    el.tabReceive.setAttribute('aria-selected', String(name === 'receive'));
     showView(name);
     if (name === 'receive') loadFiles();
   };

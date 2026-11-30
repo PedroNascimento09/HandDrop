@@ -15,6 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes" />
 <link rel="preload" href="/fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin />
 <script src="/theme.js"></script>
+<link rel="stylesheet" href="/tokens.css" />
 <link rel="stylesheet" href="style.css" />
 <link rel="stylesheet" href="/theme.css" />
 </head>
@@ -82,12 +83,18 @@
     </button>
 
     <div class="links">
-      <button type="button" id="shareButton">Invite a phone</button>
+      <button type="button" id="shareButton">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 8a3 3 0 1 0-3-3" /><path d="M4 20v-2a4 4 0 0 1 4-4h3" /><path d="M19 15v6M16 18h6" /></svg>
+        <span>Invite a phone</span>
+      </button>
     </div>
 
     <ul class="queue" id="queue" aria-live="polite"></ul>
 
-    <p class="hint" id="keepOpen" hidden>Keep this page open until the send finishes.</p>
+    <p class="hint" id="keepOpen" hidden>
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg>
+      <span>Keep this page open until the send finishes.</span>
+    </p>
   </section>
 
   <section class="view hidden" id="viewReceive">
@@ -96,7 +103,12 @@
 
     <ul class="files" id="files"></ul>
 
-    <button class="button secondary" id="shareButtonAlt" type="button">Invite a phone</button>
+    <button class="button secondary" id="shareButtonAlt" type="button">
+      <span class="icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 8a3 3 0 1 0-3-3" /><path d="M4 20v-2a4 4 0 0 1 4-4h3" /><path d="M19 15v6M16 18h6" /></svg>
+      </span>
+      <span>Invite a phone</span>
+    </button>
 
     <div class="links">
       <button type="button" id="closeButton">Close page</button>
@@ -154,9 +166,15 @@
     <p class="error" id="pinError" role="alert" hidden></p>
   </section>
 
-  <nav class="tabs hidden" id="tabs">
-    <button type="button" id="tabSend" class="tab active">Send</button>
-    <button type="button" id="tabReceive" class="tab">Receive</button>
+  <nav class="tabs hidden" id="tabs" role="tablist" aria-label="Phone views">
+    <button type="button" id="tabSend" class="tab active" role="tab" aria-selected="true" aria-controls="viewSend">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
+      <span>Send</span>
+    </button>
+    <button type="button" id="tabReceive" class="tab" role="tab" aria-selected="false" aria-controls="viewReceive">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
+      <span>Receive</span>
+    </button>
   </nav>
 
   <div class="toast" id="toast" role="status" hidden></div>
