@@ -866,43 +866,27 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, drop *drop, cod
 	total := box.right - box.left
 
 	if drop == nil {
-		// Two columns while there is room for both; the sheet takes the full
-		// width on a narrow window instead of squeezing the aside.
-		showAside := asideFits(total)
-		w.mark("aside", boolValue(showAside))
+		// One column, one control. The sheet is the picker: a click anywhere in
+		// it opens the chooser and a dropped selection lands on it, so a second
+		// "choose photos" button underneath was the same action twice — and an
+		// aside explaining the sheet three more times was the same sentence
+		// four times. The sheet takes the room; the footnote under it carries
+		// only what the sheet cannot: the alternate route and the shortcut.
 		cardWidth := total
-		if showAside {
-			cardWidth = total - 400
-			if cardWidth > 660 {
-				cardWidth = 660
-			}
+		if cardWidth > 900 {
+			cardWidth = 900
 		}
-		origin := box.left
-		if showAside {
-			origin += (total - (cardWidth + 40 + 340)) / 2
-		}
-
-		// The sheet is an invitation, not a form. The section label sits above
-		// it, and everything that acts on it — the picker, the direct link, the
-		// shortcut — lives on the band below. One idea inside the dashed square,
-		// three actions under it, and no button fighting the drop target.
-		w.pickHeader(hdc, rect{origin, box.top, origin + cardWidth, box.top + 20})
-		card := rect{origin, box.top + 30, origin + cardWidth, box.top + 250}
+		cardLeft := box.left + (total-cardWidth)/2
+		w.pickHeader(hdc, rect{cardLeft, box.top, cardLeft + cardWidth, box.top + 20})
+		card := rect{cardLeft, box.top + 30, cardLeft + cardWidth, box.top + 250}
 		w.dropCard(hdc, card)
 
-		band := rect{origin, card.bottom + 16, card.right, card.bottom + 16 + tapHeight}
-		const chooseWide = int32(216)
-		w.button(hdc, "send:choose", rect{band.left, band.top, band.left + chooseWide, band.bottom},
-			"Choose photos  →", true)
-		w.textButton(hdc, "hotspot:open", rect{band.left + chooseWide + 32, band.top,
-			band.left + chooseWide + 32 + 230, band.bottom}, "No shared Wi-Fi? Direct link")
+		foot := rect{card.left, card.bottom + 18, card.right, card.bottom + 46}
+		w.textButton(hdc, "hotspot:open", rect{foot.left, foot.top, foot.left + 236, foot.bottom},
+			"No shared Wi-Fi? Direct link")
+		w.hotkeyLine(hdc, rect{foot.left + 256, foot.top, foot.right, foot.bottom}, state.Hotkey)
 
-		w.hotkeyLine(hdc, rect{origin, band.bottom + 12, card.right, band.bottom + 36}, state.Hotkey)
-
-		if showAside {
-			w.howItWorks(hdc, rect{card.right + 44, box.top, card.right + 384, box.top + 342}, state)
-		}
-		w.arrivals(hdc, rect{box.left, box.top + 356, box.right, box.bottom}, state)
+		w.arrivals(hdc, rect{box.left, foot.bottom + 16, box.right, box.bottom}, state)
 		return
 	}
 
@@ -994,14 +978,18 @@ func (w *Window) pickHeader(hdc uintptr, box rect) {
 // below, so the invitation never turns into a toolbox.
 func (w *Window) dropCard(hdc uintptr, box rect) {
 	background := paper2
+	rim := muted
 	if w.hover == "send:choose" {
+		// Hover is the whole answer: the sheet is the button, so it warms and
+		// its dashes pick up the accent instead of growing a second border.
 		background = paper3
+		rim = accent
 	}
 	raisedPanel(hdc, box, background, background, cardRadius)
 	// The dashed rim is the invitation: it reads as a place to put something,
 	// not as another card. There are no crop marks over it; they crossed the
 	// dashes and made the corners look broken.
-	dashedBorder(hdc, box, muted, max32(1, devicePixels(1, gdiZoom)), cardRadius,
+	dashedBorder(hdc, box, rim, max32(1, devicePixels(1, gdiZoom)), cardRadius,
 		float64(devicePixels(6, gdiZoom)), float64(devicePixels(5, gdiZoom)))
 
 	center := box.centerX()
@@ -1019,48 +1007,13 @@ func (w *Window) dropCard(hdc uintptr, box rect) {
 		{".", w.fonts.display, accent},
 	})
 
-	drawText(hdc, "Drag a selection from Explorer, or choose below.",
+	drawText(hdc, "Click anywhere in this box, or drop a selection in.",
 		rect{box.left + 24, box.top + 154, box.right - 24, box.top + 176}, w.fonts.small, muted,
 		dtSingleLine|dtVCenter|dtCenter|dtEndEllipse|dtNoPrefix)
 
 	// The whole sheet is the picker, as on the page; the filled button on the
 	// band is the same action spelled out, so both carry one hotspot.
 	w.hit("send:choose", box)
-	if w.hover == "send:choose" {
-		stroke(hdc, box, accent, 2, 1, cardRadius)
-	}
-}
-
-// howItWorks is the aside: kicker, a two-line serif line and three steps.
-func (w *Window) howItWorks(hdc uintptr, box rect, state snapshot) {
-	fill(hdc, rect{box.left, box.top + 6, box.left + 22, box.top + 8}, accent)
-	drawText(hdc, "HOW IT WORKS", rect{box.left + 30, box.top, box.right, box.top + 18}, w.fonts.monoBold, accent,
-		dtSingleLine|dtVCenter|dtNoPrefix)
-	drawText(hdc, "From this screen\nto your phone.", rect{box.left, box.top + 30, box.right, box.top + 92},
-		w.fonts.mid, ink, dtWordBreak|dtNoPrefix)
-
-	y := box.top + 108
-	steps := [][2]string{
-		{"01", "Choose the photos here, or press the send shortcut in Explorer."},
-		{"02", "Scan the code with your phone camera."},
-		{"03", "Save them on the phone. The originals stay untouched."},
-	}
-	for i, step := range steps {
-		// A serif numeral and a hairline between the steps: a printed
-		// sequence, not three badges.
-		drawText(hdc, step[0], rect{box.left, y - 4, box.left + 40, y + 22}, w.fonts.mid, accent,
-			dtSingleLine|dtVCenter|dtNoPrefix)
-		drawText(hdc, step[1], rect{box.left + 44, y, box.right, y + 48}, w.fonts.small, inkSoft,
-			dtWordBreak|dtNoPrefix)
-		if i < len(steps)-1 {
-			fill(hdc, rect{box.left + 9, y + 26, box.left + 10, y + 48}, rule)
-		}
-		y += 52
-	}
-
-	fill(hdc, rect{box.left, box.bottom - 48, box.right, box.bottom - 47}, rule)
-	drawText(hdc, "Photos travel over your Wi-Fi.\nNothing goes to the cloud.",
-		rect{box.left, box.bottom - 40, box.right, box.bottom}, w.fonts.small, muted, dtNoPrefix|dtWordBreak)
 }
 
 // statusColumn shows the live side of an open drop.
@@ -1097,35 +1050,38 @@ func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, request *req
 		w.textButton(hdc, "hotspot:open", rect{box.left, box.top + 248, box.left + 300, box.top + 270},
 			"No shared Wi-Fi? Direct link")
 
-		// The pane answers "where do they land?" before the question is asked;
-		// the folder itself is edited in Settings, so this is a label, not a
-		// second control. The path is cut at the end, not in the middle: a
-		// path you can still read from the start is worth more than a tidy one.
-		if textRight-box.left > 120 {
-			fill(hdc, rect{box.left, box.top + 303, box.left + 22, box.top + 305}, accent)
-			drawText(hdc, "SAVING TO", rect{box.left + 30, box.top + 294, textRight, box.top + 314},
-				w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
-			drawText(hdc, state.ReceiveFolder, rect{box.left, box.top + 318, textRight, box.top + 342},
-				w.fonts.body, inkSoft, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-		}
-
 		if showArt {
-			art := rect{box.right - artWidth, box.top + 4, box.right, box.top + 320}
+			// Where batches land, and the one control that changes it. This card
+			// used to hold a decorative QR motif with a "5-minute code" pill: it
+			// explained nothing, did nothing, and vanished the moment a real code
+			// existed. The folder it names is the thing people actually ask
+			// about, and it can be changed from here as well as from Settings.
+			art := rect{box.right - artWidth, box.top + 4, box.right, box.top + 254}
 			raisedPanel(hdc, art, paper2, rule, cardRadius)
-			ghost := ghostCode(art.centerX(), art.top+32, 118)
-			drawGhostQR(hdc, ghost)
-			drawText(hdc, "Your QR appears here", rect{art.left + 18, art.top + 168, art.right - 18, art.top + 194},
-				w.fonts.mid, ink, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
-			drawText(hdc, "Generate one code, scan it with\nyour phone camera.",
-				rect{art.left + 24, art.top + 200, art.right - 24, art.top + 240}, w.fonts.small, muted,
-				dtWordBreak|dtNoPrefix|dtCenter)
-			pill := rect{art.centerX() - 66, art.bottom - 44, art.centerX() + 66, art.bottom - 18}
-			panel(hdc, pill, accentWash, accentWash, chipRadius)
-			drawText(hdc, "5-MINUTE CODE", rect{pill.left, pill.top, pill.right, pill.bottom}, w.fonts.monoBold, accent,
-				dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+			inside := rect{art.left + 24, art.top, art.right - 24, art.top}
+			fill(hdc, rect{inside.left, art.top + 28, inside.left + 22, art.top + 30}, accent)
+			drawText(hdc, "SAVING TO", rect{inside.left + 30, art.top + 20, inside.right, art.top + 40},
+				w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
+			drawText(hdc, "Batches land here.", rect{inside.left, art.top + 52, inside.right, art.top + 84},
+				w.fonts.mid, ink, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+
+			trail := folderTrail(state.ReceiveFolder, homeFolder())
+			if trail == "" {
+				trail = "The default folder"
+			}
+			drawText(hdc, trail, rect{inside.left, art.top + 96, inside.right, art.top + 120}, w.fonts.body, ink,
+				dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+			// The exact path is cut at the end, not in the middle: the folder
+			// name is the part worth keeping when the card is narrow.
+			drawText(hdc, state.ReceiveFolder, rect{inside.left, art.top + 126, inside.right, art.top + 168},
+				w.fonts.small, muted, dtWordBreak|dtNoPrefix)
+
+			fill(hdc, rect{inside.left, art.bottom - 64, inside.right, art.bottom - 63}, rule)
+			w.textButton(hdc, "settings:folder", rect{inside.left, art.bottom - 56, inside.right, art.bottom - 26},
+				"Change folder")
 		}
 
-		w.arrivals(hdc, rect{box.left, box.top + 362, box.right, box.bottom}, state)
+		w.arrivals(hdc, rect{box.left, box.top + 300, box.right, box.bottom}, state)
 		return
 	}
 
@@ -1344,6 +1300,11 @@ func (w *Window) arrivals(hdc uintptr, box rect, state snapshot) {
 		{"received:clear", "Clear"},
 		{"received:open", "Open folder"},
 	} {
+		if action.id == "received:clear" && len(state.Received) == 0 {
+			// An empty shelf has nothing to clear; a control that cannot do
+			// anything is worse than a missing one.
+			continue
+		}
 		label := strings.ToUpper(action.label)
 		wide := textWidth(hdc, label, w.fonts.monoBold)
 		rectBox := rect{right - wide, box.top + 9, right, box.top + 31}
@@ -2085,46 +2046,6 @@ func raisedPanel(hdc uintptr, box rect, background, border uintptr, radius int32
 
 // centerX is the horizontal middle of a rectangle.
 func (r rect) centerX() int32 { return (r.left + r.right) / 2 }
-
-// ghostCode is the square the decorative QR motif is drawn into.
-func ghostCode(cx, top, side int32) rect {
-	return rect{cx - side/2, top, cx + side/2, top + side}
-}
-
-// drawGhostQR is the placeholder code on the Receive pane: a quiet, patterned
-// square that says "a QR will appear here" before any code exists. It is
-// deterministic, so the frame proofs stay pixel-stable.
-func drawGhostQR(hdc uintptr, box rect) {
-	const modules = 15
-	cell := (box.right - box.left) / modules
-	if cell < 2 {
-		return
-	}
-	finder := func(x, y int32) bool {
-		for _, origin := range [][2]int32{{0, 0}, {modules - 5, 0}, {0, modules - 5}} {
-			dx, dy := x-origin[0], y-origin[1]
-			if dx >= 0 && dx < 5 && dy >= 0 && dy < 5 {
-				return dx == 0 || dx == 4 || dy == 0 || dy == 4 || (dx == 2 && dy == 2)
-			}
-		}
-		return false
-	}
-	for y := int32(0); y < modules; y++ {
-		for x := int32(0); x < modules; x++ {
-			on := finder(x, y)
-			color := accentSoft
-			if !on {
-				if (x*7+y*11+3)%7 > 2 {
-					continue
-				}
-				color = accentWash
-			}
-			left := box.left + x*cell + 1
-			top := box.top + y*cell + 1
-			fill(hdc, rect{left, top, left + cell - 2, top + cell - 2}, color)
-		}
-	}
-}
 
 // panel fills a rounded rectangle and strokes it. This is the page's card and
 // button shape.

@@ -476,9 +476,6 @@ func TestReceivedErrorIsExplainedInsteadOfBlank(t *testing.T) {
 }
 
 func TestReflowHappensAtTheRightWidths(t *testing.T) {
-	if asideFits(asideMinTotal-1) || !asideFits(asideMinTotal) {
-		t.Fatalf("aside breakpoint is %d", asideMinTotal)
-	}
 	if receiveArtFits(receiveArtMinTotal-1) || !receiveArtFits(receiveArtMinTotal) {
 		t.Fatalf("receive art breakpoint is %d", receiveArtMinTotal)
 	}
@@ -488,16 +485,6 @@ func TestReflowHappensAtTheRightWidths(t *testing.T) {
 
 	const margin = 32
 	send := proofWindow(paneSend, false)
-	for _, step := range []struct {
-		total int32
-		want  int32
-	}{{asideMinTotal - 1, 0}, {asideMinTotal, 1}} {
-		frame := proofFrame(t, send, step.total+2*margin, 680, 1)
-		if got := frame.audit.flags["aside"]; got != step.want {
-			t.Fatalf("aside flag at %d design units is %d, wanted %d", step.total, got, step.want)
-		}
-	}
-
 	receive := proofWindow(paneReceive, false)
 	for _, step := range []struct {
 		total int32

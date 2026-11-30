@@ -116,12 +116,11 @@ func checkHotFrame(t *testing.T, name string, w *Window, frame *renderedFrame, d
 	switch w.pane {
 	case paneSend:
 		if openDrop {
-			// An open batch replaces the sheet; the aside belongs to the sheet.
-			if _, set := frame.audit.flags["aside"]; set {
-				t.Fatalf("%s: the aside was laid out above an open batch", name)
+			// An open batch replaces the sheet, and the sheet owns the picker:
+			// the folder caption belongs to the idle pane only.
+			if _, set := frame.audit.flags["pick-meta"]; set {
+				t.Fatalf("%s: the picker header was laid out above an open batch", name)
 			}
-		} else if got, want := frame.audit.flags["aside"], boolValue(asideFits(total)); got != want {
-			t.Fatalf("%s: aside flag is %d at %d design units", name, got, total)
 		}
 	case paneReceive:
 		if openReceive {
