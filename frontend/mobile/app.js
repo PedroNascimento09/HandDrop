@@ -44,6 +44,7 @@
     libraryButton: $('libraryButton'),
     shareButton: $('shareButton'),
     shareButtonAlt: $('shareButtonAlt'),
+    closeButton: $('closeButton'),
     fileCamera: $('fileCamera'),
     fileLibrary: $('fileLibrary'),
     queue: $('queue'),
@@ -449,12 +450,28 @@
 
   const offerInstall = () => {
     if (isStandalone()) return;
+    // Only worth suggesting once this phone has proved it can reach the PC;
+    // a dead session has nothing to put on a home screen.
+    if (!state.token) return;
     if (storage.get(STORAGE_HINT) === 'done') return;
-    el.installHow.textContent = /iPad|iPhone/.test(navigator.userAgent)
-      ? 'Tap Share, then “Add to Home Screen”. After that, it’s one tap.'
-      : 'Open the browser menu and choose “Add to Home screen”.';
+    el.installHow.textContent = /iPad|iPhone|iPod/.test(navigator.userAgent)
+      ? 'In Safari, tap Share, then “Add to Home Screen”. It then opens straight to the PC.'
+      : 'In the browser menu, tap “Add to Home screen”. It then opens straight to the PC.';
     el.installCard.hidden = false;
     storage.set(STORAGE_HINT, 'done');
+  };
+
+  // The browser owns this tab, so a script cannot close it; a tab that the
+  // page opened itself can be closed for real. In the first case the site is
+  // replaced by a blank page, which leaves the browser exactly where it was
+  // and takes HandDrop off the screen instead of the other way round.
+  const closePage = () => {
+    window.close();
+    if (window.closed) return;
+    setTimeout(() => {
+      if (window.closed) return;
+      try { window.location.replace('about:blank'); } catch { /* nothing left to try */ }
+    }, 80);
   };
 
   const switchTab = (name) => {
@@ -513,6 +530,7 @@
 
   el.shareButton.addEventListener('click', openShare);
   el.shareButtonAlt.addEventListener('click', openShare);
+  el.closeButton.addEventListener('click', closePage);
 
   const watch = (input) => {
     input.addEventListener('change', () => {

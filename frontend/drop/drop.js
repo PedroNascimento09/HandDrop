@@ -40,6 +40,7 @@
     guideSteps: $('guideSteps'),
     savedError: $('savedError'),
     savedHint: $('savedHint'),
+    closePageButton: $('closePageButton'),
     goneTitle: $('goneTitle'),
     goneSub: $('goneSub'),
     pinForm: $('pinForm'),
@@ -1016,8 +1017,22 @@
     syncFormat();
     show('ask');
   });
+  // The browser owns this tab, so a script cannot close it; a tab that the
+  // page opened itself can be closed for real. In the first case the site is
+  // replaced by a blank page, which leaves the browser exactly where it was
+  // and takes HandDrop off the screen instead of the other way round.
+  const closePage = () => {
+    window.close();
+    if (window.closed) return;
+    setTimeout(() => {
+      if (window.closed) return;
+      try { window.location.replace('about:blank'); } catch { /* nothing left to try */ }
+    }, 80);
+  };
+
   el.save.addEventListener('click', save);
   el.discard.addEventListener('click', discard);
+  el.closePageButton.addEventListener('click', closePage);
   el.downloadAll.addEventListener('click', downloadGallery);
   el.galleryPrev.addEventListener('click', () => {
     if (state.galleryIndex > 0) {
