@@ -110,47 +110,57 @@ func (w *Window) isMaximized() bool {
 	return value != 0
 }
 
-// windowControls paints minimize, maximize and close at the masthead's right.
-// It returns the left edge so the version and theme pills sit beside it.
+// windowControls paints minimise, maximise and close at the masthead's right.
+// It returns the left edge so the version label and the theme switch sit
+// beside it. The three controls share one grammar: a disc appears under the
+// pointer, and the glyph answers it — accent for the two that keep the window
+// open, red for the one that does not. A bare 1px cross on a rounded square
+// was the thing that read as an accident rather than a button.
 func (w *Window) windowControls(hdc uintptr, width int32) int32 {
-	right := width - 32
+	right := width - 28
 	left := right - chromeButtonW*3
 	top, bottom := int32(chromeTop), int32(chromeTop+chromeButtonH)
 	maximized := w.isMaximized()
 
 	for index, id := range []string{"win:min", "win:max", "win:close"} {
 		box := rect{left + int32(index)*chromeButtonW, top, left + int32(index+1)*chromeButtonW, bottom}
-		color := ink
-		if w.hover == id {
-			wash := accentWash
-			if id == "win:close" {
-				wash = blendColors(paper2, bad, 0.16)
-				color = bad
-			}
-			panel(hdc, rect{box.left + 3, box.top + 2, box.right - 3, box.bottom - 2}, wash, wash, 8)
-		}
 		cx, cy := box.centerX(), (box.top+box.bottom)/2
+		color := inkSoft
+		if id == "win:close" {
+			color = ink
+		}
+		if w.hover == id {
+			if id == "win:close" {
+				circle(hdc, cx, cy, 15, bad)
+				color = paper2
+			} else {
+				circle(hdc, cx, cy, 15, accentWash)
+				color = accent
+			}
+		}
+		thick := max32(1, devicePixels(2, gdiZoom))
 		switch id {
 		case "win:min":
-			fill(hdc, rect{cx - 5, cy + 5, cx + 6, cy + 7}, color)
+			fill(hdc, rect{cx - 5, cy + 4, cx + 6, cy + 4 + thick}, color)
 		case "win:max":
 			if maximized {
-				fill(hdc, rect{cx - 5, cy - 5, cx + 4, cy - 3}, color)
-				fill(hdc, rect{cx - 5, cy - 5, cx - 3, cy + 4}, color)
-				fill(hdc, rect{cx - 5, cy + 2, cx + 4, cy + 4}, color)
-				fill(hdc, rect{cx + 2, cy - 5, cx + 4, cy + 4}, color)
-				fill(hdc, rect{cx - 2, cy - 2, cx + 6, cy}, color)
-				fill(hdc, rect{cx + 4, cy - 2, cx + 6, cy + 6}, color)
-				fill(hdc, rect{cx - 2, cy + 4, cx + 6, cy + 6}, color)
+				// Two sheets, the front one offset: the window is already open.
+				fill(hdc, rect{cx - 6, cy - 4, cx + 5, cy - 4 + thick}, color)
+				fill(hdc, rect{cx + 5 - thick, cy - 4, cx + 5, cy + 2}, color)
+				fill(hdc, rect{cx - 2, cy - 1, cx + 6, cy - 1 + thick}, color)
+				fill(hdc, rect{cx - 2, cy - 1, cx - 2 + thick, cy + 6}, color)
+				fill(hdc, rect{cx + 6 - thick, cy - 1, cx + 6, cy + 6}, color)
+				fill(hdc, rect{cx - 2, cy + 6 - thick, cx + 6, cy + 6}, color)
 			} else {
-				fill(hdc, rect{cx - 5, cy - 5, cx + 5, cy - 3}, color)
-				fill(hdc, rect{cx - 5, cy + 3, cx + 5, cy + 5}, color)
-				fill(hdc, rect{cx - 5, cy - 5, cx - 3, cy + 5}, color)
-				fill(hdc, rect{cx + 3, cy - 5, cx + 5, cy + 5}, color)
+				fill(hdc, rect{cx - 5, cy - 5, cx + 6, cy - 5 + thick}, color)
+				fill(hdc, rect{cx - 5, cy + 5 - thick, cx + 6, cy + 5}, color)
+				fill(hdc, rect{cx - 5, cy - 5, cx - 5 + thick, cy + 5}, color)
+				fill(hdc, rect{cx + 5 - thick, cy - 5, cx + 5, cy + 5}, color)
 			}
 		case "win:close":
-			crossMark(hdc, rect{cx - 5, cy - 5, cx + 5, cy + 5}, color,
-				max32(1, devicePixels(1, gdiZoom)))
+			// A shade smaller than the squares: two diagonals read heavier than
+			// an outline at the same span.
+			crossMark(hdc, rect{cx - 4, cy - 4, cx + 5, cy + 5}, color, thick)
 		}
 		w.hit(id, box)
 	}

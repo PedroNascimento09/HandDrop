@@ -15,30 +15,33 @@ import (
 // paper, green-black ink, one deep evergreen accent, printed rather than
 // webby. GDI has no CSS, so the tokens are written out here, in design units;
 // gdiZoom turns them into the display's pixels once per frame.
+// The values below are the light room. applyPalette swaps the whole set on
+// every frame, so both themes live in appui_windows_theme.go; these are only
+// the starting point before the first paint.
 var (
-	ink         = rgb(0x1c, 0x19, 0x12)
-	inkSoft     = rgb(0x4d, 0x47, 0x3a)
-	muted       = rgb(0x6b, 0x64, 0x55)
-	paper       = rgb(0xf4, 0xef, 0xe5)
-	paper2      = rgb(0xff, 0xfd, 0xf8)
-	paper3      = rgb(0xfa, 0xf6, 0xec)
-	rule        = rgb(0xe7, 0xe1, 0xd2)
-	ruleStrong  = rgb(0xd2, 0xc9, 0xb6)
+	ink         = rgb(0x1b, 0x18, 0x11)
+	inkSoft     = rgb(0x4b, 0x45, 0x38)
+	muted       = rgb(0x6a, 0x63, 0x53)
+	paper       = rgb(0xf3, 0xee, 0xe3)
+	paper2      = rgb(0xff, 0xfe, 0xfa)
+	paper3      = rgb(0xf8, 0xf3, 0xe8)
+	rule        = rgb(0xe6, 0xdf, 0xcf)
+	ruleStrong  = rgb(0xcf, 0xc5, 0xb0)
 	accent      = rgb(0x2b, 0x5c, 0x45)
 	accentPress = rgb(0x1b, 0x3d, 0x2e)
-	accentWash  = rgb(0xec, 0xee, 0xe8)
-	accentSoft  = rgb(0xb7, 0xc6, 0xbb)
+	accentWash  = rgb(0xea, 0xec, 0xe4)
+	accentSoft  = rgb(0xb3, 0xc3, 0xb6)
 	bad         = rgb(0xb3, 0x41, 0x2f)
 	white       = rgb(0xff, 0xff, 0xff)
 	// shadow is drawn under every raised card. It is a real shadow in both
 	// rooms; blending toward ink in the dark palette used to turn it into a
 	// pale halo around every panel.
-	shadow = rgb(0xdc, 0xd4, 0xc4)
+	shadow = rgb(0xd9, 0xd0, 0xbe)
 
 	// backdropTop and backdropBottom give the page a soft paper fall without
 	// a flat wall of one colour behind the cards.
-	backdropTop    = rgb(0xf7, 0xf3, 0xea)
-	backdropBottom = rgb(0xef, 0xe9, 0xdc)
+	backdropTop    = rgb(0xf5, 0xf0, 0xe5)
+	backdropBottom = rgb(0xeb, 0xe4, 0xd6)
 )
 
 const (
@@ -794,21 +797,14 @@ func (w *Window) masthead(hdc uintptr, width int32, state snapshot) {
 	mark := rect{left - 2, 11, left + 32, 45}
 	brandMark(hdc, deviceRect(mark))
 
-	// The wordmark sets one word upright and one in italic: a printed folio,
-	// not a logo lockup. The mono line beside it says what the app is, in the
-	// voice the rest of the window uses for metadata.
-	hand := textWidth(hdc, "Hand", w.fonts.brand)
-	drop := textWidth(hdc, "Drop", w.fonts.brandItalic)
-	drawMixed(hdc, rect{left + 42, 8, left + 42 + hand + drop, 48}, w.fonts.brand, []piece{
+	// The wordmark sets one word upright and one in italic, and only the
+	// italic word carries the accent: a printed folio, not a logo lockup. It
+	// stands alone up here — the tagline that used to sit beside it read as
+	// filler, and the tabs already say what each page does.
+	drawMixed(hdc, rect{left + 42, 8, left + 300, 48}, w.fonts.brand, []piece{
 		{"Hand", w.fonts.brand, ink},
-		{"Drop", w.fonts.brandItalic, ink},
+		{"Drop", w.fonts.brandItalic, accent},
 	})
-	tag := left + 42 + hand + drop + 20
-	if width > 720 {
-		fill(hdc, rect{tag, 27, tag + 8, 29}, accent)
-		drawText(hdc, "PHOTO HANDOFF", rect{tag + 16, 19, tag + 170, 37}, w.fonts.mono, muted,
-			dtSingleLine|dtVCenter|dtNoPrefix)
-	}
 
 	// The right end of this strip is the window caption: a quiet version, the
 	// theme switch and the three window buttons.
@@ -885,15 +881,28 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, drop *drop, cod
 		if showAside {
 			origin += (total - (cardWidth + 40 + 340)) / 2
 		}
-		card := rect{origin, box.top + 6, origin + cardWidth, box.top + 292}
+
+		// The sheet is an invitation, not a form. The section label sits above
+		// it, and everything that acts on it — the picker, the direct link, the
+		// shortcut — lives on the band below. One idea inside the dashed square,
+		// three actions under it, and no button fighting the drop target.
+		w.pickHeader(hdc, rect{origin, box.top, origin + cardWidth, box.top + 20})
+		card := rect{origin, box.top + 30, origin + cardWidth, box.top + 250}
 		w.dropCard(hdc, card)
 
-		w.hotkeyLine(hdc, rect{origin, card.bottom + 20, card.right, card.bottom + 44}, state.Hotkey)
+		band := rect{origin, card.bottom + 16, card.right, card.bottom + 16 + tapHeight}
+		const chooseWide = int32(216)
+		w.button(hdc, "send:choose", rect{band.left, band.top, band.left + chooseWide, band.bottom},
+			"Choose photos  →", true)
+		w.textButton(hdc, "hotspot:open", rect{band.left + chooseWide + 32, band.top,
+			band.left + chooseWide + 32 + 230, band.bottom}, "No shared Wi-Fi? Direct link")
+
+		w.hotkeyLine(hdc, rect{origin, band.bottom + 12, card.right, band.bottom + 36}, state.Hotkey)
 
 		if showAside {
-			w.howItWorks(hdc, rect{card.right + 44, box.top + 6, card.right + 384, card.bottom}, state)
+			w.howItWorks(hdc, rect{card.right + 44, box.top, card.right + 384, box.top + 342}, state)
 		}
-		w.arrivals(hdc, rect{box.left, card.bottom + 52, box.right, box.bottom}, state)
+		w.arrivals(hdc, rect{box.left, box.top + 356, box.right, box.bottom}, state)
 		return
 	}
 
@@ -962,29 +971,47 @@ func crossMark(hdc uintptr, box rect, color uintptr, width int32) {
 	procSelectObject.Call(hdc, previous)
 }
 
-// chip is a tracked label in a rounded outline: a spec that carries itself
-// without a sentence around it.
-func (w *Window) chip(hdc uintptr, box rect, label string, color uintptr) {
-	panel(hdc, box, paper2, ruleStrong, chipRadius)
-	drawText(hdc, label, box, w.fonts.monoBold, color, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+// pickHeader labels the whole pane above the sheet: what this page is for on
+// the left, what the sheet accepts on the right. The spec used to be two chips
+// inside the drop zone; out here it is a caption, and the square stays empty.
+func (w *Window) pickHeader(hdc uintptr, box rect) {
+	fill(hdc, rect{box.left, box.top + 7, box.left + 22, box.top + 9}, accent)
+	drawText(hdc, "PICK YOUR PHOTOS", rect{box.left + 30, box.top, box.left + 250, box.top + 20},
+		w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
+
+	meta := "JPG · PNG · HEIC · GIF · UP TO 2 GB"
+	// A tracked label measures one step narrower than it paints.
+	wide := textWidth(hdc, meta, w.fonts.mono) + 2
+	if box.right-wide > box.left+270 {
+		drawText(hdc, meta, rect{box.right - wide, box.top, box.right, box.top + 20}, w.fonts.mono, muted,
+			dtSingleLine|dtVCenter|dtNoPrefix)
+	}
+	w.mark("pick-meta", boolValue(box.right-wide > box.left+270))
 }
 
-// dropCard is the big white sheet that invites a drop, as on the page.
+// dropCard is the big white sheet that invites a drop, as on the page. It holds
+// one idea and two lines of type: everything you can press is on the band
+// below, so the invitation never turns into a toolbox.
 func (w *Window) dropCard(hdc uintptr, box rect) {
-	raisedPanel(hdc, box, paper2, paper2, cardRadius)
+	background := paper2
+	if w.hover == "send:choose" {
+		background = paper3
+	}
+	raisedPanel(hdc, box, background, background, cardRadius)
 	// The dashed rim is the invitation: it reads as a place to put something,
-	// not as another card. The crop marks are the print-shop signature over it.
+	// not as another card. There are no crop marks over it; they crossed the
+	// dashes and made the corners look broken.
 	dashedBorder(hdc, box, muted, max32(1, devicePixels(1, gdiZoom)), cardRadius,
 		float64(devicePixels(6, gdiZoom)), float64(devicePixels(5, gdiZoom)))
 
 	center := box.centerX()
 	// A hairline ring, not a filled badge: the sheet stays paper and the eye
 	// goes to the words first.
-	badge := rect{center - 28, box.top + 20, center + 28, box.top + 76}
+	badge := rect{center - 28, box.top + 38, center + 28, box.top + 94}
 	stroke(hdc, badge, ruleStrong, max32(1, devicePixels(1, gdiZoom)), 0, 28)
-	drawGlyph(hdc, rect{center - 13, box.top + 34, center + 13, box.top + 62}, accent)
+	drawGlyph(hdc, rect{center - 13, box.top + 52, center + 13, box.top + 80}, accent)
 
-	title := rect{box.left + 24, box.top + 88, box.right - 24, box.top + 132}
+	title := rect{box.left + 24, box.top + 100, box.right - 24, box.top + 144}
 	drawMixed(hdc, title, w.fonts.display, []piece{
 		{"Drop ", w.fonts.display, ink},
 		{"photos", w.fonts.italic, ink},
@@ -992,30 +1019,13 @@ func (w *Window) dropCard(hdc uintptr, box rect) {
 		{".", w.fonts.display, accent},
 	})
 
-	chose := rect{center - 110, box.top + 146, center + 110, box.top + 194}
-	panel(hdc, chose, accent, accent, 12)
-	drawText(hdc, "Choose photos  →", chose, w.fonts.bodyBold, paper,
-		dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
-	w.hit("send:choose", chose)
+	drawText(hdc, "Drag a selection from Explorer, or choose below.",
+		rect{box.left + 24, box.top + 154, box.right - 24, box.top + 176}, w.fonts.small, muted,
+		dtSingleLine|dtVCenter|dtCenter|dtEndEllipse|dtNoPrefix)
 
-	formats, limit := "JPG · PNG · HEIC · GIF", "UP TO 2 GB"
-	// Tracking is applied after every glyph, including the last, so a tracked
-	// label measures one step narrower than it paints.
-	formatsWide := textWidth(hdc, formats, w.fonts.monoBold) + 38
-	limitWide := textWidth(hdc, limit, w.fonts.monoBold) + 38
-	chipsLeft := center - (formatsWide+8+limitWide)/2
-	w.chip(hdc, rect{chipsLeft, box.top + 206, chipsLeft + formatsWide, box.top + 230}, formats, inkSoft)
-	w.chip(hdc, rect{chipsLeft + formatsWide + 8, box.top + 206, chipsLeft + formatsWide + 8 + limitWide,
-		box.top + 230}, limit, muted)
-	// The whole sheet is the button: that is how the page behaves too. The
-	// direct link is recorded after it so the nested action wins the hit test.
-	// The sheet is a button everywhere except the direct-link row, which owns
-	// the last strip; two targets that overlap make a click ambiguous.
-	w.hit("send:choose", rect{box.left, box.top, box.right, box.top + 232})
-	directLabel := strings.ToUpper("No shared Wi-Fi? Direct link")
-	directWide := textWidth(hdc, directLabel, w.fonts.monoBold)
-	w.textButton(hdc, "hotspot:open", rect{box.centerX() - directWide/2, box.top + 240,
-		box.centerX() - directWide/2 + directWide, box.top + 262}, "No shared Wi-Fi? Direct link")
+	// The whole sheet is the picker, as on the page; the filled button on the
+	// band is the same action spelled out, so both carry one hotspot.
+	w.hit("send:choose", box)
 	if w.hover == "send:choose" {
 		stroke(hdc, box, accent, 2, 1, cardRadius)
 	}

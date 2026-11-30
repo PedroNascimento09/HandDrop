@@ -13,11 +13,11 @@ import (
 func (w *Window) themeSwitch(hdc uintptr, state snapshot, right int32) int32 {
 	const width = 32
 	box := rect{right - width, 13, right, 43}
-	if w.hover == "theme:toggle" {
-		panel(hdc, rect{box.left + 1, box.top + 1, box.right - 1, box.bottom - 1},
-			accentWash, accentWash, chipRadius)
-	}
 	cx, cy := box.centerX(), (box.top+box.bottom)/2
+	if w.hover == "theme:toggle" {
+		// The same disc the window controls use: one hover grammar in the strip.
+		circle(hdc, cx, cy, 15, accentWash)
+	}
 	if state.Theme == "dark" {
 		sunAA(hdc, cx, cy, 5, ink)
 	} else {
