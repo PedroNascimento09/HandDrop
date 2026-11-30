@@ -16,6 +16,7 @@ semantic versioning.
 
 ### Changed
 
+- **Thumbnails are 2.4× faster and allocate 218,000× less.** The downscaler read every source pixel through `image.Image.At`, which cost an interface call and one heap allocation per pixel. It now reads each concrete image buffer directly, takes subsampled chroma once per output box, and splits rows across up to four workers. A 12 MP preview drops from 1.02 s to 0.42 s, the 320 px received-row tile from 215 ms to 68 ms, and peak allocation per thumbnail from 77 MB to 39 MB. Benchmarks live beside the code (`internal/storage/*_bench_test.go`), and the decode floor is measured separately so the scaler cannot hide behind it.
 - **The Windows installer ships the tray and both global hotkeys.** The installer was built without the `native` tag, so a fresh install had no tray icon and no `Ctrl+Shift+V`/`Ctrl+Shift+R` — the gesture the README leads with. The installer and the portable tray executable are now the same full app.
 - **The README names which download is which.** The installer, the portable tray executable and the zip are compared in one table instead of being left to guesswork.
 

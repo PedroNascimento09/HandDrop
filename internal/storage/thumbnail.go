@@ -11,7 +11,9 @@ import (
 	_ "image/png"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 )
 
 const (
@@ -92,7 +94,55 @@ func scaledJPEG(path string, edge, quality int) ([]byte, error) {
 	// photo was reduced for the card; an area average keeps the detail that
 	// makes a zoomed preview look like the photo rather than an upscale.
 	target := image.NewRGBA(image.Rect(0, 0, outWidth, outHeight))
-	for y := 0; y < outHeight; y++ {
+	boxDownscale(source, target, width, height, outWidth, outHeight)
+	target = orientImage(target, orientation)
+
+	var out bytes.Buffer
+	if err := jpeg.Encode(&out, target, &jpeg.Options{Quality: quality}); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+// boxDownscale fills target with the area average of source. Each concrete
+// image type is read through its own slice: the old loop called
+// image.Image.At for every source pixel, which cost an interface call and one
+// heap allocation per pixel, so a 12 MP photo spent a second and twelve
+// million allocations in the scaler alone. Averages for YCbCr are taken in
+// YCbCr space, which is where JPEG stores them anyway.
+func boxDownscale(source image.Image, target *image.RGBA, width, height, outWidth, outHeight int) {
+	workers := runtime.GOMAXPROCS(0)
+	if workers > 4 {
+		workers = 4
+	}
+	if outHeight < 64 || workers < 2 {
+		boxDownscaleRows(source, target, width, height, outWidth, outHeight, 0, outHeight)
+		return
+	}
+
+	// Each worker owns a band of rows and writes only its own pixels, so the
+	// bands need no locking. A 12 MP preview spends most of its time in this
+	// loop once the decoder is done, and it is embarrassingly parallel.
+	var wg sync.WaitGroup
+	band := (outHeight + workers - 1) / workers
+	for start := 0; start < outHeight; start += band {
+		end := start + band
+		if end > outHeight {
+			end = outHeight
+		}
+		wg.Add(1)
+		go func(start, end int) {
+			defer wg.Done()
+			boxDownscaleRows(source, target, width, height, outWidth, outHeight, start, end)
+		}(start, end)
+	}
+	wg.Wait()
+}
+
+// boxDownscaleRows fills outHeight rows [from, to) of target.
+func boxDownscaleRows(source image.Image, target *image.RGBA, width, height, outWidth, outHeight, from, to int) {
+	bounds := source.Bounds()
+	for y := from; y < to; y++ {
 		y0 := bounds.Min.Y + y*height/outHeight
 		y1 := bounds.Min.Y + (y+1)*height/outHeight
 		if y1 <= y0 {
@@ -104,36 +154,110 @@ func scaledJPEG(path string, edge, quality int) ([]byte, error) {
 			if x1 <= x0 {
 				x1 = x0 + 1
 			}
-			var red, green, blue, alpha uint64
-			var count uint64
-			for sy := y0; sy < y1; sy++ {
-				for sx := x0; sx < x1; sx++ {
-					r, g, b, a := source.At(sx, sy).RGBA()
-					red += uint64(r)
-					green += uint64(g)
-					blue += uint64(b)
-					alpha += uint64(a)
-					count++
+			out := target.PixOffset(x, y)
+			switch src := source.(type) {
+			case *image.YCbCr:
+				// Luma is read straight from the row slice; chroma is stored
+				// subsampled (4:2:0 by default), so one sample for the whole box
+				// is both cheaper and closer to what the decoder kept.
+				var sumY, count uint64
+				for sy := y0; sy < y1; sy++ {
+					index := src.YOffset(x0, sy)
+					for sx := x0; sx < x1; sx++ {
+						sumY += uint64(src.Y[index])
+						index++
+						count++
+					}
 				}
+				if count == 0 {
+					continue
+				}
+				chroma := src.COffset(x0, y0)
+				red, green, blue := color.YCbCrToRGB(uint8(sumY/count), src.Cb[chroma], src.Cr[chroma])
+				target.Pix[out] = red
+				target.Pix[out+1] = green
+				target.Pix[out+2] = blue
+				target.Pix[out+3] = 0xff
+			case *image.RGBA:
+				var sumR, sumG, sumB, sumA, count uint64
+				for sy := y0; sy < y1; sy++ {
+					row := src.PixOffset(x0, sy)
+					for sx := x0; sx < x1; sx++ {
+						sumR += uint64(src.Pix[row])
+						sumG += uint64(src.Pix[row+1])
+						sumB += uint64(src.Pix[row+2])
+						sumA += uint64(src.Pix[row+3])
+						row += 4
+						count++
+					}
+				}
+				if count == 0 {
+					continue
+				}
+				target.Pix[out] = uint8(sumR / count)
+				target.Pix[out+1] = uint8(sumG / count)
+				target.Pix[out+2] = uint8(sumB / count)
+				target.Pix[out+3] = uint8(sumA / count)
+			case *image.NRGBA:
+				var sumR, sumG, sumB, sumA, count uint64
+				for sy := y0; sy < y1; sy++ {
+					row := src.PixOffset(x0, sy)
+					for sx := x0; sx < x1; sx++ {
+						sumR += uint64(src.Pix[row])
+						sumG += uint64(src.Pix[row+1])
+						sumB += uint64(src.Pix[row+2])
+						sumA += uint64(src.Pix[row+3])
+						row += 4
+						count++
+					}
+				}
+				if count == 0 {
+					continue
+				}
+				target.Pix[out] = uint8(sumR / count)
+				target.Pix[out+1] = uint8(sumG / count)
+				target.Pix[out+2] = uint8(sumB / count)
+				target.Pix[out+3] = uint8(sumA / count)
+			case *image.Gray:
+				var sum, count uint64
+				for sy := y0; sy < y1; sy++ {
+					row := src.PixOffset(x0, sy)
+					for sx := x0; sx < x1; sx++ {
+						sum += uint64(src.Pix[row])
+						row++
+						count++
+					}
+				}
+				if count == 0 {
+					continue
+				}
+				value := uint8(sum / count)
+				target.Pix[out] = value
+				target.Pix[out+1] = value
+				target.Pix[out+2] = value
+				target.Pix[out+3] = 0xff
+			default:
+				var red, green, blue, alpha, count uint64
+				for sy := y0; sy < y1; sy++ {
+					for sx := x0; sx < x1; sx++ {
+						r, g, b, a := source.At(sx, sy).RGBA()
+						red += uint64(r)
+						green += uint64(g)
+						blue += uint64(b)
+						alpha += uint64(a)
+						count++
+					}
+				}
+				if count == 0 {
+					continue
+				}
+				target.Pix[out] = uint8(red / count >> 8)
+				target.Pix[out+1] = uint8(green / count >> 8)
+				target.Pix[out+2] = uint8(blue / count >> 8)
+				target.Pix[out+3] = uint8(alpha / count >> 8)
 			}
-			if count == 0 {
-				continue
-			}
-			target.SetRGBA(x, y, color.RGBA{
-				R: uint8(red / count >> 8),
-				G: uint8(green / count >> 8),
-				B: uint8(blue / count >> 8),
-				A: uint8(alpha / count >> 8),
-			})
 		}
 	}
-	target = orientImage(target, orientation)
-
-	var out bytes.Buffer
-	if err := jpeg.Encode(&out, target, &jpeg.Options{Quality: quality}); err != nil {
-		return nil, err
-	}
-	return out.Bytes(), nil
 }
 
 func orientImage(source *image.RGBA, orientation int) *image.RGBA {
