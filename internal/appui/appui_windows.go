@@ -437,6 +437,13 @@ type request struct {
 	// whether this batch becomes one archive.
 	folder string
 	zip    bool
+	// reviewing is the second step of the save: the card has been opened and
+	// the photos wait for Confirm. chosen is the folder that card shows, which
+	// Change replaces; choosing is set while the native picker is open, so the
+	// window can keep painting and the Change button cannot be pressed twice.
+	reviewing bool
+	chosen    string
+	choosing  bool
 	// etag is the last valid receive-state response, so a large staged batch
 	// is not downloaded again on every one-second tick.
 	etag string
@@ -1318,8 +1325,13 @@ func (w *Window) pollReceive(client *http.Client, id string) {
 		w.receive.connection = body.Connection
 	}
 	if arrived {
+		// A new batch starts a new save decision: a half-open destination card
+		// belongs to the photos it was opened for, not to these.
+		w.receive.reviewing = false
+		w.receive.chosen = ""
+		w.receive.choosing = false
 		// The phone has just finished. Show the receive pane and raise the PC
-		// window so the Save / Discard choice is in front of the person
+		// window so the Save / Ignore choice is in front of the person
 		// instead of behind the window they were using while photos uploaded.
 		w.pane = paneReceive
 		go Activate()

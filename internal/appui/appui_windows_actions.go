@@ -212,9 +212,13 @@ func (w *Window) run(id string) {
 		}
 		w.repaint()
 	case id == "receive:save":
-		w.finishReceive("/save", "Saved to your PC.")
+		w.reviewReceive()
+	case id == "receive:change":
+		w.chooseReceiveFolder()
+	case id == "receive:confirm":
+		w.confirmReceive()
 	case id == "receive:discard":
-		w.finishReceive("/discard", "Those photos were discarded.")
+		w.discardReceive()
 	case id == "receive:zip":
 		w.mu.Lock()
 		if w.receive != nil {
@@ -868,7 +872,14 @@ func hotkeySpec(name string, ctrl, alt, shift, win bool) string {
 // pickFolder asks the server for the native folder browser, which runs on
 // this same PC, so the dialog appears on top of this window.
 func (w *Window) pickFolder(initial string) (folder string, cancelled bool, err error) {
-	reply, err := w.post("/api/folder", map[string]any{"initial": initial})
+	return w.pickFolderIn(initial, 30*time.Second)
+}
+
+// pickFolderIn is pickFolder with an explicit budget. The native dialog stays
+// open as long as the person browses, so a caller that can afford to wait for
+// an answer says how long instead of inheriting the short default.
+func (w *Window) pickFolderIn(initial string, timeout time.Duration) (folder string, cancelled bool, err error) {
+	reply, err := w.postTimeout("/api/folder", map[string]any{"initial": initial}, timeout)
 	if err != nil {
 		return "", false, err
 	}
@@ -934,55 +945,129 @@ func (w *Window) startReceive() {
 	w.repaint()
 }
 
-// finishReceive saves or discards what the phone sent. Save asks for the
-// destination first: the staged batch must never land in a folder the person
-// did not see and confirm.
-func (w *Window) finishReceive(what, done string) {
+// reviewReceive opens the destination card. Nothing is written to the PC yet:
+// Save is a request to see where the photos would land, and Confirm is the
+// only thing that copies them there.
+func (w *Window) reviewReceive() {
+	w.mu.Lock()
+	if request := w.receive; request != nil && len(request.files) > 0 {
+		request.reviewing = true
+		if request.chosen == "" {
+			request.chosen = receiveStartFolder(request, w.state)
+		}
+	}
+	w.mu.Unlock()
+	w.repaint()
+}
+
+// chooseReceiveFolder opens the native folder picker for the destination card.
+// The work runs off the window thread: the dialog is modal to the app by
+// design, but the window keeps painting, so browsing for a folder never looks
+// like a frozen app.
+func (w *Window) chooseReceiveFolder() {
 	w.mu.Lock()
 	request := w.receive
-	w.mu.Unlock()
-	if request == nil {
+	if request == nil || request.choosing {
+		w.mu.Unlock()
 		return
 	}
+	start := request.chosen
+	if start == "" {
+		start = receiveStartFolder(request, w.state)
+	}
+	request.choosing = true
+	w.mu.Unlock()
+	w.repaint()
 
-	var payload any
-	if what == "/save" {
-		w.setBusy("Choosing a folder…")
-		start := request.folder
-		if start == "" {
-			start = w.snapshot().ReceiveFolder
-		}
-		folder, cancelled, err := w.pickFolder(start)
+	go func() {
+		folder, cancelled, err := w.pickFolderIn(start, 15*time.Minute)
 		w.mu.Lock()
-		w.busy = ""
+		if w.receive != nil {
+			w.receive.choosing = false
+			if err == nil && !cancelled && folder != "" {
+				w.receive.chosen = folder
+				w.receive.reviewing = true
+			}
+		}
 		w.mu.Unlock()
 		if err != nil {
-			w.setNotice(err.Error())
-			w.repaint()
-			return
+			w.setError(err.Error())
 		}
-		if cancelled {
-			w.repaint()
-			return
-		}
-		payload = map[string]any{"folder": folder, "zip": request.zip}
-	}
+		w.repaint()
+	}()
+}
 
-	w.setBusy("Finishing…")
-	_, err := w.post("/api/receive/"+request.id+what, payload)
+// confirmReceive copies the staged batch into the folder the card shows. A
+// large batch can take a while on a slow or network folder, so the request
+// runs off the window thread and the footer keeps saying the save is working.
+func (w *Window) confirmReceive() {
 	w.mu.Lock()
-	w.busy = ""
-	if err == nil {
-		w.receive = nil
-		w.recvQR = nil
-		w.recvID = ""
-		w.notice = done
-	} else {
-		w.notice = err.Error()
+	request := w.receive
+	if request == nil || len(request.files) == 0 {
+		w.mu.Unlock()
+		return
 	}
+	folder := request.chosen
+	if folder == "" {
+		folder = receiveStartFolder(request, w.state)
+	}
+	id, zip := request.id, request.zip
+	w.busy = "Saving…"
 	w.mu.Unlock()
-	w.fetch()
 	w.repaint()
+
+	go func() {
+		_, err := w.postTimeout("/api/receive/"+id+"/save", map[string]any{"folder": folder, "zip": zip}, 10*time.Minute)
+		w.mu.Lock()
+		w.busy = ""
+		if err == nil {
+			w.receive = nil
+			w.recvQR = nil
+			w.recvID = ""
+			w.noticeBad = false
+			w.notice = "Saved to your PC."
+			if trail := folderTrail(folder, homeFolder()); trail != "" {
+				w.notice = "Saved to " + trail + "."
+			}
+		} else {
+			w.notice = err.Error()
+			w.noticeBad = true
+		}
+		w.mu.Unlock()
+		w.fetch()
+		w.repaint()
+	}()
+}
+
+// discardReceive drops the staged batch. The code is spent either way; this
+// only decides whether the bytes ever reach the PC's folders.
+func (w *Window) discardReceive() {
+	w.mu.Lock()
+	request := w.receive
+	if request == nil {
+		w.mu.Unlock()
+		return
+	}
+	id := request.id
+	w.busy = "Discarding…"
+	w.mu.Unlock()
+	w.repaint()
+
+	go func() {
+		w.delete("/api/receive/" + id)
+		w.mu.Lock()
+		w.busy = ""
+		if w.receive != nil && w.receive.id == id {
+			w.receive = nil
+			w.recvQR = nil
+			w.recvID = ""
+			w.noticeBad = false
+			w.notice = "Those photos were discarded."
+		}
+		w.mu.Unlock()
+		w.fetch()
+		w.repaint()
+	}()
 }
 
 // choosePhotos opens the Windows file dialog and sends what is chosen as one

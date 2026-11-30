@@ -45,6 +45,10 @@ const (
 	cardRadius   = 16
 	buttonRadius = 9
 	chipRadius   = 999
+	// buttonHeight is the save stack's height. The receive card measures its
+	// buttons up from the pane bottom with it, so Save stays on screen when the
+	// window is short.
+	buttonHeight = 48
 	tapHeight    = 44
 
 	// qrSide is the printed code's edge in design units.
@@ -1075,42 +1079,79 @@ func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, request *req
 			}
 		}
 
-		y := thumbTop + thumbSide + 14
-		for i, file := range request.files {
-			if i == 5 {
-				drawText(hdc, fmt.Sprintf("and %d more", len(request.files)-5), rect{column.left, y, column.right, y + 22},
-					w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtNoPrefix)
-				break
+		buttonWidth := column.right - column.left
+		if buttonWidth > 220 {
+			buttonWidth = 220
+		}
+		buttonRight := column.left + buttonWidth
+
+		start := receiveStartFolder(request, state)
+		// Both states start at the same line and keep Save / Confirm in the
+		// same place: opening the destination card fills the gap above the
+		// buttons instead of moving them.
+		stackTop := thumbTop + thumbSide + 14
+		var ignoreTop int32
+		note := ""
+
+		if request.reviewing {
+			// Step two: the destination, in full, before anything is copied.
+			// The trail is the quick read; the exact path is the receipt.
+			card := rect{column.left, stackTop, buttonRight, stackTop + 96}
+			saveTop := card.bottom + 12
+			ignoreTop = saveTop + buttonHeight + 8
+			panel(hdc, card, white, rule, 12)
+			drawText(hdc, "SAVE TO", rect{card.left + 16, card.top + 10, card.right - 90, card.top + 28},
+				w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
+			change := rect{card.right - 16 - 74, card.top + 8, card.right - 16, card.top + 40}
+			if request.choosing {
+				drawText(hdc, "Choosing…", change, w.fonts.small, muted, dtSingleLine|dtVCenter|dtCenter|dtEndEllipse|dtNoPrefix)
+			} else {
+				w.button(hdc, "receive:change", change, "Change", false)
 			}
-			drawText(hdc, filename(file.Name), rect{column.left, y, column.right, y + 22}, w.fonts.small, inkSoft,
-				dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-			y += 24
+			trail := folderTrail(start, homeFolder())
+			if trail == "" {
+				trail = "Choose a folder"
+			}
+			drawText(hdc, trail, rect{card.left + 16, card.top + 44, card.right - 16, card.top + 66}, w.fonts.body,
+				ink, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+			exact := folderTail(start, 30)
+			if exact == "" {
+				exact = "No folder chosen yet"
+			}
+			drawText(hdc, exact, rect{card.left + 16, card.top + 68, card.right - 16, card.top + 88}, w.fonts.small,
+				muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+			w.button(hdc, "receive:confirm", rect{column.left, saveTop, buttonRight, saveTop + buttonHeight}, "Confirm", true)
+			w.button(hdc, "receive:discard", rect{column.left, ignoreTop, buttonRight, ignoreTop + buttonHeight}, "Ignore", false)
+			note = "Confirm to save these photos here."
+		} else {
+			y := stackTop
+			shown := len(request.files)
+			if shown > 3 {
+				shown = 3
+			}
+			for i := 0; i < shown; i++ {
+				if i == 2 && len(request.files) > 3 {
+					drawText(hdc, fmt.Sprintf("and %d more", len(request.files)-2), rect{column.left, y, column.right, y + 22},
+						w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtNoPrefix)
+					break
+				}
+				drawText(hdc, filename(request.files[i].Name), rect{column.left, y, column.right, y + 22}, w.fonts.small, inkSoft,
+					dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+				y += 24
+			}
+			saveTop := y + 16
+			ignoreTop = saveTop + buttonHeight + 8
+			w.button(hdc, "receive:save", rect{column.left, saveTop, buttonRight, saveTop + buttonHeight}, "Save", true)
+			w.button(hdc, "receive:discard", rect{column.left, ignoreTop, buttonRight, ignoreTop + buttonHeight}, "Ignore", false)
+			note = "Nothing has been saved to this PC yet."
 		}
 
-		// Save is a real destination choice, not a silent drop. Saying where
-		// the picker will start, and whether this batch becomes one archive,
-		// removes the only two surprises left on this screen.
-		start := request.folder
-		if start == "" {
-			start = state.ReceiveFolder
-		}
-		if start == "" {
-			start = state.Folder
-		}
-		startLine := "START IN  " + shortenMiddle(start, 52)
-		if start == "" {
-			startLine = "CHOOSE A FOLDER WHEN YOU SAVE"
-		}
-		drawText(hdc, startLine, rect{column.left, y + 2, column.right, y + 20}, w.fonts.monoBold, muted,
-			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-
-		w.button(hdc, "receive:save", rect{column.left, y + 26, column.left + 132, y + 70}, "Save", true)
-		w.button(hdc, "receive:discard", rect{column.left + 146, y + 26, column.left + 274, y + 70}, "Discard", false)
-		drawText(hdc, "One ZIP file", rect{column.left, y + 80, column.left + 104, y + 102}, w.fonts.body, inkSoft,
+		zipTop := ignoreTop + buttonHeight + 12
+		drawText(hdc, "One ZIP file", rect{column.left, zipTop, column.left + 104, zipTop + 24}, w.fonts.body, inkSoft,
 			dtSingleLine|dtVCenter|dtNoPrefix)
-		w.switchButton(hdc, "receive:zip", rect{column.left + 112, y + 78, column.left + 158, y + 104}, request.zip)
-		drawText(hdc, "Nothing has been saved to this PC yet.", rect{column.left, y + 110, column.right, y + 130},
-			w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtNoPrefix)
+		w.switchButton(hdc, "receive:zip", rect{column.left + 112, zipTop, column.left + 158, zipTop + 24}, request.zip)
+		drawText(hdc, note, rect{column.left, zipTop + 30, column.right, zipTop + 50}, w.fonts.small, muted,
+			dtSingleLine|dtVCenter|dtNoPrefix)
 		return
 	}
 

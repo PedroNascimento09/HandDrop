@@ -163,7 +163,7 @@ func receiveConnectionHint(request *request) string {
 	case "done":
 		return "HAND-OFF COMPLETE"
 	case "pending":
-		return "SAVE OR DISCARD ON THIS PC"
+		return "SAVE OR IGNORE ON THIS PC"
 	case "sending":
 		return "KEEP THE PHONE PAGE OPEN"
 	}

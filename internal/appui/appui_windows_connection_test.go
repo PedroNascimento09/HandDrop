@@ -63,7 +63,7 @@ func TestConnectionHintsDoNotShowALongGraceCountdown(t *testing.T) {
 	if hint := dropConnectionHint(&drop{scanned: true, claims: 1, done: true}); hint != "HAND-OFF COMPLETE" {
 		t.Fatalf("delivered drop hint = %q", hint)
 	}
-	if hint := receiveConnectionHint(&request{state: "pending"}); hint != "SAVE OR DISCARD ON THIS PC" {
+	if hint := receiveConnectionHint(&request{state: "pending"}); hint != "SAVE OR IGNORE ON THIS PC" {
 		t.Fatalf("landed receive hint = %q", hint)
 	}
 	if hint := receiveConnectionHint(&request{scanned: true}); hint != "CHOOSE PHOTOS ON YOUR PHONE" {
