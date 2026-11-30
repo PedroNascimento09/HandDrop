@@ -794,14 +794,20 @@ func (w *Window) hotspotDialog(hdc uintptr, width, height int32, state snapshot,
 func (w *Window) masthead(hdc uintptr, width int32, state snapshot) {
 	const left = int32(32)
 
-	mark := rect{left - 2, 11, left + 32, 45}
+	mark := rect{left, 12, left + 28, 44}
 	brandMark(hdc, deviceRect(mark))
 
 	// The wordmark sets one word upright and one in italic, and only the
 	// italic word carries the accent: a printed folio, not a logo lockup. It
 	// stands alone up here — the tagline that used to sit beside it read as
 	// filler, and the tabs already say what each page does.
-	drawMixed(hdc, rect{left + 36, 8, left + 300, 48}, w.fonts.brand, []piece{
+	// drawMixed centres what it is given, so the box is exactly the wordmark's
+	// width: that is what keeps the word against the hand instead of floating
+	// somewhere in the middle of an invisible column.
+	hand := textWidth(hdc, "Hand", w.fonts.brand)
+	drop := textWidth(hdc, "Drop", w.fonts.brandItalic)
+	start := left + 30
+	drawMixed(hdc, rect{start, 8, start + hand + drop, 48}, w.fonts.brand, []piece{
 		{"Hand", w.fonts.brand, ink},
 		{"Drop", w.fonts.brandItalic, accent},
 	})
@@ -814,35 +820,29 @@ func (w *Window) masthead(hdc uintptr, width int32, state snapshot) {
 	fill(hdc, rect{left, 55, left + 30, 57}, accent)
 }
 
-// tabs are an index, not a row of buttons: a numbered, tracked label with an
-// accent rule under the open one. The pills made every pane look like a
-// toolbar; an index reads like a page and points at where you are.
+// tabs are three rounded chips: the open pane is a sheet of its own, the other
+// two are quiet labels. The numbered index and the accent rule under the open
+// one read as a table of contents; a chip says "you are here" in one shape.
 func (w *Window) tabs(hdc uintptr, width, margin int32, view pane) {
-	x := margin - 2
+	x := margin - 8
 	end := x
-	for i, item := range []pane{paneSend, paneReceive, paneSettings} {
+	for _, item := range []pane{paneSend, paneReceive, paneSettings} {
 		label := strings.ToUpper(item.name())
-		index := fmt.Sprintf("%02d", i+1)
-		indexWide := textWidth(hdc, index, w.fonts.mono)
-		wide := indexWide + 12 + textWidth(hdc, label, w.fonts.tab) + 26
-		box := rect{x, 66, x + wide, 102}
+		wide := textWidth(hdc, label, w.fonts.tab) + 34
+		box := rect{x, 65, x + wide, 99}
 		id := "tab:" + strings.ToLower(item.name())
 		color := muted
-		mark := muted
-		if item == view {
-			color, mark = ink, accent
-		} else if w.hover == id {
-			color, mark = accent, accent
+		switch {
+		case item == view:
+			panel(hdc, box, paper2, ruleStrong, chipRadius)
+			color = ink
+		case w.hover == id:
+			panel(hdc, box, paper3, rule, chipRadius)
+			color = inkSoft
 		}
-		drawText(hdc, index, rect{box.left, box.top, box.left + indexWide, box.bottom}, w.fonts.mono, mark,
-			dtSingleLine|dtVCenter|dtNoPrefix)
-		drawText(hdc, label, rect{box.left + indexWide + 12, box.top, box.right, box.bottom}, w.fonts.tab, color,
-			dtSingleLine|dtVCenter|dtNoPrefix)
-		if item == view {
-			fill(hdc, rect{box.left, 92, box.right - 12, 94}, accent)
-		}
+		drawText(hdc, label, box, w.fonts.tab, color, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 		w.hit(id, box)
-		x += wide
+		x += wide + 6
 		end = box.right
 	}
 
@@ -1096,37 +1096,38 @@ func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, request *req
 			"No shared Wi-Fi? Direct link")
 
 		if showArt {
-			// Where batches land, and the one control that changes it. This card
-			// used to hold a decorative QR motif with a "5-minute code" pill: it
-			// explained nothing, did nothing, and vanished the moment a real code
-			// existed. The folder it names is the thing people actually ask
-			// about, and it can be changed from here as well as from Settings.
-			art := rect{box.right - artWidth, box.top + 4, box.right, box.top + 254}
+			// The right card keeps the motif that sat there before — a quiet code
+			// waiting to exist — and answers the question under it: where the
+			// photos land, and the one action that changes it.
+			art := rect{box.right - artWidth, box.top + 4, box.right, box.top + 300}
 			raisedPanel(hdc, art, paper2, rule, cardRadius)
-			inside := rect{art.left + 24, art.top, art.right - 24, art.top}
-			fill(hdc, rect{inside.left, art.top + 28, inside.left + 22, art.top + 30}, accent)
-			drawText(hdc, "SAVING TO", rect{inside.left + 30, art.top + 20, inside.right, art.top + 40},
+			left := art.left + 24
+			right := art.right - 24
+			fill(hdc, rect{left, art.top + 26, left + 22, art.top + 28}, accent)
+			drawText(hdc, "SAVING TO", rect{left + 30, art.top + 18, right, art.top + 38},
 				w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
-			drawText(hdc, "Batches land here.", rect{inside.left, art.top + 52, inside.right, art.top + 84},
-				w.fonts.mid, ink, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 
+			ghost := ghostCode(art.centerX(), art.top+44, 112)
+			drawGhostQR(hdc, ghost)
+			drawText(hdc, "Your QR appears here", rect{left, ghost.bottom + 6, right, ghost.bottom + 24},
+				w.fonts.small, muted, dtSingleLine|dtVCenter|dtCenter|dtEndEllipse|dtNoPrefix)
+
+			// The trail is the readable answer, the path under it the exact one.
 			trail := folderTrail(state.ReceiveFolder, homeFolder())
 			if trail == "" {
 				trail = "The default folder"
 			}
-			drawText(hdc, trail, rect{inside.left, art.top + 96, inside.right, art.top + 120}, w.fonts.body, ink,
+			drawText(hdc, trail, rect{left, art.top + 188, right, art.top + 210}, w.fonts.body, ink,
 				dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-			// The exact path is cut at the end, not in the middle: the folder
-			// name is the part worth keeping when the card is narrow.
-			drawText(hdc, state.ReceiveFolder, rect{inside.left, art.top + 126, inside.right, art.top + 168},
+			drawText(hdc, state.ReceiveFolder, rect{left, art.top + 212, right, art.top + 246},
 				w.fonts.small, muted, dtWordBreak|dtNoPrefix)
 
-			fill(hdc, rect{inside.left, art.bottom - 64, inside.right, art.bottom - 63}, rule)
-			w.textButton(hdc, "settings:folder", rect{inside.left, art.bottom - 56, inside.right, art.bottom - 26},
+			fill(hdc, rect{left, art.top + 256, right, art.top + 257}, rule)
+			w.textButton(hdc, "settings:folder", rect{left, art.top + 262, right, art.top + 290},
 				"Change folder")
 		}
 
-		w.arrivals(hdc, rect{box.left, box.top + 300, box.right, box.bottom}, state)
+		w.arrivals(hdc, rect{box.left, box.top + 316, box.right, box.bottom}, state)
 		return
 	}
 
@@ -2092,6 +2093,46 @@ func raisedPanel(hdc uintptr, box rect, background, border uintptr, radius int32
 // centerX is the horizontal middle of a rectangle.
 func (r rect) centerX() int32 { return (r.left + r.right) / 2 }
 
+// ghostCode is the square the decorative QR motif is drawn into.
+func ghostCode(cx, top, side int32) rect {
+	return rect{cx - side/2, top, cx + side/2, top + side}
+}
+
+// drawGhostQR is the placeholder code on the Receive pane: a quiet, patterned
+// square that says "a QR will appear here" before any code exists. It is
+// deterministic, so the frame proofs stay pixel-stable.
+func drawGhostQR(hdc uintptr, box rect) {
+	const modules = 15
+	cell := (box.right - box.left) / modules
+	if cell < 2 {
+		return
+	}
+	finder := func(x, y int32) bool {
+		for _, origin := range [][2]int32{{0, 0}, {modules - 5, 0}, {0, modules - 5}} {
+			dx, dy := x-origin[0], y-origin[1]
+			if dx >= 0 && dx < 5 && dy >= 0 && dy < 5 {
+				return dx == 0 || dx == 4 || dy == 0 || dy == 4 || (dx == 2 && dy == 2)
+			}
+		}
+		return false
+	}
+	for y := int32(0); y < modules; y++ {
+		for x := int32(0); x < modules; x++ {
+			on := finder(x, y)
+			color := accentSoft
+			if !on {
+				if (x*7+y*11+3)%7 > 2 {
+					continue
+				}
+				color = accentWash
+			}
+			left := box.left + x*cell + 1
+			top := box.top + y*cell + 1
+			fill(hdc, rect{left, top, left + cell - 2, top + cell - 2}, color)
+		}
+	}
+}
+
 // panel fills a rounded rectangle and strokes it. This is the page's card and
 // button shape.
 func panel(hdc uintptr, box rect, background, border uintptr, radius int32) {
@@ -2131,8 +2172,14 @@ func (w *Window) hotkeyLine(hdc uintptr, line rect, hotkey string) {
 			capsWide += plusGap*2 + plusWide
 		}
 	}
-	capsLeft := line.right - capsWide
+	// The keys sit right after the sentence that introduces them. Pinned to the
+	// far edge of the column they read as an unrelated badge in the corner.
 	const prefix = "SELECT IN EXPLORER, THEN PRESS"
+	prefixWide := textWidth(hdc, prefix, w.fonts.monoBold) + 2
+	capsLeft := line.left + prefixWide + 12
+	if capsLeft+capsWide > line.right {
+		capsLeft = line.right - capsWide
+	}
 	prefixBox := rect{line.left, line.top, capsLeft - 12, line.bottom}
 	drawText(hdc, prefix, prefixBox, w.fonts.monoBold, muted,
 		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
