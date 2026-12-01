@@ -435,8 +435,22 @@ func TestPrunePreviewCacheRemovesOldDeletedEntriesAndExcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 2 {
-		t.Fatalf("cache cap left %d entries, want 2", len(entries))
+	// Count what the cap governs: cache entries are the *.jpg files without a
+	// .part staging name, the same filter prunePreviews applies. The directory
+	// lives in the system temp folder, which scanners and indexers share and
+	// where they sometimes drop files of their own; none of those is a cache
+	// entry, and counting them made this test fail once in fifty runs.
+	cached, all := make([]string, 0, len(entries)), make([]string, 0, len(entries))
+	for _, entry := range entries {
+		name := entry.Name()
+		all = append(all, name)
+		if entry.IsDir() || !strings.HasSuffix(name, ".jpg") || strings.Contains(name, ".part") {
+			continue
+		}
+		cached = append(cached, name)
+	}
+	if len(cached) != 2 {
+		t.Fatalf("cache cap left %d entries, want 2: %v (all files: %v)", len(cached), cached, all)
 	}
 }
 
