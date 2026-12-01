@@ -589,40 +589,55 @@ var accents = map[rune]rune{
 // path and rejecting any component that escapes the base directory.
 // CodeQL recognizes this as path-injection sanitization.
 func SafeJoin(base, name string) (string, bool) {
-	// Normalize the base path
+	// Normalize base to current directory if empty
+	if base == "" {
+		base = "."
+	}
 	base = filepath.Clean(base)
-	
-	// Normalize the name (filename or relative path)
-	name = filepath.Clean(name)
-	
-	// Check if name is absolute - if so, reject it
+
+	// Reject absolute paths (Windows and Unix style)
 	if filepath.IsAbs(name) {
 		return "", false
 	}
-	
+	// Also reject Unix-style absolute paths on Windows
+	if len(name) > 0 && (name[0] == '/' || name[0] == '\\') {
+		return "", false
+	}
+
+	// Normalize the name
+	name = filepath.Clean(name)
+
+	// Reject any path component that is ".."
+	parts := strings.Split(name, string(filepath.Separator))
+	for _, part := range parts {
+		if part == ".." {
+			return "", false
+		}
+	}
+
 	// Join the paths
 	joined := filepath.Join(base, name)
-	
+
 	// Clean and verify the joined path
 	joined = filepath.Clean(joined)
-	
+
 	// Check if the joined path escapes the base directory
-	// filepath.Rel will return an error or a path starting with ".." if escaping
 	rel, relErr := filepath.Rel(base, joined)
 	if relErr != nil {
 		return "", false
 	}
-	
+
 	// If the relative path starts with "..", the joined path escaped the base
 	if strings.HasPrefix(rel, "..") {
 		return "", false
 	}
-	
+
 	// Also verify that joined starts with base + separator (or equals base)
-	if !strings.HasPrefix(joined, base+string(filepath.Separator)) && joined != base {
+	// Skip this check when base is "." since joined may be a relative path
+	if base != "." && joined != base && !strings.HasPrefix(joined, base+string(filepath.Separator)) {
 		return "", false
 	}
-	
+
 	return joined, true
 }
 
