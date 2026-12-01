@@ -100,7 +100,7 @@ Current releases are unsigned, so Windows shows its usual "unknown publisher" pr
 - **Authenticode** names the publisher and proves the file was not changed after signing, once the free signing certificate is approved.
 
 ```powershell
-.\scripts\verify-download.ps1 .\handdrop-setup_0.1.2.1_windows_amd64.exe
+.\scripts\verify-download.ps1 .\handdrop-setup_1.3.0_windows_amd64.exe
 ```
 
 That one command prints the hash, compares it with a published list beside the file, reports the signature, and asks the GitHub CLI for the attestation. The full explanation, including why SmartScreen still warns about a signed binary with no reputation, is in [docs/verifying-a-download.md](docs/verifying-a-download.md); the free signing route is in [docs/code-signing.md](docs/code-signing.md).
