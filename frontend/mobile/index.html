@@ -64,8 +64,9 @@
     <button class="button primary" id="cameraButton" type="button">
       <span class="icon" aria-hidden="true">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M4 7h3l1.5-2h7L17 7h3v12H4z" />
-          <circle cx="12" cy="13" r="3.4" />
+          <rect x="3" y="7" width="18" height="13" rx="3.2" />
+          <path d="M8.6 7 10 4.6h4L15.4 7" />
+          <circle cx="12" cy="13.6" r="3.3" />
         </svg>
       </span>
       <span>Take a photo</span>
@@ -74,9 +75,9 @@
     <button class="button secondary" id="libraryButton" type="button">
       <span class="icon" aria-hidden="true">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="7" y="5" width="14" height="14" />
-          <path d="M4 8v11h11" />
-          <path d="m9 16 3.5-3.5 2.5 2.2 2-1.7L21 16" />
+          <rect x="3.5" y="7.5" width="13" height="12" rx="2.6" />
+          <path d="M8 3.6h8.4A3.6 3.6 0 0 1 20 7.2v8.4" />
+          <path d="m6 16.4 3-3 2 1.8 2.2-1.8 2.6 2.2" />
         </svg>
       </span>
       <span>Choose photos</span>
@@ -84,7 +85,7 @@
 
     <div class="links">
       <button type="button" id="shareButton">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 8a3 3 0 1 0-3-3" /><path d="M4 20v-2a4 4 0 0 1 4-4h3" /><path d="M19 15v6M16 18h6" /></svg>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9.5" cy="8" r="3.3" /><path d="M3.6 19.4v-1.3a4.4 4.4 0 0 1 4.4-4.4h3.1a4.4 4.4 0 0 1 3.3 1.5" /><path d="M18.4 13.6v6M15.4 16.6h6" /></svg>
         <span>Invite a phone</span>
       </button>
     </div>
@@ -98,21 +99,42 @@
   </section>
 
   <section class="view hidden" id="viewReceive">
-    <h1>From the PC</h1>
-    <p class="sub" id="receiveSub">Nothing from the PC yet. Files you receive will appear here.</p>
 
-    <ul class="files" id="files"></ul>
-
-    <button class="button secondary" id="shareButtonAlt" type="button">
-      <span class="icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 8a3 3 0 1 0-3-3" /><path d="M4 20v-2a4 4 0 0 1 4-4h3" /><path d="M19 15v6M16 18h6" /></svg>
-      </span>
-      <span>Invite a phone</span>
-    </button>
-
-    <div class="links">
-      <button type="button" id="closeButton">Close page</button>
+    <!-- Nothing to save yet: the PC has not sent anything to this phone -->
+    <div class="receiveEmpty" id="receiveEmpty">
+<p class="receiveEmptyTitle" id="receiveEmptyTitle">Nothing from the PC yet</p>
+      <p class="receiveEmptySub" id="receiveEmptySub">Photos the PC sends to this phone appear here, ready to save.</p>
     </div>
+
+    <!-- One photo at a time, already at the size it will be saved at -->
+    <div class="receivePhoto" id="receivePhoto" hidden>
+      <p class="photoCount" id="photoCount" hidden></p>
+
+      <div class="photoRow">
+        <button class="photoArrow" id="photoPrev" type="button" aria-label="Previous photo">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6" /></svg>
+        </button>
+
+        <div class="photoFrame" id="photoFrame"></div>
+
+        <button class="photoArrow" id="photoNext" type="button" aria-label="Next photo">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 6 6 6-6 6" /></svg>
+        </button>
+      </div>
+
+      <p class="photoHint">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg>
+        <span>Press and hold the photo to save it to your gallery.</span>
+      </p>
+    </div>
+
+    <!-- Discard the photo on screen, then leave the page when done -->
+    <div class="receiveActions" id="receiveActions" hidden>
+      <button class="button secondary" id="photoDiscard" type="button">Discard this photo</button>
+    </div>
+
+    <button class="button primary" id="finishButton" type="button">Finish</button>
+    <p class="finishHint">Closes this page and takes you back to your browser.</p>
   </section>
 
   <section class="view center hidden" id="viewDone">
@@ -181,6 +203,21 @@
 
 </main>
 
+  <!-- Finish confirmation popup -->
+  <div class="overlay" id="finishOverlay" hidden>
+    <section class="dialog">
+      <div class="dialogHead">
+        <h2>Close HandDrop?</h2>
+        <button class="iconButton" id="finishClose" type="button" aria-label="Close">×</button>
+      </div>
+      <p>Closing HandDrop on this phone will return you to the default browser.</p>
+      <div class="dialogActions">
+        <button class="button secondary" id="finishNotNow">Not now</button>
+        <button class="button primary" id="finishConfirm">Confirm</button>
+      </div>
+    </section>
+  </div>
+
 <div class="overlay" id="nameModal" hidden>
   <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="nameTitle">
     <div class="dialogHead">
@@ -208,3 +245,4 @@
 <script src="app.js"></script>
 </body>
 </html>
+

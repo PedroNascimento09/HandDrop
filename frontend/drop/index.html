@@ -46,7 +46,26 @@
     <h1 id="title">1 photo</h1>
     <p class="sub" id="sub">Save it on this phone.</p>
 
-    <div class="preview" id="preview" aria-label="Photos waiting on the PC"></div>
+    <div class="photoView" id="photoView">
+      <p class="photoCount" id="photoCount" hidden></p>
+
+      <div class="photoRow">
+        <button class="photoArrow" id="photoPrev" type="button" aria-label="Previous photo">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6" /></svg>
+        </button>
+
+        <div class="photoFrame" id="photoFrame"></div>
+
+        <button class="photoArrow" id="photoNext" type="button" aria-label="Next photo">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 6 6 6-6 6" /></svg>
+        </button>
+      </div>
+
+      <p class="photoHint">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg>
+        <span>Press and hold the photo to save it to your gallery.</span>
+      </p>
+    </div>
 
     <p class="meta">
       <span id="meta">1 photo</span>
@@ -59,7 +78,7 @@
 
     <div class="actions">
       <button class="primary" id="save" type="button">Save</button>
-      <button class="ghost" id="discard" type="button">Discard</button>
+      <button class="ghost" id="discard" type="button">Discard this photo</button>
     </div>
 
     <p class="hint" id="saveHint" role="status" aria-live="polite" hidden></p>

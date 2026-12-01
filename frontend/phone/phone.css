@@ -46,6 +46,8 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 14%, transparent);
 }
 
+/* The bar holds the note on the left and "Unlink this phone" on the right, so
+   it stays spread even when the link is not there. */
 .foot {
   display: flex;
   align-items: center;
@@ -62,6 +64,12 @@
 .foot > span {
   min-width: 0;
   flex: 1 1 12rem;
+}
+
+/* The hyphen in "Wi-Fi" is a legal place to break a line, which split it into
+   "Wi-" and "Fi." on a 390px screen. */
+.nowrap {
+  white-space: nowrap;
 }
 
 .link {

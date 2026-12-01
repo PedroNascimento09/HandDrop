@@ -15,8 +15,11 @@
     fromPc: $('fromPc'),
     title: $('title'),
     sub: $('sub'),
-    preview: $('preview'),
     meta: $('meta'),
+    photoCount: $('photoCount'),
+    photoPrev: $('photoPrev'),
+    photoNext: $('photoNext'),
+    photoFrame: $('photoFrame'),
     formatChoice: $('formatChoice'),
     formatZip: $('formatZip'),
     formatLoose: $('formatLoose'),
@@ -76,9 +79,6 @@
   // but a 2 GB hand-off must not be copied into JS memory first. Larger
   // batches use the server's stored zip, still a single download.
   const CLIENT_ZIP_MAX = 96 * 1024 * 1024;
-  const PREVIEW_MAX_FILES = 4;
-  const PREVIEW_MAX_FILE = 3 * 1024 * 1024;
-  const PREVIEW_MAX_BYTES = 6 * 1024 * 1024;
   // Four 48 MP originals can exceed what a phone browser will decode at once.
   // Above this the manual gallery shows one original at a time instead of
   // loading four full-size images into the same page.
@@ -171,24 +171,6 @@
   // display or reliably save HEIC, and an embedded thumbnail is what made
   // gallery copies look soft. Other formats keep their original URL.
   const imageUrl = (file) => file.jpeg || file.url;
-
-  // Previews are a convenience, not a reason to make the phone download four
-  // 25 MB originals before the person even taps Save. Skip oversized images
-  // and still show the remaining count.
-  const previewFiles = (files) => {
-    const shown = [];
-    let bytes = 0;
-    for (const file of files) {
-      if (shown.length >= PREVIEW_MAX_FILES) break;
-      if (isImage(file) && !file.preview) {
-        const size = Number(file.size) || 0;
-        if (size > PREVIEW_MAX_FILE || bytes + size > PREVIEW_MAX_BYTES) continue;
-        bytes += size;
-      }
-      shown.push(file);
-    }
-    return shown;
-  };
 
   const canUseShareApi = () => window.isSecureContext &&
     typeof navigator.share === 'function' &&
@@ -777,6 +759,62 @@
     show('gone');
   };
 
+  // A scanned code opens on the same photo stage the phone page uses: a
+  // counter, two arrows and one photo at the size it will be saved at. The
+  // image is the original, because a long press is how it reaches the gallery
+  // on iOS; only one is decoded at a time, so a long batch costs no more than
+  // a single photo.
+  const renderSource = () => {
+    const count = state.files.length;
+    if (state.galleryIndex >= count) state.galleryIndex = count - 1;
+    if (state.galleryIndex < 0) state.galleryIndex = 0;
+    const file = state.files[state.galleryIndex];
+    el.photoFrame.textContent = '';
+
+    const stage = document.createElement('figure');
+    stage.className = 'photoStage';
+    if (isImage(file)) {
+      const img = document.createElement('img');
+      img.className = 'photoImage';
+      img.src = imageUrl(file);
+      img.alt = file.name || 'Photo';
+      img.loading = 'eager';
+      img.decoding = 'async';
+      img.addEventListener('error', () => {
+        img.hidden = true;
+        const note = document.createElement('p');
+        note.className = 'galleryFallback';
+        note.textContent = 'This browser cannot show this photo. The button below still downloads the full file.';
+        stage.append(note);
+      });
+      stage.append(img);
+    } else {
+      const tag = document.createElement('span');
+      tag.className = 'fileTag';
+      tag.textContent = (file.type || '').startsWith('video/') ? 'VID' : 'FILE';
+      stage.append(tag);
+    }
+    el.photoFrame.append(stage);
+
+    el.photoCount.hidden = count < 2;
+    el.photoCount.textContent = `${state.galleryIndex + 1} / ${count}`;
+    el.photoPrev.hidden = count < 2;
+    el.photoNext.hidden = count < 2;
+    // A direction that does not exist is hidden rather than dimmed: a grey
+    // disc over the photo reads as a smudge on the image.
+    el.photoPrev.disabled = state.galleryIndex <= 0;
+    el.photoNext.disabled = state.galleryIndex >= count - 1;
+    el.photoPrev.classList.toggle('isOff', state.galleryIndex <= 0);
+    el.photoNext.classList.toggle('isOff', state.galleryIndex >= count - 1);
+  };
+
+  const stepPhoto = (delta) => {
+    const next = state.galleryIndex + delta;
+    if (next < 0 || next >= state.files.length) return;
+    state.galleryIndex = next;
+    renderSource();
+  };
+
   const render = (data) => {
     state.files = Array.isArray(data.files) && data.files.length
       ? data.files
@@ -815,48 +853,9 @@
     el.sub.textContent = count === 1
       ? 'Save it on this phone.'
       : 'Save them on this phone.';
-    el.meta.textContent = `${count === 1 ? '1 photo' : `${count} photos`} · ${formatSize(total)}`;
+    el.meta.textContent = formatSize(total);
 
-    el.preview.textContent = '';
-    el.preview.classList.toggle('single', count === 1);
-    // One photo is small enough to show at full resolution. That is the image
-    // people pinch-zoom before saving, so it must be the original, not the
-    // preview derivative. Android also needs this for its long-press save.
-    const directOriginal = imagesOnly() && count === 1;
-    el.preview.classList.toggle('original', directOriginal);
-
-    const shown = directOriginal ? state.files : previewFiles(state.files);
-    for (const file of shown) {
-      const figure = document.createElement('figure');
-      if (isImage(file)) {
-        const img = document.createElement('img');
-        img.src = directOriginal ? imageUrl(file) : (file.preview || imageUrl(file));
-        img.alt = file.name || 'Photo';
-        img.loading = 'eager';
-        img.addEventListener('error', () => {
-          img.hidden = true;
-          const note = document.createElement('p');
-          note.className = 'galleryFallback';
-          note.textContent = directOriginal
-            ? 'This browser cannot show the original. Save to Gallery downloads the full file.'
-            : 'This browser cannot preview this file. Continue to see the original.';
-          figure.append(note);
-        });
-        figure.append(img);
-      } else {
-        const tag = document.createElement('span');
-        tag.className = 'fileTag';
-        tag.textContent = (file.type || '').startsWith('video/') ? 'VID' : 'FILE';
-        figure.append(tag);
-      }
-      el.preview.append(figure);
-    }
-    if (count > shown.length) {
-      const more = document.createElement('figure');
-      more.className = 'more';
-      more.textContent = `+${count - shown.length}`;
-      el.preview.append(more);
-    }
+    renderSource();
 
     state.zip = count > ZIP_OVER;
     state.shareState = canConsiderShare() ? 'checking' : 'unavailable';
@@ -1014,6 +1013,7 @@
     el.save.disabled = false;
     el.backToAsk.hidden = true;
     clearSavedImages();
+    renderSource();
     syncFormat();
     show('ask');
   });
@@ -1032,6 +1032,8 @@
 
   el.save.addEventListener('click', save);
   el.discard.addEventListener('click', discard);
+  el.photoPrev.addEventListener('click', () => stepPhoto(-1));
+  el.photoNext.addEventListener('click', () => stepPhoto(1));
   el.closePageButton.addEventListener('click', closePage);
   el.downloadAll.addEventListener('click', downloadGallery);
   el.galleryPrev.addEventListener('click', () => {

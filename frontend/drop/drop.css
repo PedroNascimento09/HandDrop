@@ -722,3 +722,130 @@
   text-decoration: none;
   text-transform: none;
 }
+
+/* ------------------------------------------------------------------ photo */
+/* One photo at a time, at the size it will be saved at. This is the same
+   stage the phone page uses, so a scanned code opens on the design the rest
+   of HandDrop shares instead of a grid of thumbnails and a second screen.
+
+   The arrows sit on the photo rather than beside it: a full-width photo is
+   what gets saved, and two fixed columns would eat a quarter of a 390px
+   screen. */
+
+.photoView {
+  display: grid;
+  gap: var(--space-3);
+  margin: var(--space-4) 0 var(--space-3);
+}
+
+.photoView[hidden],
+.photoCount[hidden] {
+  display: none;
+}
+
+.photoCount {
+  margin: 0;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--fs-2xs);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .06em;
+  text-align: center;
+}
+
+.photoRow {
+  position: relative;
+}
+
+.photoArrow {
+  position: absolute;
+  top: 50%;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: var(--tap);
+  height: var(--tap);
+  padding: 0;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-pill);
+  background: var(--paper-2);
+  color: var(--ink);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  transform: translateY(-50%);
+  transition:
+    transform var(--t-micro) var(--ease-out),
+    opacity var(--t-hover) var(--ease-out);
+}
+
+.photoArrow[hidden] {
+  display: none;
+}
+
+.photoArrow:first-child {
+  left: var(--space-2);
+}
+
+.photoArrow:last-child {
+  right: var(--space-2);
+}
+
+.photoArrow:active {
+  transform: translateY(-50%) scale(.94);
+}
+
+.photoArrow.isOff {
+  visibility: hidden;
+}
+
+/* One fixed stage whatever the photo's shape, so the counter, the hint and
+   the actions stay put while you move through a batch. */
+.photoFrame {
+  display: grid;
+  place-items: center;
+  height: clamp(220px, 40vh, 420px);
+  padding: 8px;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-lg);
+  background: var(--paper-3);
+}
+
+.photoStage {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+
+.photoImage {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 100%;
+  border-radius: var(--r-md);
+  object-fit: contain;
+  /* Leave the browser's long-press → Save Image menu available. */
+  -webkit-touch-callout: default;
+  user-select: auto;
+}
+
+.photoHint {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: var(--fs-small);
+  line-height: 1.45;
+  text-align: center;
+}
+
+.photoHint svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--accent);
+}

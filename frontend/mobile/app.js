@@ -43,13 +43,9 @@
     cameraButton: $('cameraButton'),
     libraryButton: $('libraryButton'),
     shareButton: $('shareButton'),
-    shareButtonAlt: $('shareButtonAlt'),
-    closeButton: $('closeButton'),
     fileCamera: $('fileCamera'),
     fileLibrary: $('fileLibrary'),
     queue: $('queue'),
-    files: $('files'),
-    receiveSub: $('receiveSub'),
     keepOpen: $('keepOpen'),
     doneTitle: $('doneTitle'),
     doneSub: $('doneSub'),
@@ -64,6 +60,7 @@
     shareAddress: $('shareAddress'),
     copyButton: $('copyButton'),
     shareDone: $('shareDone'),
+    finishButton: $('finishButton'),
     pinForm: $('pinForm'),
     pinInput: $('pinInput'),
     pinError: $('pinError'),
@@ -71,6 +68,17 @@
     tabSend: $('tabSend'),
     tabReceive: $('tabReceive'),
     toast: $('toast'),
+    receiveEmpty: $('receiveEmpty'),
+    receiveEmptyTitle: $('receiveEmptyTitle'),
+    receiveEmptySub: $('receiveEmptySub'),
+    receivePhoto: $('receivePhoto'),
+    receiveActions: $('receiveActions'),
+    photoCount: $('photoCount'),
+    photoFrame: $('photoFrame'),
+    photoPrev: $('photoPrev'),
+    photoNext: $('photoNext'),
+    photoDiscard: $('photoDiscard'),
+    finishOverlay: $('finishOverlay'),
   };
 
   const state = {
@@ -224,63 +232,66 @@
       return;
     }
     if (status !== 200) return;
-    state.files = body.files || [];
+    state.files = (body.files || []).filter((file) => !discarded.has(file.id));
     renderFiles();
   };
 
-  const renderFiles = () => {
-    el.files.textContent = '';
+  // The receive screen shows one photo at a time, already at the size it will
+  // be saved at: the browser's own long press on the image does the saving, so
+  // there is no viewer to open and nothing to come back from. Only the
+  // directions that exist are drawn, and the side without an arrow keeps its
+  // column so the photo never slides between pictures.
+  const discarded = new Set();
+  let photoIndex = 0;
 
-    if (!state.files.length) {
-      el.receiveSub.textContent = 'Nothing from the PC yet. Files you receive will appear here.';
-      el.shareButtonAlt.hidden = true;
+  const renderCurrentPhoto = () => {
+    const files = state.files;
+    const file = files[photoIndex];
+    if (!file) return;
+
+    el.photoFrame.textContent = '';
+    if ((file.type || '').startsWith('image/')) {
+      const img = document.createElement('img');
+      img.className = 'photoImage';
+      img.src = file.preview || file.url;
+      img.alt = file.name || 'Photo from the PC';
+      img.decoding = 'async';
+      el.photoFrame.append(img);
+    } else {
+      const placeholder = document.createElement('div');
+      placeholder.className = 'photoPlaceholder';
+      placeholder.textContent = (file.type || '').startsWith('video/') ? 'VIDEO' : 'FILE';
+      el.photoFrame.append(placeholder);
+    }
+
+    el.photoPrev.classList.toggle('isOff', photoIndex === 0);
+    el.photoNext.classList.toggle('isOff', photoIndex === files.length - 1);
+
+    const many = files.length > 1;
+    el.photoCount.hidden = !many;
+    el.photoCount.textContent = many ? `${photoIndex + 1} of ${files.length}` : '';
+  };
+
+  const renderFiles = () => {
+    const count = state.files.length;
+
+    el.receiveEmpty.hidden = count > 0;
+    el.receivePhoto.hidden = count === 0;
+    el.receiveActions.hidden = count === 0;
+
+    if (!count) {
+      photoIndex = 0;
+      const cleared = discarded.size > 0;
+      el.receiveEmptyTitle.textContent = cleared ? 'All caught up' : 'Nothing from the PC yet';
+      el.receiveEmptySub.textContent = cleared
+        ? 'Every photo from this drop has been handled.'
+        : 'Photos the PC sends to this phone appear here, ready to save.';
       return;
     }
 
-    el.receiveSub.textContent = `${state.files.length} file${state.files.length > 1 ? 's' : ''} from the PC.`;
-    el.shareButtonAlt.hidden = false;
-
-    for (const file of state.files) {
-      const li = document.createElement('li');
-      const link = document.createElement('a');
-      link.className = 'fileCard';
-      link.href = file.url;
-      link.target = '_blank';
-      link.rel = 'noopener';
-
-      if ((file.type || '').startsWith('image/')) {
-        const img = document.createElement('img');
-        img.className = 'thumb';
-        img.alt = '';
-        img.src = file.preview || file.url;
-        link.append(img);
-      } else {
-        const placeholder = document.createElement('div');
-        placeholder.className = 'thumb placeholder';
-        placeholder.textContent = (file.type || '').startsWith('video/') ? 'VID' : 'FILE';
-        link.append(placeholder);
-      }
-
-      const meta = document.createElement('div');
-      meta.className = 'meta';
-
-      const name = document.createElement('div');
-      name.className = 'fname';
-      name.textContent = file.name;
-
-      const size = document.createElement('div');
-      size.className = 'fstate';
-      size.textContent = formatSize(file.size);
-
-      const hint = document.createElement('div');
-      hint.className = 'saveHint';
-      hint.textContent = 'Tap to open · press and hold to save';
-
-      meta.append(name, size, hint);
-      link.append(meta);
-      li.append(link);
-      el.files.append(li);
-    }
+    if (photoIndex > count - 1) photoIndex = count - 1;
+    if (photoIndex < 0) photoIndex = 0;
+    renderCurrentPhoto();
   };
 
   const setItemState = (item, status, text, percent) => {
@@ -578,8 +589,6 @@
   el.libraryButton.addEventListener('click', () => el.fileLibrary.click());
 
   el.shareButton.addEventListener('click', openShare);
-  el.shareButtonAlt.addEventListener('click', openShare);
-  el.closeButton.addEventListener('click', closePage);
 
   const watch = (input) => {
     input.addEventListener('change', () => {
@@ -602,6 +611,30 @@
 
   el.tabSend.addEventListener('click', () => switchTab('send'));
   el.tabReceive.addEventListener('click', () => switchTab('receive'));
+
+  el.photoPrev.addEventListener('click', () => {
+    if (photoIndex === 0) return;
+    photoIndex -= 1;
+    renderCurrentPhoto();
+  });
+
+  el.photoNext.addEventListener('click', () => {
+    if (photoIndex >= state.files.length - 1) return;
+    photoIndex += 1;
+    renderCurrentPhoto();
+  });
+
+  // Discarding drops the photo from this phone's list only: the copy already
+  // sits on the PC, so there is nothing left to download or clean up.
+  el.photoDiscard.addEventListener('click', () => {
+    const file = state.files[photoIndex];
+    if (!file) return;
+    discarded.add(file.id);
+    state.files.splice(photoIndex, 1);
+    if (photoIndex > state.files.length - 1) photoIndex = state.files.length - 1;
+    renderFiles();
+    if (state.files.length) toast('Photo discarded');
+  });
 
   const closeName = () => {
     el.nameModal.hidden = true;
@@ -638,7 +671,9 @@
     closeName();
   });
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !el.nameModal.hidden) closeName();
+    if (event.key !== 'Escape') return;
+    if (!el.nameModal.hidden) closeName();
+    else if (!el.finishOverlay.hidden) closeFinishOverlay();
   });
 
   el.copyButton.addEventListener('click', async () => {
@@ -652,6 +687,27 @@
   });
 
   el.shareDone.addEventListener('click', () => switchTab('receive'));
+
+  el.finishButton.addEventListener('click', () => {
+    el.finishOverlay.hidden = false;
+    document.body.classList.add('modal-open');
+    document.getElementById('app').inert = true;
+  });
+
+  const closeFinishOverlay = () => {
+    el.finishOverlay.hidden = true;
+    document.body.classList.remove('modal-open');
+    document.getElementById('app').inert = false;
+  };
+
+  document.getElementById('finishNotNow').addEventListener('click', closeFinishOverlay);
+  el.finishOverlay.addEventListener('click', (event) => {
+    if (event.target === el.finishOverlay) closeFinishOverlay();
+  });
+  document.getElementById('finishConfirm').addEventListener('click', () => {
+    closeFinishOverlay();
+    closePage();
+  });
 
   el.pinForm.addEventListener('submit', async (event) => {
     event.preventDefault();
