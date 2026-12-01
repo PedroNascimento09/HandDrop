@@ -410,6 +410,10 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 		box.right += shift
 	}
 	w.pulseSuccess(len(state.Received))
+	message := notice
+	if busy != "" {
+		message = busy
+	}
 	if box.right > box.left && box.bottom > box.top {
 		switch view {
 		case paneReceive:
@@ -426,11 +430,11 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 		}
 	}
 
-	message := notice
-	if busy != "" {
-		message = busy
-	}
-	w.footer(dc, designW, designH, margin, message, noticeBad && busy == "")
+	// What a Settings action did is said under the link that ran it, not at
+	// the opposite end of the footer line: the pane's own footer is only 24
+	// units tall and the PIN row reaches it on a short window, so the message
+	// takes the right end of the window's footer instead.
+	w.footer(dc, designW, designH, margin, message, noticeBad && busy == "", view == paneSettings)
 	if hotspotPrompt {
 		// The Direct Link card shows the code the phone needs next: the Receive
 		// code while the user sends photos from the phone, the Send code while
@@ -492,13 +496,29 @@ func grain(hdc uintptr, width, height int32) {
 // footer is the small print. On a narrow window the right-hand promise is the
 // first thing to go, so the notice keeps its room instead of being clipped.
 
-func (w *Window) footer(hdc uintptr, width, height, margin int32, message string, failed bool) {
+func (w *Window) footer(hdc uintptr, width, height, margin int32, message string, failed bool, messageRight bool) {
 	line := rect{margin, height - 44, width - margin, height - 18}
 	fill(hdc, rect{margin, height - 54, width - margin, height - 53}, rule)
 	ink := accent
 	if failed {
 		ink = bad
 	}
+	// The Settings page's messages sit at the right end of the line, directly
+	// under the link that produced them. The promise is what gives way: a
+	// sentence about this window matters more than the slogan beside it.
+	if message != "" && messageRight {
+		wide := textWidth(hdc, message, w.fonts.monoBold)
+		box := rect{line.right - wide, line.top, line.right, line.bottom}
+		if box.left < line.left+14 {
+			box.left = line.left + 14
+		}
+		circle(hdc, box.left-9, line.top+11, 3, ink)
+		drawText(hdc, message, box, w.fonts.monoBold, ink,
+			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix|dtRight)
+		w.mark("footer-message-right", boolValue(true))
+		return
+	}
+	w.mark("footer-message-right", boolValue(false))
 	if message != "" {
 		circle(hdc, line.left+2, line.top+11, 3, ink)
 		line.left += 12

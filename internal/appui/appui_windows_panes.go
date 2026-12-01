@@ -1089,7 +1089,8 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot) {
 	updWide := textWidth(hdc, "Check for updates", w.fonts.smallBold)
 	logWide := textWidth(hdc, "Open log", w.fonts.smallBold)
 	footerRight := origin + pair
-	w.textButton(hdc, "settings:log", rect{footerRight - updWide - 26 - logWide, footerY - 24, footerRight - updWide - 26, footerY}, "Open log")
+	logLeft := footerRight - updWide - 26 - logWide
+	w.textButton(hdc, "settings:log", rect{logLeft, footerY - 24, footerRight - updWide - 26, footerY}, "Open log")
 	w.textButton(hdc, "settings:update", rect{footerRight - updWide, footerY - 24, footerRight, footerY}, "Check for updates")
 }
 

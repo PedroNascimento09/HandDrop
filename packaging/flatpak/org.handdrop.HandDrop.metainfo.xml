@@ -26,6 +26,11 @@
   </developer>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.3.2" date="2026-12-01">
+      <description>
+        <p>The result of Check for updates is shown under the link that ran it instead of at the opposite corner of the footer.</p>
+      </description>
+    </release>
     <release version="1.3.1" date="2026-12-01">
       <description>
         <p>The Receive page and the Settings columns are centred at every window size, and a narrow shelf keeps its heading whole.</p>

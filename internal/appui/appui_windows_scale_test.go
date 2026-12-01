@@ -751,7 +751,10 @@ func TestLayoutIsIdenticalAtEveryScale(t *testing.T) {
 }
 
 // TestNoticeStaysInTheFooter covers a real defect found by reading the layout:
-// at the minimum height the Settings notice was drawn on top of the PIN field.
+// at the minimum height the Settings notice was drawn on top of the PIN field,
+// so it belongs to the footer band. Since the result of Check for updates has
+// to read as the answer to that link, it also has to sit at the right end of
+// that band, under the button, not at the far left corner.
 func TestNoticeStaysInTheFooter(t *testing.T) {
 	for _, zoom := range proofZooms {
 		for _, size := range proofSizes {
@@ -766,6 +769,10 @@ func TestNoticeStaysInTheFooter(t *testing.T) {
 				if draw.box.top < size.height-58 {
 					t.Fatalf("settings/%s/%gx: the notice is drawn at y=%d, inside the pane",
 						size.name, zoom, draw.box.top)
+				}
+				if draw.box.left < size.width/2 {
+					t.Fatalf("settings/%s/%gx: the notice starts at x=%d, at the far end from the link it reports",
+						size.name, zoom, draw.box.left)
 				}
 			}
 			if found != 1 {

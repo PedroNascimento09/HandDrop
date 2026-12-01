@@ -5,6 +5,12 @@ semantic versioning.
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-12-01
+
+### Changed
+
+- **The result of a Settings action is said under the control that ran it.** "HandDrop is up to date." landed at the far left of the window's footer strip, on the opposite side of the screen from **Check for updates**. On the Settings page the message takes the right end of that line now, directly under the link, and the slogan yields to it while it is showing. The pane itself is untouched: its own footer is 24 units tall and the PIN row reaches it on a short window, so the message stays in the window's footer band rather than inside the pane.
+
 ## [1.3.1] - 2026-12-01
 
 ### Fixed
