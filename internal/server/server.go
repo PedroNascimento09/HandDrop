@@ -2,7 +2,6 @@ package server
 
 import (
 	"crypto/rand"
-	"io/fs"
 	"mime"
 	"net/http"
 	"net/url"
@@ -13,7 +12,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/PedroNascimento09/handdrop"
 	"github.com/PedroNascimento09/handdrop/internal/config"
 	"github.com/PedroNascimento09/handdrop/internal/drops"
 	"github.com/PedroNascimento09/handdrop/internal/hotspot"
@@ -215,105 +213,7 @@ func New(cfg config.Config, sess *session.Session, store *storage.Store, trusted
 	// local() writes through the same mux, so it must exist first.
 	s.mux = mux
 
-	mux.HandleFunc("GET /health", s.handleHealth)
-	mux.HandleFunc("GET /icon.svg", s.handleIcon)
-	mux.HandleFunc("GET /icon.png", s.handleIconPNG)
-	mux.HandleFunc("GET /hand.png", s.handleHand)
-	mux.HandleFunc("GET /tokens.css", s.handleTokensCSS)
-	mux.HandleFunc("GET /theme.css", s.handleThemeCSS)
-	mux.HandleFunc("GET /theme.js", s.handleThemeJS)
-	mux.HandleFunc("GET /fonts/inter.woff2", s.handleFont("inter.woff2"))
-	mux.HandleFunc("GET /fonts/newsreader.woff2", s.handleFont("newsreader.woff2"))
-	mux.HandleFunc("GET /fonts/newsreader-italic.woff2", s.handleFont("newsreader-italic.woff2"))
-	mux.HandleFunc("GET /api/session", s.handleSession)
-	mux.HandleFunc("POST /api/pin", s.handlePin)
-	mux.HandleFunc("POST /api/forget", s.handleForget)
-	mux.HandleFunc("GET /api/files", s.handleFiles)
-	mux.HandleFunc("GET /api/share", s.handleShare)
-	mux.HandleFunc("POST /api/upload", s.handleUpload)
-	mux.HandleFunc("GET /f/{id}", s.handleFile)
-	s.local("GET /qr.png", s.handleQR)
-
-	s.local("GET /api/state", s.handleState)
-	s.local("POST /api/hotspot/start", s.handleHotspotStart)
-	s.local("POST /api/hotspot/stop", s.handleHotspotStop)
-	s.local("GET /api/hotspot/wifi.png", s.handleHotspotWiFiQR)
-	s.local("POST /api/keepalive", s.handleKeepAlive)
-	s.local("GET /api/diagnostics", s.handleDiagnostics)
-	s.local("POST /api/settings", s.handleSettings)
-	s.local("POST /api/hotkeys/pause", s.handleHotkeysPause)
-	s.local("POST /api/hotkeys/resume", s.handleHotkeysResume)
-	s.local("POST /api/update/check", s.handleUpdateCheck)
-	s.local("POST /api/update/apply", s.handleUpdateApply)
-	s.local("GET /api/update/progress", s.handleUpdateProgress)
-	s.local("POST /api/update/restart", s.handleUpdateRestart)
-	s.local("POST /api/share/upload", s.handleShareUpload)
-	s.local("POST /api/share/reset", s.handleShareReset)
-	s.local("GET /api/received", s.handleReceived)
-	s.local("POST /api/received/warm", s.handleReceivedWarm)
-	s.local("POST /api/received/clear", s.handleClearReceived)
-	s.local("POST /api/received/open", s.handleOpenFolder)
-	s.local("POST /api/received/{id}/open", s.handleReceivedAction)
-	s.local("POST /api/received/{id}/reveal", s.handleReceivedAction)
-	s.local("POST /api/logs/open", s.handleOpenLog)
-	s.local("GET /received/{id}", s.handleReceivedFile)
-
-	// One QR per screenshot, not one per session: the tray uploads through
-	// /api/drop and the popup draws the returned link.
-	s.local("POST /api/drop", s.handleDropCreate)
-	s.local("DELETE /api/drop/{id}", s.handleDropDelete)
-	mux.HandleFunc("GET /d/{id}", s.handleDropPage)
-	mux.HandleFunc("POST /d/{id}/scan", s.handleDropScan)
-	mux.HandleFunc("POST /d/{id}/unlock", s.handleDropUnlock)
-	s.local("GET /api/drop/{id}/status", s.handleDropStatus)
-	mux.HandleFunc("GET /d/{id}/state", s.handleDropState)
-	mux.HandleFunc("GET /d/{id}/photo", s.handleDropPhoto)
-	mux.HandleFunc("GET /d/{id}/zip", s.handleDropZip)
-	mux.HandleFunc("GET /d/{id}/qr.png", s.handleDropQR)
-	mux.HandleFunc("POST /d/{id}/claim", s.handleDropClaim)
-	mux.HandleFunc("POST /d/{id}/done", s.handleDropDone)
-	mux.HandleFunc("POST /d/{id}/discard", s.handleDropDiscard)
-	mux.HandleFunc("GET /drop.css", s.handleDropAsset("drop.css", "text/css; charset=utf-8"))
-	mux.HandleFunc("GET /drop.js", s.handleDropAsset("drop.js", "text/javascript; charset=utf-8"))
-	mux.HandleFunc("GET /dropzip.js", s.handleDropAsset("dropzip.js", "text/javascript; charset=utf-8"))
-
-	// Phone to PC: the PC opens a disposable receive code, the phone scans
-	// it and sends straight into the destination folder. One use, no PIN.
-	s.local("POST /api/receive", s.handleReceiveCreate)
-	s.local("DELETE /api/receive/{id}", s.handleReceiveCancel)
-	s.local("GET /api/receive/{id}", s.handleReceiveState)
-	s.local("GET /api/receive/{id}/events", s.handleReceiveEvents)
-	s.local("GET /api/receive/{id}/qr.png", s.handleReceiveQR)
-	s.local("GET /api/receive/{id}/preview", s.handleReceivePreview)
-	s.local("POST /api/receive/{id}/save", s.handleReceiveSave)
-	s.local("POST /api/receive/{id}/discard", s.handleReceiveDiscard)
-	s.local("POST /api/folder", s.handleFolderPick)
-	s.local("POST /api/security/pin", s.handleSecurityPIN)
-	mux.HandleFunc("GET /r/{id}", s.handleReceivePage)
-	mux.HandleFunc("POST /r/{id}/scan", s.handleReceiveScan)
-	mux.HandleFunc("POST /r/{id}/unlock", s.handleReceiveUnlock)
-	mux.HandleFunc("GET /r/{id}/state", s.handleReceivePageState)
-	mux.HandleFunc("POST /r/{id}/send", s.handleReceiveSend)
-	mux.HandleFunc("GET /receive.css", s.handleReceiveAsset("receive.css", "text/css; charset=utf-8"))
-	mux.HandleFunc("GET /receive.js", s.handleReceiveAsset("receive.js", "text/javascript; charset=utf-8"))
-
-	// A phone that completed a receive code is linked to this PC. The stable
-	// /phone page then sends without a new QR or PIN; the receive QR remains
-	// the guest door and the only way to create a new link.
-	mux.HandleFunc("GET /phone", s.handlePhonePage)
-	mux.HandleFunc("GET /phone.css", s.handlePhoneAsset("phone.css", "text/css; charset=utf-8"))
-	mux.HandleFunc("GET /phone.js", s.handlePhoneAsset("phone.js", "text/javascript; charset=utf-8"))
-	mux.HandleFunc("GET /phone.webmanifest", s.handlePhoneManifest)
-	mux.HandleFunc("GET /api/phone", s.handlePhoneInfo)
-	mux.HandleFunc("POST /api/phone/upload", s.handlePhoneUpload)
-	mux.HandleFunc("POST /api/phone/forget", s.handlePhoneForget)
-	s.local("GET /api/phone/inbox", s.handlePhoneInbox)
-	s.local("GET /api/pairs", s.handlePairs)
-	s.local("DELETE /api/pairs/{id}", s.handlePairDelete)
-
-	if mobile, err := fs.Sub(handdrop.MobileFS, "frontend/mobile"); err == nil {
-		mux.Handle("GET /", http.FileServer(http.FS(mobile)))
-	}
+	s.routes(mux)
 
 	return s
 }
