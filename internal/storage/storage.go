@@ -660,6 +660,26 @@ func ContentTypeFor(name string) string {
 	return contentType(strings.ToLower(filepath.Ext(name)))
 }
 
+// windowsReserved are the device names Windows refuses to create as files,
+// with or without an extension: "CON.jpg" fails exactly like "CON".
+var windowsReserved = map[string]bool{
+	"CON": true, "PRN": true, "AUX": true, "NUL": true,
+	"COM1": true, "COM2": true, "COM3": true, "COM4": true, "COM5": true,
+	"COM6": true, "COM7": true, "COM8": true, "COM9": true,
+	"LPT1": true, "LPT2": true, "LPT3": true, "LPT4": true, "LPT5": true,
+	"LPT6": true, "LPT7": true, "LPT8": true, "LPT9": true,
+}
+
+// reservedDevice reports a name whose stem is one of those devices. The stem
+// is what comes before the first dot, because the extension does not matter.
+func reservedDevice(name string) bool {
+	stem := name
+	if dot := strings.IndexByte(stem, '.'); dot >= 0 {
+		stem = stem[:dot]
+	}
+	return windowsReserved[strings.ToUpper(stem)]
+}
+
 func SafeBase(name string) string {
 	base := filepath.Base(strings.ReplaceAll(name, "\\", "/"))
 	cleaned := strings.Map(func(r rune) rune {
@@ -677,6 +697,12 @@ func SafeBase(name string) string {
 	cleaned = strings.Trim(cleaned, "-. ")
 	if cleaned == "" || cleaned == "." || cleaned == ".." {
 		return "file"
+	}
+	// A device name is a name Windows will not create, so the save would fail
+	// after the transfer had already completed. Shifting it keeps the photo
+	// and its extension.
+	if reservedDevice(cleaned) {
+		cleaned = "file-" + cleaned
 	}
 	if len(cleaned) > 120 {
 		ext := filepath.Ext(cleaned)
