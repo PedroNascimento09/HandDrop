@@ -37,13 +37,13 @@ HandDrop turns your PC into a small, private photo server. The phone is only a b
 
 1. **Receive → Generate a code.** The PC shows a QR with a five-minute timer.
 2. **Scan it with the camera.** The phone opens the gallery picker directly; no app to install.
-3. **Save on the PC.** Review the staged photos, choose **One ZIP file** if you want, then **Save** into the folder you picked. **Discard** drops the batch.
+3. **Save on the PC.** Review the staged photos, then **Save** into the folder you picked. **Discard** drops the batch, and above twelve photos one ZIP is offered.
 
 ### PC → phone
 
 1. **Drop photos in Send**, or select them in Explorer and press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>.
 2. **One QR for the whole batch.** Scan it with the phone; there is no countdown once the page is open.
-3. **Save to the phone.** HandDrop uses the native share sheet when the browser supports it, and falls back to a clear per-photo or ZIP flow when it does not.
+3. **Save to the phone.** Each photo opens full size; **Save** hands it to the phone and the next one appears. Above twelve photos HandDrop hands over one ZIP, with a link back to saving them one at a time. The native share sheet is used where a browser allows it — that means HTTPS or `localhost`, so a plain `http://` LAN page cannot offer it and says so instead.
 
 Every batch gets its own 128-bit link. The QR lives for five minutes; an already-open page gets a quiet two-hour grace period so a slow gallery pick never kills the transfer halfway through.
 
@@ -77,7 +77,7 @@ A link left behind by a crash is recognised on the next run: you can stop it or 
 winget install HandDrop.HandDrop
 ```
 
-The winget package is still in review. Until it lands, use the installer from the [latest release](https://github.com/PedroNascimento09/HandDrop/releases/latest):
+The winget package is still in review (PR [microsoft/winget-pkgs#491946](https://github.com/microsoft/winget-pkgs/pull/491946), open since 28 Nov 2026). Until it lands, use the installer from the [latest release](https://github.com/PedroNascimento09/HandDrop/releases/latest):
 
 - [Windows x64 installer](https://github.com/PedroNascimento09/HandDrop/releases/download/v1.3.2/handdrop-setup_1.3.2_windows_amd64.exe)
 - [Windows arm64 installer](https://github.com/PedroNascimento09/HandDrop/releases/download/v1.3.2/handdrop-setup_1.3.2_windows_arm64.exe)
@@ -154,6 +154,7 @@ The best way to shape the roadmap is to [open an issue](https://github.com/Pedro
 - **Phones still have browser limits.** iOS and Android can block automatic downloads or a share sheet on a very large selection; HandDrop falls back to a ZIP or a button. See [docs/device-matrix.md](docs/device-matrix.md).
 - **Windows is the app; macOS and Linux are the server.** The direct hotspot is Windows-only today.
 - **A phone that cannot connect has an answer.** Run `handdrop doctor` from a terminal: it prints the config path, the save folder and whether it is writable, the port, the LAN address that would go in the QR, and the log path — without starting the server or changing a setting.
+- **One request leaves your network, and it is the update check.** Every fifteen minutes the app asks GitHub for the latest release; no file, name or usage data is sent, and with no internet the check stays quiet while everything else keeps working.
 
 The full limits, preview cache rules and keyboard behaviour are in [docs/limits.md](docs/limits.md).
 

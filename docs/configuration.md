@@ -48,6 +48,10 @@ HandDrop is usually started by double-clicking an executable, so there is no con
 
 **Settings → Open logs** opens the file. The same path appears in `/api/state` as `log_file`. Nothing is sent anywhere: the file leaves the PC only if you attach it to a bug report.
 
+## The only outbound request
+
+Everything HandDrop does happens on your network. The one exception is the update check: every fifteen minutes the server asks GitHub for the latest release, and an installer is downloaded only when you choose **Update**. No file, phone name or usage data is sent, and without internet the check fails quietly while every other feature keeps working. Nothing is uploaded for you and there is no telemetry.
+
 ## Theme, save and security
 
 - The **sun/moon switch** changes the whole app between the paper-light and paper-dark palettes. The choice is stored in `config.json` and mirrored to every phone page through `/theme.js`. A phone's own toggle still overrides it for that visit; a reload follows the PC again.

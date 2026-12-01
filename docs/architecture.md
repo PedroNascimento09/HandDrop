@@ -70,9 +70,12 @@ first sixteen bytes to decide the real extension, then renames it into place.
 
 **Phone downloads.** `GET /api/files` returns the shared list with ready-made
 URLs. `GET /f/{id}?preview=1` serves a generated JPEG thumbnail and
-`GET /f/{id}` serves the original. A batch QR's save sheet preloads the files
-and offers the native share sheet when the browser exposes it; otherwise it
-downloads each file.
+`GET /f/{id}` serves the original. A batch QR opens one photo at a time: the
+page shows the original on screen, Save hands that photo to the phone and the
+arrows move on. Above twelve photos it is one ZIP instead — built in the page
+up to 96 MB, served by `/d/{id}/zip` above that — and the page keeps a link
+back to the one-at-a-time flow. The ZIP carries the full-resolution JPEG for
+HEIC, because a phone gallery cannot open HEIC.
 
 **The desktop window.** It has two tabs and talks to loopback-only routes. Those
 routes also validate `Host`/`Origin`/`Sec-Fetch-Site` and reject proxy-forwarded
@@ -171,7 +174,9 @@ never deletes those. A dead link never leaves a readable photo behind.
 
 ## State
 
-The session lives in memory under a mutex. Nothing is written to a database.
+The session lives in memory under a mutex. Its token slides with use and is
+cut off twenty-four hours after creation, so a page that never stops polling
+still loses access. Nothing is written to a database.
 `config.json` stores preferences plus the salted scrypt hash of the Access PIN;
 `paired.json` stores linked phones as SHA-256 token hashes. Shared files sit in
 a temporary directory that is emptied on reset and removed on exit. Received

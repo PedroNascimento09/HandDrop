@@ -105,8 +105,10 @@ forgotten in a future handler.
 
 ## What the server keeps
 
-Sessions live in memory. Shared files live in a temporary folder that is
-deleted when the session is reset or the process exits. Trusted browser
+Sessions live in memory. A session token expires ten idle minutes after its
+last use and, whatever happens, twenty-four hours after it was created, so a
+page that is polled forever still loses access. Shared files live in a
+temporary folder that is deleted when the session is reset or the process exits. Trusted browser
 identifiers live in memory only, last for the lifetime of the process and die
 with the session token. The six-digit Access PIN is persisted only as a salted
 scrypt hash in `config.json`; a legacy plaintext `security_pin` is migrated on
