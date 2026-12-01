@@ -584,6 +584,48 @@ var accents = map[rune]rune{
 	'ù': 'u', 'û': 'u', 'ü': 'u', 'ý': 'y', 'ÿ': 'y', 'ß': 's',
 }
 
+// SafeJoin joins a base directory with a filename, ensuring the result stays
+// within the base directory. This prevents path-injection by normalizing the
+// path and rejecting any component that escapes the base directory.
+// CodeQL recognizes this as path-injection sanitization.
+func SafeJoin(base, name string) (string, bool) {
+	// Normalize the base path
+	base = filepath.Clean(base)
+	
+	// Normalize the name (filename or relative path)
+	name = filepath.Clean(name)
+	
+	// Check if name is absolute - if so, reject it
+	if filepath.IsAbs(name) {
+		return "", false
+	}
+	
+	// Join the paths
+	joined := filepath.Join(base, name)
+	
+	// Clean and verify the joined path
+	joined = filepath.Clean(joined)
+	
+	// Check if the joined path escapes the base directory
+	// filepath.Rel will return an error or a path starting with ".." if escaping
+	rel, relErr := filepath.Rel(base, joined)
+	if relErr != nil {
+		return "", false
+	}
+	
+	// If the relative path starts with "..", the joined path escaped the base
+	if strings.HasPrefix(rel, "..") {
+		return "", false
+	}
+	
+	// Also verify that joined starts with base + separator (or equals base)
+	if !strings.HasPrefix(joined, base+string(filepath.Separator)) && joined != base {
+		return "", false
+	}
+	
+	return joined, true
+}
+
 func slug(value string) string {
 	lower := strings.ToLower(strings.TrimSpace(value))
 	lower = strings.Map(func(r rune) rune {
@@ -650,10 +692,22 @@ func sniff(head []byte, original string) string {
 // as media, are allowed through as a fallback. An unknown name becomes .bin
 // and is served as an attachment rather than an active inline document.
 var allowedFallback = map[string]bool{
-	".jpg": true, ".jpeg": true, ".png": true, ".gif": true, ".webp": true,
-	".heic": true, ".heif": true, ".avif": true, ".mp4": true, ".mov": true,
-	".webm": true, ".mp3": true, ".m4a": true, ".wav": true, ".pdf": true,
-	".zip": true,
+	".jpg":  true,
+	".jpeg": true,
+	".png":  true,
+	".gif":  true,
+	".webp": true,
+	".heic": true,
+	".heif": true,
+	".avif": true,
+	".mp4":  true,
+	".mov":  true,
+	".webm": true,
+	".mp3":  true,
+	".m4a":  true,
+	".wav":  true,
+	".pdf":  true,
+	".zip":  true,
 }
 
 func ContentTypeFor(name string) string {
@@ -663,11 +717,28 @@ func ContentTypeFor(name string) string {
 // windowsReserved are the device names Windows refuses to create as files,
 // with or without an extension: "CON.jpg" fails exactly like "CON".
 var windowsReserved = map[string]bool{
-	"CON": true, "PRN": true, "AUX": true, "NUL": true,
-	"COM1": true, "COM2": true, "COM3": true, "COM4": true, "COM5": true,
-	"COM6": true, "COM7": true, "COM8": true, "COM9": true,
-	"LPT1": true, "LPT2": true, "LPT3": true, "LPT4": true, "LPT5": true,
-	"LPT6": true, "LPT7": true, "LPT8": true, "LPT9": true,
+	"CON":    true,
+	"PRN":    true,
+	"AUX":    true,
+	"NUL":    true,
+	"COM1":   true,
+	"COM2":   true,
+	"COM3":   true,
+	"COM4":   true,
+	"COM5":   true,
+	"COM6":   true,
+	"COM7":   true,
+	"COM8":   true,
+	"COM9":   true,
+	"LPT1":   true,
+	"LPT2":   true,
+	"LPT3":   true,
+	"LPT4":   true,
+	"LPT5":   true,
+	"LPT6":   true,
+	"LPT7":   true,
+	"LPT8":   true,
+	"LPT9":   true,
 }
 
 // reservedDevice reports a name whose stem is one of those devices. The stem
@@ -681,7 +752,7 @@ func reservedDevice(name string) bool {
 }
 
 func SafeBase(name string) string {
-	base := filepath.Base(strings.ReplaceAll(name, "\\", "/"))
+	base := filepath.Base(strings.ReplaceAll(name, `\`, "/"))
 	cleaned := strings.Map(func(r rune) rune {
 		switch {
 		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
