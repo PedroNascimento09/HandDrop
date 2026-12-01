@@ -5,6 +5,32 @@ semantic versioning.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-01
+
+### Added
+
+- **A photo carousel on the page a scanned code opens.** The QR drop page showed a grid of thumbnails and a two-step save (**Show photos**), so the design the phone pages share only appeared after a second tap. `/d/<id>` now opens on the same stage as the phone's Receive tab: one photo at the size it will be saved at, a `1 / 2` counter, round arrows over the image, the press-and-hold note, the batch size and **Discard this photo**. Only one original is decoded at a time, so a long batch costs no more memory than a single photo, and an arrow that has nowhere to go is hidden instead of dimmed.
+- **The window animates from one timer.** The tab slide, the success beat when a batch lands and the shimmer on a loading row all read one 16 ms clock that starts when something moves and kills itself at the last frame; Windows' "show animations" preference cuts straight to the end state.
+- **A finished transfer can reach the notification centre.** The tray balloon the app already used is exported as `native.Notify`.
+- **The QR grid can be drawn without a bitmap.** `qr.Modules` returns the code's modules with the quiet zone trimmed, so the window and the phone can paint the same code themselves.
+
+### Changed
+
+- **The window and the phone pages are one product.** Both rooms are the phone's forest green on warm paper — light on ivory, the same green lifted on warm charcoal after dark. The brass/champagne dark accent is gone, so a dark window no longer reads as a second application; a test compares the window's palette with `tokens.css`.
+- **The window reads as a printed folio.** Bahnschrift carries the headings and the wordmark, Segoe UI everything you read or click; the tabs are chips with the open one raised; Settings is two columns that share the window instead of a narrow strip; the drop sheet is one solid rim that warms under the pointer; the masthead is the caption strip, with the version, the theme switch and the window buttons.
+- **A maximised window is laid out for the room it has.** Send, Receive (idle and waiting for a phone) and Settings all drew from the top: a fixed 380-unit sheet, a top-anchored column and a shelf capped at 216 left a large empty band under the content, and the receive code card sat against the left edge with half the pane blank. From 760 design units of pane height the block is centred and the code card and its note are one centred pair; an ordinary 1280×900 window is unchanged.
+- **The phone's Receive tab is a carousel.** One photo at a time, a counter, arrows over the frame, **Discard this photo**, and **Finish** behind a confirmation. The empty state is a solid card with the same accent rule the window uses, and it no longer holds 400 px of empty card for one line.
+- **The drop page speaks the same language.** The secondary action is **Discard this photo**, and the size line no longer repeats the count the counter carries.
+- **`Wi-Fi` stops breaking in half** on a 390 px screen.
+- **The design proofs render at 1280×900**, the ordinary window, instead of a size the window never uses.
+- **The credential packages have a coverage gate.** `pinauth` and `session` must stay at or above 90% in CI (`.github/workflows/ci.yml`, `make cover`).
+
+### Fixed
+
+- **The Receive pane no longer promises a scan that does not exist.** The decorative code that sat in the pane before any code existed is gone; the card appears when there is a real code to scan, and the empty state is one button, one hint and the folder in one left-aligned block.
+- **An empty shelf is a designed place, not a big blank card.** It keeps its heading, one centred line, and a height that belongs to the page.
+- **Dead drawing code is gone.** `staticcheck` is clean again on both build tags.
+
 ## [1.2.9.2] - 2026-11-30
 
 ### Fixed
