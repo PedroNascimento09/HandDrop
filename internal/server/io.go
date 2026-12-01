@@ -5,6 +5,7 @@ package server
 import (
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -107,7 +108,14 @@ func serveInline(w http.ResponseWriter, r *http.Request, filePath, name, content
 	if !inlineSafe(contentType) {
 		disposition = "attachment"
 	}
-	w.Header().Set("Content-Disposition", disposition+"; filename=\""+name+"\"")
+	// A raw non-ASCII name in a header value is not decodable: browsers either
+	// drop it or mangle it. mime.FormatMediaType writes the RFC 6266
+	// filename*=utf-8'' form for those, and a plain quoted name for ASCII.
+	header := mime.FormatMediaType(disposition, map[string]string{"filename": name})
+	if header == "" {
+		header = disposition
+	}
+	w.Header().Set("Content-Disposition", header)
 	w.Header().Set("X-Download-Options", "noopen")
 	// A drop lives for five minutes and its files are immutable. Let the
 	// phone reuse the preview bytes for the share sheet instead of fetching

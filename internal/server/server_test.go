@@ -12,6 +12,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
+	"mime"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -1011,8 +1012,12 @@ func TestShareUploadThenDownload(t *testing.T) {
 	if download.Code != http.StatusOK {
 		t.Fatalf("expected 200 on download, got %d", download.Code)
 	}
-	if download.Header().Get("Content-Disposition") != "inline; filename=\""+files[0].Name+"\"" {
-		t.Fatalf("file must be served inline, got %q", download.Header().Get("Content-Disposition"))
+	disposition, params, err := mime.ParseMediaType(download.Header().Get("Content-Disposition"))
+	if err != nil {
+		t.Fatalf("download header is not a valid Content-Disposition: %v", err)
+	}
+	if disposition != "inline" || params["filename"] != files[0].Name {
+		t.Fatalf("file must be served inline under its own name, got %q", download.Header().Get("Content-Disposition"))
 	}
 	if download.Body.Len() != len(pngBytes) {
 		t.Fatalf("download size mismatch: %d", download.Body.Len())
