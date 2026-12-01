@@ -5,6 +5,25 @@ semantic versioning.
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-01
+
+### Fixed
+
+- **The Receive page is centred in the window it is in.** The idle block only
+  centred above 760 design units of pane height, so the ordinary 1280×900 window
+  kept a 216-unit band under the shelf; any spare height is split between the
+  top and the bottom now. The code card and the note beside it are one centred
+  pair at every size as well — the drop was capped at 96 units, which left 220
+  units of empty pane under the card at 1280 and 350 at full screen.
+- **The Settings page sits above its footer instead of hanging from the tab
+  bar.** The two columns are centred in the room they have when the window is
+  taller than the page needs, and only then: on an 820×700 window the first
+  version of the shift pushed the PIN row under the version line.
+- **A narrow shelf keeps its heading whole.** "Received photos" was cut to
+  "Received pho…" in the column beside a live code, because the header reserved
+  210 units for **Open folder** whatever the width. The actions are measured
+  first and stand down when the band cannot hold both.
+
 ## [1.3.0] - 2026-12-01
 
 ### Added
