@@ -499,6 +499,9 @@ func grain(hdc uintptr, width, height int32) {
 func (w *Window) footer(hdc uintptr, width, height, margin int32, message string, failed bool, messageRight bool) {
 	line := rect{margin, height - 44, width - margin, height - 18}
 	fill(hdc, rect{margin, height - 54, width - margin, height - 53}, rule)
+	// Marked before any branch can return: the audit compares this flag at
+	// every scale, and a notice at the right end must not hide it.
+	w.mark("footer-right", boolValue(footerRightFits(width)))
 	ink := accent
 	if failed {
 		ink = bad
@@ -523,7 +526,6 @@ func (w *Window) footer(hdc uintptr, width, height, margin int32, message string
 		circle(hdc, line.left+2, line.top+11, 3, ink)
 		line.left += 12
 	}
-	w.mark("footer-right", boolValue(footerRightFits(width)))
 	if footerRightFits(width) {
 		const promise = "No app on the phone · Nothing leaves your Wi-Fi"
 		wide := textWidth(hdc, promise, w.fonts.monoBold)
