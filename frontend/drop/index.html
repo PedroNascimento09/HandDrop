@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<meta name="theme-color" content="#F4EFE5" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#F6F0E4" media="(prefers-color-scheme: light)" />
 <meta name="theme-color" content="#12110E" media="(prefers-color-scheme: dark)" />
 <meta name="robots" content="noindex" />
 <title>HandDrop — Save photos</title>
@@ -63,7 +63,7 @@
 
       <p class="photoHint">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg>
-        <span>Press and hold the photo to save it to your gallery.</span>
+        <span id="photoHint">Press and hold the photo to save it to your gallery.</span>
       </p>
     </div>
 
@@ -71,18 +71,21 @@
       <span id="meta">1 photo</span>
     </p>
 
-    <div class="formatChoice" id="formatChoice" role="group" aria-label="Choose how to save" hidden>
-      <button class="formatButton" id="formatZip" type="button">One ZIP file</button>
-      <button class="formatButton" id="formatLoose" type="button">Share photos</button>
-    </div>
-
     <div class="actions">
       <button class="primary" id="save" type="button">Save</button>
       <button class="ghost" id="discard" type="button">Discard this photo</button>
     </div>
 
     <p class="hint" id="saveHint" role="status" aria-live="polite" hidden></p>
+    <p class="chooseOne" id="oneByOneRow" hidden>
+      <button class="linkish" id="oneByOne" type="button">Save them one at a time instead</button>
+    </p>
     <p class="error" id="saveError" role="alert" hidden></p>
+
+    <div class="finishBox">
+      <button class="linkish finish" id="finish" type="button">Finish</button>
+      <p class="finishNote">Finish ends the hand-off on the PC. The photos you saved stay on your phone.</p>
+    </div>
   </section>
 
   <section class="card center" id="saved" hidden>
@@ -93,23 +96,17 @@
     </div>
     <h1 id="savedTitle">Ready to save</h1>
     <p class="sub" id="savedSub">One moment.</p>
-    <button class="linkish galleryBack" id="backToAsk" type="button" hidden>Back to photos</button>
     <a class="primary" id="retryDownload" href="#" download hidden>Download again</a>
     <div class="zipGuide" id="savedGuide" hidden aria-labelledby="guideTitle">
       <h2 id="guideTitle">Save the photos on your phone</h2>
       <ol id="guideSteps"></ol>
     </div>
-    <div class="preview small gallery" id="savedPreview" hidden aria-label="Photos to save"></div>
-    <p class="hint galleryNotice" id="galleryNotice" role="status" aria-live="polite" hidden></p>
-    <div class="galleryNav" id="galleryNav" role="group" aria-label="Photo navigation" hidden>
-      <button class="formatButton" id="galleryPrev" type="button">Previous</button>
-      <span class="galleryCount" id="galleryCount" aria-live="polite">Photo 1 of 1</span>
-      <button class="formatButton" id="galleryNext" type="button">Next</button>
-    </div>
     <p class="hint" id="savedHint" role="status" aria-live="polite"></p>
-    <button class="linkish galleryDownload" id="downloadAll" type="button" hidden>Download all (ZIP)</button>
     <p class="error" id="savedError" role="alert" hidden></p>
-    <button class="linkish" id="closePageButton" type="button">Close page</button>
+    <div class="finishBox">
+      <button class="linkish finish" id="finishSaved" type="button">Finish</button>
+      <p class="finishNote">Finish ends the hand-off on the PC. The photos you saved stay on your phone.</p>
+    </div>
   </section>
 
   <section class="card center" id="locked" hidden>
@@ -138,6 +135,7 @@
 
   <footer class="foot">Local network only · nothing leaves your Wi-Fi</footer>
 </main>
+<script src="/dropzip.js"></script>
 <script src="/drop.js"></script>
 </body>
 </html>

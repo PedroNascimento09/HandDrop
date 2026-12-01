@@ -226,7 +226,6 @@
   --fs-base: 16px;
   --fs-md: 20px;
   --fs-lg: 22px;
-  --fs-h1: var(--fs-h1);
   --lh-tight: var(--lh-heading);
   --lh-copy: var(--lh-body);
   --space-1: var(--s-1);

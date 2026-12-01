@@ -1202,6 +1202,65 @@ func TestDropIsOneScreenshotWithItsOwnLink(t *testing.T) {
 	}
 }
 
+// The phone discards the photo on screen, not the whole transfer: the rest of
+// the batch must stay listed and downloadable, and discarding the last photo
+// ends the batch instead of returning a 500 from an empty file list.
+func TestPhoneDiscardsOnePhotoAndKeepsTheOthers(t *testing.T) {
+	h := newHarness(t)
+
+	var form bytes.Buffer
+	writer := multipart.NewWriter(&form)
+	for _, name := range []string{"um.png", "dois.png"} {
+		part, err := writer.CreateFormFile("file", name)
+		if err != nil {
+			t.Fatalf("form: %v", err)
+		}
+		part.Write(pngBytes)
+	}
+	writer.Close()
+
+	created := h.local(http.MethodPost, "/api/drop", form.Bytes(), map[string]string{"Content-Type": writer.FormDataContentType()})
+	if created.Code != http.StatusOK {
+		t.Fatalf("create drop: %d %s", created.Code, created.Body.String())
+	}
+	var body struct {
+		ID string `json:"id"`
+	}
+	json.Unmarshal(created.Body.Bytes(), &body)
+	if body.ID == "" {
+		t.Fatal("drop has no id")
+	}
+
+	discard := func(index int) *httptest.ResponseRecorder {
+		payload, _ := json.Marshal(map[string]int{"index": index})
+		return h.request(http.MethodPost, "/d/"+body.ID+"/discard", payload,
+			map[string]string{"Content-Type": "application/json"})
+	}
+
+	first := discard(0)
+	if first.Code != http.StatusOK || !strings.Contains(first.Body.String(), `"count":1`) {
+		t.Fatalf("discard one photo: %d %s", first.Code, first.Body.String())
+	}
+
+	state := h.request(http.MethodGet, "/d/"+body.ID+"/state", nil, nil)
+	if state.Code != http.StatusOK || !strings.Contains(state.Body.String(), "dois.png") ||
+		strings.Contains(state.Body.String(), "um.png") {
+		t.Fatalf("the other photo must remain: %d %s", state.Code, state.Body.String())
+	}
+	if photo := h.request(http.MethodGet, "/d/"+body.ID+"/photo?i=0", nil, nil); photo.Code != http.StatusOK {
+		t.Fatalf("remaining photo: %d", photo.Code)
+	}
+
+	last := discard(0)
+	if last.Code != http.StatusOK || !strings.Contains(last.Body.String(), `"count":0`) {
+		t.Fatalf("discard last photo: %d %s", last.Code, last.Body.String())
+	}
+	empty := h.request(http.MethodGet, "/d/"+body.ID+"/state", nil, nil)
+	if empty.Code != http.StatusOK || !strings.Contains(empty.Body.String(), `"done":true`) {
+		t.Fatalf("an empty batch answers done: %d %s", empty.Code, empty.Body.String())
+	}
+}
+
 func TestExtremeClientNamesAreSanitisedBeforeTheyReachDisk(t *testing.T) {
 	h := newHarness(t)
 

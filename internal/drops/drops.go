@@ -297,6 +297,39 @@ func (s *Store) RecordSent(id string, index int, written int64) {
 	}
 }
 
+// DiscardFile removes one photo from a drop and returns it so the caller can
+// delete it. The rest of the batch keeps its order: a phone discarding the
+// photo on screen must still be able to save the others.
+func (s *Store) DiscardFile(id string, index int) (File, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	drop, ok := s.items[id]
+	if !ok || index < 0 || index >= len(drop.Files) {
+		return File{}, false
+	}
+	file := drop.Files[index]
+	drop.Files = append(drop.Files[:index], drop.Files[index+1:]...)
+	// Progress is stored per position, so every photo after this one moves up.
+	if len(drop.Sent) > 0 {
+		sent := make(map[int]int64, len(drop.Sent))
+		for at, written := range drop.Sent {
+			switch {
+			case at < index:
+				sent[at] = written
+			case at > index:
+				sent[at-1] = written
+			}
+		}
+		drop.Sent = sent
+	}
+	// An empty batch has nothing left to deliver, so the PC can stop waiting.
+	if len(drop.Files) == 0 {
+		drop.Done = true
+	}
+	return file, true
+}
+
 // Remove kills a drop now and returns it so the caller can delete its files.
 func (s *Store) Remove(id string) (Drop, bool) {
 	s.mu.Lock()

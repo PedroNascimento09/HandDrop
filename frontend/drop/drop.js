@@ -20,30 +20,23 @@
     photoPrev: $('photoPrev'),
     photoNext: $('photoNext'),
     photoFrame: $('photoFrame'),
-    formatChoice: $('formatChoice'),
-    formatZip: $('formatZip'),
-    formatLoose: $('formatLoose'),
+    photoHint: $('photoHint'),
+    oneByOne: $('oneByOne'),
+    oneByOneRow: $('oneByOneRow'),
     save: $('save'),
     discard: $('discard'),
+    finish: $('finish'),
+    finishSaved: $('finishSaved'),
     saveHint: $('saveHint'),
     saveError: $('saveError'),
     savedTitle: $('savedTitle'),
     savedSub: $('savedSub'),
-    savedPreview: $('savedPreview'),
     retryDownload: $('retryDownload'),
-    backToAsk: $('backToAsk'),
-    galleryNotice: $('galleryNotice'),
-    galleryNav: $('galleryNav'),
-    galleryPrev: $('galleryPrev'),
-    galleryCount: $('galleryCount'),
-    galleryNext: $('galleryNext'),
-    downloadAll: $('downloadAll'),
     savedGuide: $('savedGuide'),
     guideTitle: $('guideTitle'),
     guideSteps: $('guideSteps'),
     savedError: $('savedError'),
     savedHint: $('savedHint'),
-    closePageButton: $('closePageButton'),
     goneTitle: $('goneTitle'),
     goneSub: $('goneSub'),
     pinForm: $('pinForm'),
@@ -59,36 +52,43 @@
     saving: false,
     over: false,
     zip: false,
-    shareState: 'unavailable',
     shareFiles: null,
-    shareCheck: null,
     fetchPromise: null,
     download: null,
     galleryIndex: 0,
-    galleryMode: 'gallery',
-    preload: null,
     completed: false,
   };
 
-  const SHARE_MAX_FILES = 10;
-  const SHARE_MAX_BYTES = 32 * 1024 * 1024;
-  // 5–12 originals become a guided one-at-a-time carousel; 13+ default to
-  // one ZIP with a three-step extraction guide.
+  // 13+ originals are one ZIP with a three-step extraction guide; anything
+  // smaller is saved one photo at a time on the stage below.
   const ZIP_OVER = 12;
   // Building the archive in the browser gives us one deterministic download,
   // but a 2 GB hand-off must not be copied into JS memory first. Larger
   // batches use the server's stored zip, still a single download.
   const CLIENT_ZIP_MAX = 96 * 1024 * 1024;
-  // Four 48 MP originals can exceed what a phone browser will decode at once.
-  // Above this the manual gallery shows one original at a time instead of
-  // loading four full-size images into the same page.
-  const GALLERY_MAX_BYTES = 24 * 1024 * 1024;
+
+  // Moving between views also moves the keyboard's place. Without this the
+  // focus stays on a control that is now hidden, and a screen reader keeps
+  // announcing the card the person just left.
+  const viewFocus = {
+    ask: () => el.save,
+    saved: () => (el.retryDownload.hidden ? el.finishSaved : el.retryDownload),
+    locked: () => el.pinInput,
+  };
 
   const show = (name) => {
     for (const view of ['loading', 'ask', 'saved', 'locked', 'gone']) {
       el[view].hidden = view !== name;
     }
     window.scrollTo(0, 0);
+    const target = viewFocus[name] ? viewFocus[name]() : null;
+    if (target && typeof target.focus === 'function') {
+      try {
+        target.focus({ preventScroll: true });
+      } catch {
+        target.focus();
+      }
+    }
   };
 
   // Tell the PC that the phone page has reached its delivery point. This is a
@@ -102,31 +102,6 @@
     fetch(`${base}/done`, { method: 'POST', keepalive: true }).catch(() => {
       // The local PC is the only listener; an expired code simply stays over.
     });
-  };
-
-  // The gallery's visible image is the first full-size original on the page.
-  // Wait for that request to settle before saying the phone page is ready;
-  // the gallery itself still needs the person's Save step.
-  const markDoneWhenGalleryReady = () => {
-    const images = [...el.savedPreview.querySelectorAll('img')];
-    if (images.length === 0) {
-      markDone();
-      return;
-    }
-    let settled = false;
-    const settle = () => {
-      if (settled) return;
-      settled = true;
-      markDone();
-    };
-    for (const img of images) {
-      if (img.complete) {
-        settle();
-        return;
-      }
-      img.addEventListener('load', settle, { once: true });
-      img.addEventListener('error', settle, { once: true });
-    }
   };
 
   const showPIN = (attemptsLeft) => {
@@ -176,128 +151,9 @@
     typeof navigator.share === 'function' &&
     typeof navigator.canShare === 'function';
 
-  const canConsiderShare = () => canUseShareApi() &&
-    imagesOnly() &&
-    state.files.length > 0 &&
-    state.files.length <= SHARE_MAX_FILES &&
-    totalBytes() <= SHARE_MAX_BYTES;
-
-  // A stored ZIP (no compression) is enough here: photos and videos are
-  // already compressed, and every browser can unpack it. Building it locally
-  // means one download and no multi-download permission prompt.
-  const crcTable = (() => {
-    const table = new Uint32Array(256);
-    for (let n = 0; n < 256; n++) {
-      let c = n;
-      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-      table[n] = c >>> 0;
-    }
-    return table;
-  })();
-
-  const crc32 = (bytes) => {
-    let crc = 0xffffffff;
-    for (let i = 0; i < bytes.length; i++) crc = crcTable[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
-    return (crc ^ 0xffffffff) >>> 0;
-  };
-
-  const safeName = (file, index, used) => {
-    let name = String(file.name || '')
-      .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
-      .replace(/^\.+$/, '')
-      .trim();
-    if (!name) name = `photo-${index + 1}`;
-    if (!used.has(name)) {
-      used.add(name);
-      return name;
-    }
-    const dot = name.lastIndexOf('.');
-    const stem = dot > 0 ? name.slice(0, dot) : name;
-    const ext = dot > 0 ? name.slice(dot) : '';
-    let suffix = index + 1;
-    let candidate = `${stem}-${suffix}${ext}`;
-    while (used.has(candidate)) candidate = `${stem}-${++suffix}${ext}`;
-    used.add(candidate);
-    return candidate;
-  };
-
-  // A HEIC photo arrives as a JPEG, so its saved name must say .jpg too;
-  // otherwise Android may hand a perfectly good JPEG to a HEIC-only viewer.
-  const saveName = (file, index, used) => {
-    if (!file.jpeg) return safeName(file, index, used);
-    const stem = String(file.name || '').replace(/\.(heic|heif)$/i, '') || `photo-${index + 1}`;
-    return safeName({ ...file, name: `${stem}.jpg` }, index, used);
-  };
-
-  const buildZip = async (files) => {
-    const encoder = new TextEncoder();
-    const parts = [];
-    const central = [];
-    const used = new Set();
-    let offset = 0;
-
-    for (let index = 0; index < files.length; index++) {
-      const file = files[index];
-      const data = new Uint8Array(await file.arrayBuffer());
-      const name = encoder.encode(safeName(file, index, used));
-      const crc = crc32(data);
-      const local = new Uint8Array(30 + name.length);
-      const localView = new DataView(local.buffer);
-      localView.setUint32(0, 0x04034b50, true);
-      localView.setUint16(4, 20, true);
-      localView.setUint16(6, 0x0800, true);
-      localView.setUint16(8, 0, true);
-      localView.setUint16(10, 0, true);
-      localView.setUint16(12, 0x0021, true);
-      localView.setUint32(14, crc, true);
-      localView.setUint32(18, data.length, true);
-      localView.setUint32(22, data.length, true);
-      localView.setUint16(26, name.length, true);
-      localView.setUint16(28, 0, true);
-      local.set(name, 30);
-      parts.push(local, data);
-      central.push({ name, crc, size: data.length, offset });
-      offset += local.length + data.length;
-    }
-
-    const centralStart = offset;
-    for (const entry of central) {
-      const header = new Uint8Array(46 + entry.name.length);
-      const view = new DataView(header.buffer);
-      view.setUint32(0, 0x02014b50, true);
-      view.setUint16(4, 20, true);
-      view.setUint16(6, 20, true);
-      view.setUint16(8, 0x0800, true);
-      view.setUint16(10, 0, true);
-      view.setUint16(12, 0, true);
-      view.setUint16(14, 0x0021, true);
-      view.setUint32(16, entry.crc, true);
-      view.setUint32(20, entry.size, true);
-      view.setUint32(24, entry.size, true);
-      view.setUint16(28, entry.name.length, true);
-      view.setUint16(30, 0, true);
-      view.setUint16(32, 0, true);
-      view.setUint16(34, 0, true);
-      view.setUint16(36, 0, true);
-      view.setUint32(38, 0, true);
-      view.setUint32(42, entry.offset, true);
-      header.set(entry.name, 46);
-      parts.push(header);
-      offset += header.length;
-    }
-
-    const centralSize = offset - centralStart;
-    const end = new Uint8Array(22);
-    const endView = new DataView(end.buffer);
-    endView.setUint32(0, 0x06054b50, true);
-    endView.setUint16(8, central.length, true);
-    endView.setUint16(10, central.length, true);
-    endView.setUint32(12, centralSize, true);
-    endView.setUint32(16, centralStart, true);
-    parts.push(end);
-
-    return new Blob(parts, { type: 'application/zip' });
-  };
+  // The ZIP writer and the name rules live in dropzip.js so they can be
+  // tested with node --test; the page loads that file before this one.
+  const { safeName, saveName, buildZip } = window.HandDropZip;
 
   const fetchDropFiles = async () => {
     const used = new Set();
@@ -329,117 +185,44 @@
     return state.fetchPromise;
   };
 
+  // One photo at a time is the whole flow: the stage shows the original, Save
+  // hands that one to the phone and the arrows move on. Only a batch too large
+  // to save by hand falls back to one ZIP.
   const deliveryMode = () => {
-    if (state.shareState === 'checking') return 'checking';
-    if (state.shareState === 'ready' && !state.zip) return 'share';
     if (state.zip) return 'zip';
-    if (imagesOnly() && (isIOS || isAndroid)) {
-      const count = state.files.length;
-      // Android can download the original straight from a button, while iOS
-      // still needs the inline original for its long-press menu.
-      if (count === 1) return isAndroid ? 'android-single' : 'gallery';
-      // 2–4 originals fit in one contact sheet. 5–12 use a guided carousel so
-      // progress stays visible without decoding the whole batch at once.
-      if (count <= 4) return 'gallery';
-      if (count <= ZIP_OVER) return 'carousel';
-    }
-    if (state.files.length > 1) return 'zip';
-    return 'single';
+    return state.files.length > 1 ? 'multi' : 'single';
   };
 
-  const oneAtATime = () => totalBytes() > GALLERY_MAX_BYTES;
-
   const saveLabel = (mode) => {
-    const count = state.files.length;
-    if (mode === 'checking') return 'Save';
-    if (mode === 'share') return count === 1 ? 'Save to Photos' : `Save ${count} photos`;
-    if (mode === 'zip') return 'Download ZIP';
-    if (mode === 'android-single') return 'Save to Gallery';
-    if (mode === 'carousel') return 'Show photos';
-    if (mode === 'gallery') return count === 1 ? 'Show photo' : 'Show photos';
-    return imagesOnly() ? 'Download photo' : 'Download file';
+    if (mode === 'zip') return 'Download all (ZIP)';
+    return state.files.length > 1 ? 'Save this photo' : 'Save photo';
   };
 
   const hintFor = (mode) => {
     const count = state.files.length;
-    const noun = count === 1 ? 'photo' : 'photos';
-    if (mode === 'checking') {
-      return count === 1 ? 'Checking how to save this photo…' : 'Checking how to save these photos…';
-    }
-    if (mode === 'share') {
-      return 'Opens your phone’s share sheet. Choose Photos or Save to Photos there.';
-    }
     if (mode === 'zip') {
       const thing = imagesOnly() ? 'photos' : 'files';
       const next = imagesOnly() ? 'add the photos to your gallery' : 'use the files';
       return `A ZIP file with ${count} ${thing} downloads to your Downloads folder. Open it in Files to ${next}.`;
     }
-    if (mode === 'android-single') {
-      return 'Downloads the original to your Downloads folder. Android adds it to your gallery in a second. You can also press and hold the photo above.';
+    if (isIOS) {
+      return 'Tap Save to open your share sheet, or press and hold the photo and choose “Save to Photos”.';
     }
-    if (mode === 'gallery') {
-      if (isIOS) {
-        const next = count === 1 ? '' : (oneAtATime() ? ' Use Next for the ones that follow.' : '');
-        return count === 1
-          ? 'Tap Show photo, then press and hold it and choose “Save to Photos”.'
-          : `Tap Show photos, then press and hold each photo and choose “Save to Photos”.${next}`;
-      }
-      const next = oneAtATime() ? ' Use Next for the ones that follow.' : '';
-      return `Tap Show photos, then tap Save to Gallery under each photo. Press and hold a photo → “Download image” also works.${next}`;
+    if (isAndroid) {
+      return 'Saves the photo on screen to your gallery, then the next one appears.';
     }
-    if (mode === 'carousel') {
-      if (isIOS) {
-        return 'Tap Show photos, then press and hold each photo and choose “Save to Photos”. Use Next to move through the batch.';
-      }
-      return 'Tap Show photos, then tap Save to Gallery under each photo. Use Next to move through the batch. Press and hold a photo → “Download image” also works.';
-    }
-    return imagesOnly()
-      ? 'Downloads go to your Downloads folder. Open it from Files and move the photo into your gallery.'
-      : 'Downloads go to your Downloads folder. Open it from Files to use the file.';
+    return 'Downloads the photo on screen, then the next one appears.';
   };
 
   const syncFormat = () => {
-    const count = state.files.length;
     const mode = deliveryMode();
-    const shareChoices = count > 1 && state.shareState === 'ready';
-
-    el.formatChoice.hidden = !shareChoices;
-    el.formatZip.textContent = 'One ZIP file';
-    el.formatLoose.textContent = `Share ${count} photos`;
-    el.formatZip.setAttribute('aria-pressed', String(state.zip));
-    el.formatLoose.setAttribute('aria-pressed', String(!state.zip));
-    el.formatZip.classList.toggle('active', state.zip);
-    el.formatLoose.classList.toggle('active', !state.zip);
     el.save.textContent = saveLabel(mode);
     el.saveHint.textContent = hintFor(mode);
     el.saveHint.hidden = false;
-  };
-
-  const startShareCheck = () => {
-    if (!canConsiderShare()) {
-      state.shareState = 'unavailable';
-      syncFormat();
-      return Promise.resolve(false);
-    }
-    state.shareState = 'checking';
-    syncFormat();
-    state.shareCheck = (async () => {
-      let ok = false;
-      try {
-        const files = await ensureFetchedFiles();
-        try {
-          ok = files.length === state.files.length && navigator.canShare({ files }) === true;
-        } catch {
-          ok = false;
-        }
-      } catch {
-        ok = false;
-      }
-      state.shareState = ok ? 'ready' : 'unavailable';
-      syncFormat();
-      return ok;
-    })();
-    return state.shareCheck;
+    // A batch above the ZIP threshold is one archive by default. This is the
+    // way back to saving the photos one at a time, which some phones and some
+    // galleries prefer even when the batch is large.
+    if (el.oneByOneRow) el.oneByOneRow.hidden = !(mode === 'zip' && state.files.length > 1);
   };
 
   const clearDownload = () => {
@@ -499,11 +282,6 @@
       ? `If it did not start, tap ${retry}. Check Downloads or Files.`
       : `Your browser did not start it. Tap ${retry}.`;
     el.savedHint.textContent = note ? `${note} ${stateHint}` : stateHint;
-    el.backToAsk.hidden = true;
-    clearSavedImages();
-    el.galleryNotice.hidden = true;
-    el.galleryNav.hidden = true;
-    el.downloadAll.hidden = true;
     el.savedError.hidden = true;
     clearGuide();
     if (showGuide) {
@@ -536,60 +314,20 @@
     el.guideSteps.textContent = '';
   };
 
-  const finishShared = () => {
+  // The end of a batch with nothing left in it, reached either by discarding
+  // the last photo or by reloading a code the person already emptied. Both
+  // paths say the same thing and neither invents a photo that is not there.
+  const nothingLeft = () => {
     state.over = true;
     state.saving = false;
-    clearDownload();
-    el.savedTitle.textContent = 'Shared';
-    el.savedSub.textContent = state.files.length === 1
-      ? 'Your phone chose where to save it.'
-      : 'Your phone chose where to save them.';
-    el.savedHint.textContent = state.files.length === 1
-      ? 'The share sheet decides where the photo goes — Photos, Files or another app.'
-      : 'The share sheet decides where the photos go — Photos, Files or another app.';
-    el.backToAsk.hidden = true;
-    clearSavedImages();
-    el.galleryNotice.hidden = true;
-    el.galleryNav.hidden = true;
-    el.downloadAll.hidden = true;
-    el.savedError.hidden = true;
-    clearGuide();
-    show('saved');
     markDone();
-    if (navigator.vibrate) navigator.vibrate(14);
-  };
-
-  const finishGallery = (mode = 'gallery') => {
-    state.over = true;
-    state.saving = false;
-    state.galleryIndex = 0;
-    state.galleryMode = mode;
     clearDownload();
     clearGuide();
-    const count = state.files.length;
-    const action = isIOS ? 'Save to Photos' : 'Download image';
-    const one = mode === 'carousel' || oneAtATime();
-    const converted = state.files.some((file) => file.jpeg);
-    el.savedTitle.textContent = count === 1 ? 'Save your photo' : 'Save your photos';
-    el.savedSub.textContent = count === 1
-      ? 'The full-size photo is ready below.'
-      : (mode === 'carousel' ? `${count} photos are ready, one at a time.` : 'The full-size photos are ready below.');
-    if (isIOS) {
-      el.savedHint.textContent = count === 1
-        ? `Press and hold the photo, then choose “${action}”.${converted ? ' HEIC was converted to a full-resolution JPEG.' : ''}`
-        : `Press and hold each photo, then choose “${action}”.${one ? ' Use Next for the ones that follow.' : ''}${converted ? ' HEIC photos are full-resolution JPEGs.' : ''}`;
-    } else {
-      el.savedHint.textContent = `Tap Save to Gallery under each photo. Press and hold a photo → “${action}” also works.${one ? ' Use Next for the ones that follow.' : ''}${converted ? ' HEIC was converted to a full-resolution JPEG.' : ''}`;
-    }
-    el.backToAsk.hidden = false;
-    el.downloadAll.textContent = count === 1 ? 'Download photo instead' : 'Download all (ZIP)';
-    el.downloadAll.disabled = false;
-    el.downloadAll.hidden = false;
+    el.savedTitle.textContent = 'Nothing left to save';
+    el.savedSub.textContent = 'You discarded every photo in this transfer.';
+    el.savedHint.textContent = 'Tap Finish and this tab closes. The code on your PC stops waiting.';
     el.savedError.hidden = true;
-    renderSavedPreview();
     show('saved');
-    markDoneWhenGalleryReady();
-    if (navigator.vibrate) navigator.vibrate(14);
   };
 
   const downloadUrlFor = (file) => {
@@ -640,115 +378,6 @@
     }
     const started = triggerDownload(url, name);
     finishDownload({ url, name, kind: 'zip', autoStarted: started, note });
-  };
-
-  const clearSavedImages = () => {
-    // Clearing the source before removing the node lets the browser release
-    // the decoded image when the viewer moves to the next large original.
-    for (const img of el.savedPreview.querySelectorAll('img')) img.src = '';
-    if (state.preload) {
-      state.preload.src = '';
-      state.preload = null;
-    }
-    el.savedPreview.textContent = '';
-    el.savedPreview.hidden = true;
-  };
-
-  const renderSavedPreview = () => {
-    clearSavedImages();
-    const count = state.files.length;
-    if (state.galleryIndex >= count) state.galleryIndex = 0;
-    const carousel = state.galleryMode === 'carousel';
-    const large = oneAtATime();
-    const one = carousel || large;
-    const visible = one ? [state.files[state.galleryIndex]] : state.files;
-    el.savedPreview.classList.toggle('single', visible.length === 1);
-    el.savedPreview.classList.toggle('carousel', carousel);
-    const used = new Set();
-
-    // These images are handed to iOS/Android to save, so they must be the
-    // full-resolution files, not the small preview derivatives.
-    for (const file of visible) {
-      const figure = document.createElement('figure');
-      const img = document.createElement('img');
-      img.src = imageUrl(file);
-      img.alt = file.name || 'Photo';
-      img.loading = 'eager';
-      img.decoding = 'async';
-      let retried = false;
-      img.addEventListener('error', () => {
-        // A full-size image can still fail on a very old browser; the preview
-        // proves the photo is there and keeps the save link usable.
-        if (!retried && file.preview) {
-          retried = true;
-          img.src = file.preview;
-          return;
-        }
-        img.hidden = true;
-        const note = document.createElement('p');
-        note.className = 'galleryFallback';
-        note.textContent = 'This browser cannot preview the photo. Use the download button below.';
-        figure.append(note);
-        if (el.galleryNotice.hidden) {
-          el.galleryNotice.hidden = false;
-          el.galleryNotice.textContent = 'One photo cannot be shown here. The download button below keeps the full file.';
-        }
-      });
-      figure.append(img);
-
-      // Android's one-tap path: a real same-origin download link under the
-      // original. iOS would send this to Files, so it stays long-press only.
-      if (isAndroid) {
-        const link = document.createElement('a');
-        link.className = 'gallerySaveOne';
-        link.href = downloadUrlFor(file);
-        link.download = saveName(file, state.files.indexOf(file), used);
-        link.textContent = 'Save to Gallery';
-        link.setAttribute('aria-label', `Save ${file.name || 'photo'} to Gallery`);
-        figure.append(link);
-      }
-      el.savedPreview.append(figure);
-    }
-
-    el.savedPreview.hidden = false;
-    el.galleryNotice.hidden = !large;
-    if (large) {
-      el.galleryNotice.textContent = count === 1
-        ? 'This original is large. It is shown alone so the page stays open.'
-        : 'Large originals are shown one at a time so the page stays open.';
-    }
-    el.galleryNav.hidden = !one || count < 2;
-    el.galleryCount.textContent = `Photo ${state.galleryIndex + 1} of ${count}`;
-    el.galleryPrev.disabled = state.galleryIndex <= 0;
-    el.galleryNext.disabled = state.galleryIndex >= count - 1;
-
-    // Preload only the next original, and only while the whole batch stays
-    // inside the memory budget. A carousel must not decode every photo ahead.
-    if (carousel && !large && state.galleryIndex + 1 < count) {
-      state.preload = new Image();
-      state.preload.decoding = 'async';
-      state.preload.src = imageUrl(state.files[state.galleryIndex + 1]);
-    }
-  };
-
-  const downloadGallery = async () => {
-    if (state.saving) return;
-    const label = el.downloadAll.textContent;
-    state.saving = true;
-    state.over = false;
-    el.downloadAll.disabled = true;
-    el.downloadAll.textContent = 'Preparing…';
-    el.savedError.hidden = true;
-    try {
-      await deliverDownload();
-    } catch {
-      state.saving = false;
-      state.over = true;
-      el.downloadAll.disabled = false;
-      el.downloadAll.textContent = label;
-      el.savedError.textContent = 'Could not prepare the download. You can still press and hold each photo.';
-      el.savedError.hidden = false;
-    }
   };
 
   const gone = (title, sub) => {
@@ -806,6 +435,30 @@
     el.photoNext.disabled = state.galleryIndex >= count - 1;
     el.photoPrev.classList.toggle('isOff', state.galleryIndex <= 0);
     el.photoNext.classList.toggle('isOff', state.galleryIndex >= count - 1);
+    if (el.photoHint) {
+      el.photoHint.textContent = isIOS
+        ? 'Press and hold the photo, then choose “Save to Photos”.'
+        : (isAndroid
+          ? 'Tap Save to keep this photo in your gallery; the next one appears after it.'
+          : 'Save downloads this photo; the next one appears after it.');
+    }
+  };
+
+  // The state payload hands out /photo?i=N per position. After one photo is
+  // discarded the rest move up, so their URLs are rebuilt from where they are
+  // now rather than from where they were when the page loaded.
+  const reindexFiles = () => {
+    state.files.forEach((file, index) => {
+      const at = `${base}/photo?i=${index}`;
+      file.preview = `${at}&preview=1`;
+      if (file.jpeg) {
+        file.jpeg = `${at}&jpeg=1`;
+        file.url = file.jpeg;
+        file.original = at;
+      } else {
+        file.url = at;
+      }
+    });
   };
 
   const stepPhoto = (delta) => {
@@ -816,7 +469,11 @@
   };
 
   const render = (data) => {
-    state.files = Array.isArray(data.files) && data.files.length
+    // An older server answers without a files list, and that means one photo.
+    // An empty list is a different answer: every photo was already discarded,
+    // and inventing one would point the phone at a /photo that no longer
+    // exists.
+    state.files = Array.isArray(data.files)
       ? data.files
       : [{
           index: 0,
@@ -825,26 +482,23 @@
           type: data.type || '',
           url: `${base}/photo`,
         }];
+    if (state.files.length === 0) {
+      nothingLeft();
+      return;
+    }
 
     const count = state.files.length;
     const total = totalBytes();
     const pc = data.pc || 'the PC';
 
     clearDownload();
-    clearSavedImages();
     state.shareFiles = null;
-    state.shareCheck = null;
     state.fetchPromise = null;
     state.saving = false;
     state.over = false;
     state.galleryIndex = 0;
-    state.galleryMode = 'gallery';
     el.saveError.hidden = true;
     el.savedError.hidden = true;
-    el.galleryNotice.hidden = true;
-    el.galleryNav.hidden = true;
-    el.downloadAll.hidden = true;
-    el.backToAsk.hidden = true;
     clearGuide();
 
     el.pcName.textContent = pc;
@@ -858,10 +512,60 @@
     renderSource();
 
     state.zip = count > ZIP_OVER;
-    state.shareState = canConsiderShare() ? 'checking' : 'unavailable';
+    el.discard.disabled = false;
     syncFormat();
     show('ask');
-    if (state.shareState === 'checking') startShareCheck();
+  };
+
+  // Saving the photo on screen. Android takes a real download, iOS gets the
+  // share sheet because Downloads is not the camera roll there, and a browser
+  // without either still has the long-press menu on the original.
+  const saveCurrent = async () => {
+    const file = state.files[state.galleryIndex];
+    if (!file) return false;
+
+    if (canUseShareApi() && isImage(file)) {
+      try {
+        const response = await fetch(imageUrl(file), { cache: 'default' });
+        if (response.ok) {
+          const blob = await response.blob();
+          const name = saveName(file, state.galleryIndex, new Set());
+          const entry = new File([blob], name, { type: blob.type || file.type || 'image/jpeg' });
+          if (navigator.canShare({ files: [entry] }) === true) {
+            await navigator.share({ files: [entry], title: 'HandDrop' });
+            return true;
+          }
+        }
+      } catch (error) {
+        if (error && error.name === 'AbortError') {
+          el.saveHint.textContent = 'Share cancelled. This photo is still here.';
+          return false;
+        }
+      }
+    }
+
+    // iOS sends a plain download to Files, not to Photos, so the long-press
+    // menu on the original is the honest path when the share sheet is absent.
+    if (isIOS && isImage(file)) {
+      el.saveHint.textContent = 'Press and hold the photo, then choose “Save to Photos”.';
+      return false;
+    }
+    triggerDownload(downloadUrlFor(file), saveName(file, state.galleryIndex, new Set()));
+    return true;
+  };
+
+  // One tap saves one photo and moves the stage to the next, so a batch is a
+  // rhythm of save, next, save instead of a page that ends on the first tap.
+  const noteSaved = () => {
+    const count = state.files.length;
+    const next = state.galleryIndex + 1;
+    if (next < count) state.galleryIndex = next;
+    renderSource();
+    syncFormat();
+    el.saveHint.textContent = next < count
+      ? `Saved. Photo ${next + 1} of ${count} is on screen now.`
+      : `Saved.${count > 1 ? ' That was the last photo.' : ''} Tap Finish to go back to your browser.`;
+    if (navigator.vibrate) navigator.vibrate(14);
   };
 
   const save = async () => {
@@ -873,8 +577,8 @@
     el.save.textContent = 'Preparing…';
 
     // Claim before delivering so an expired link or a newly enabled PIN is
-    // reported instead of pretending a download was prepared. The claim
-    // stays small and loopback-fast, well inside the tap's activation window.
+    // reported instead of pretending a download was prepared. The claim stays
+    // small and loopback-fast, well inside the tap's activation window.
     let claim = null;
     try {
       claim = await fetch(`${base}/claim`, { method: 'POST' });
@@ -900,53 +604,20 @@
     }
 
     try {
-      if (state.shareCheck) await state.shareCheck;
-
-      if (state.shareState === 'ready' && !state.zip) {
-        const files = state.shareFiles || await ensureFetchedFiles();
-        let shareable = false;
-        try {
-          shareable = files.length === state.files.length &&
-            navigator.canShare({ files }) === true;
-        } catch {
-          shareable = false;
-        }
-        if (!shareable) {
-          state.shareState = 'unavailable';
-          syncFormat();
-          await deliverDownload('The share sheet is not available. Your download is ready instead.');
-          return;
-        }
-
-        el.save.textContent = 'Opening share sheet…';
-        try {
-          await navigator.share({ files, title: 'HandDrop' });
-          finishShared();
-          return;
-        } catch (error) {
-          if (error && error.name === 'AbortError') {
-            state.saving = false;
-            el.save.disabled = false;
-            syncFormat();
-            el.saveHint.textContent = 'Share cancelled. Nothing was saved.';
-            return;
-          }
-          await deliverDownload('The share sheet did not open. Your download is ready instead.');
-          return;
-        }
-      }
-
-      const mode = deliveryMode();
-      if (mode === 'android-single' && !state.zip) {
-        await deliverDownload('Android adds the photo to your gallery from Downloads in a second.');
+      if (deliveryMode() === 'zip') {
+        await deliverDownload();
         return;
       }
-      if (mode === 'gallery' || mode === 'carousel') {
-        finishGallery(mode);
+      const saved = await saveCurrent();
+      state.saving = false;
+      el.save.disabled = false;
+      if (!saved) {
+        const hint = el.saveHint.textContent;
+        syncFormat();
+        el.saveHint.textContent = hint;
         return;
       }
-
-      await deliverDownload();
+      noteSaved();
     } catch {
       state.saving = false;
       el.save.disabled = false;
@@ -956,22 +627,56 @@
     }
   };
 
+  // Discard throws away the photo on screen only. The batch, its code and the
+  // next photo stay exactly where they were.
   const discard = async () => {
-    if (state.over) return;
-    state.over = true;
-    el.discard.disabled = true;
-    clearDownload();
+    if (state.saving || state.over) return;
+    const index = state.galleryIndex;
+    if (!state.files[index]) return;
 
+    state.saving = true;
+    el.discard.disabled = true;
+    el.saveError.hidden = true;
+    let result = null;
     try {
-      await fetch(`${base}/discard`, { method: 'POST' });
+      const response = await fetch(`${base}/discard`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ index }),
+      });
+      if (response.ok) result = await response.json().catch(() => null);
     } catch {
-      // The link dies on the PC when its five minutes end.
+      result = null;
+    }
+    state.saving = false;
+    el.discard.disabled = false;
+
+    if (!result || result.ok !== true) {
+      el.saveError.textContent = 'The PC could not discard this photo. Try again.';
+      el.saveError.hidden = false;
+      return;
     }
 
-    el.goneTitle.textContent = 'Not saved';
-    el.goneSub.textContent = 'Nothing was saved. The code on the PC is no longer valid.';
-    show('gone');
+    state.files.splice(index, 1);
+    // Every URL carries the photo's position, so the ones behind the discarded
+    // photo must point at their new index or they answer 404.
+    reindexFiles();
+    if (state.files.length === 0) {
+      nothingLeft();
+      return;
+    }
+    if (state.galleryIndex >= state.files.length) state.galleryIndex = state.files.length - 1;
+    const left = state.files.length;
+    el.title.textContent = left === 1 ? '1 photo' : `${left} photos`;
+    el.sub.textContent = left === 1 ? 'Save it on this phone.' : 'Save them on this phone.';
+    el.meta.textContent = formatSize(totalBytes());
+    renderSource();
+    syncFormat();
+    el.saveHint.textContent = state.files.length === 1
+      ? 'Photo discarded. One photo is still here.'
+      : `Photo discarded. ${state.files.length} photos are still here.`;
   };
+
 
   const load = async () => {
     let response;
@@ -1006,17 +711,6 @@
     render(data);
   };
 
-  el.backToAsk.addEventListener('click', () => {
-    if (state.saving) return;
-    state.over = false;
-    state.saving = false;
-    el.save.disabled = false;
-    el.backToAsk.hidden = true;
-    clearSavedImages();
-    renderSource();
-    syncFormat();
-    show('ask');
-  });
   // The browser owns this tab, so a script cannot close it; a tab that the
   // page opened itself can be closed for real. In the first case the site is
   // replaced by a blank page, which leaves the browser exactly where it was
@@ -1030,35 +724,30 @@
     }, 80);
   };
 
+  // Finish is the end of the phone's part: the PC learns the code is done, and
+  // the page leaves the site so the phone is back in its browser.
+  const finish = () => {
+    el.finish.disabled = true;
+    el.finishSaved.disabled = true;
+    el.finish.textContent = 'Closing…';
+    markDone();
+    closePage();
+  };
+
   el.save.addEventListener('click', save);
   el.discard.addEventListener('click', discard);
+  if (el.oneByOne) {
+    el.oneByOne.addEventListener('click', () => {
+      state.zip = false;
+      syncFormat();
+      renderSource();
+      el.saveHint.textContent = 'One photo at a time. Save puts the photo on screen in your gallery, then the next one appears.';
+    });
+  }
   el.photoPrev.addEventListener('click', () => stepPhoto(-1));
   el.photoNext.addEventListener('click', () => stepPhoto(1));
-  el.closePageButton.addEventListener('click', closePage);
-  el.downloadAll.addEventListener('click', downloadGallery);
-  el.galleryPrev.addEventListener('click', () => {
-    if (state.galleryIndex > 0) {
-      state.galleryIndex--;
-      renderSavedPreview();
-    }
-  });
-  el.galleryNext.addEventListener('click', () => {
-    if (state.galleryIndex < state.files.length - 1) {
-      state.galleryIndex++;
-      renderSavedPreview();
-    }
-  });
-
-  el.formatZip.addEventListener('click', () => {
-    if (state.saving) return;
-    state.zip = true;
-    syncFormat();
-  });
-  el.formatLoose.addEventListener('click', () => {
-    if (state.saving) return;
-    state.zip = false;
-    syncFormat();
-  });
+  el.finish.addEventListener('click', finish);
+  el.finishSaved.addEventListener('click', finish);
 
   el.pinForm.addEventListener('submit', async (event) => {
     event.preventDefault();

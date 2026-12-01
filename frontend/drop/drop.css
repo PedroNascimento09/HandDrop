@@ -849,3 +849,35 @@
   margin-top: 1px;
   color: var(--accent);
 }
+
+/* Finish ends the phone's side of the transfer. It sits last on the card and
+   the note under it says what closing the tab really does, so nobody taps it
+   expecting the photos to keep waiting on the PC. */
+.finishBox {
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--rule);
+  display: grid;
+  gap: var(--space-2);
+}
+
+.finishNote {
+  margin: 0 auto;
+  max-width: 34ch;
+  text-align: center;
+  font-size: var(--fs-small);
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+/* The ZIP is the default above twelve photos, and this is the way back to
+   saving them one at a time: a quiet link, not a second primary button. */
+.chooseOne {
+  margin: var(--space-3) 0 0;
+  text-align: center;
+}
+
+.chooseOne button {
+  font-size: var(--fs-small);
+  color: var(--ink-soft);
+}

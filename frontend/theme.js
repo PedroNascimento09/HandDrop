@@ -23,9 +23,13 @@
     root.dataset.theme = theme;
     root.style.colorScheme = theme;
 
+    // The status bar takes the page's own background, read from the token that
+    // was just switched. A hard-coded pair drifted from tokens.css once
+    // already; this cannot.
+    const background = getComputedStyle(root).getPropertyValue('--bg').trim();
+    const color = background || (theme === 'dark' ? '#12110E' : '#F6F0E4');
     const light = document.querySelector('meta[name="theme-color"][media*="light"]');
     const dark = document.querySelector('meta[name="theme-color"][media*="dark"]');
-    const color = theme === 'dark' ? '#12110E' : '#F4EFE5';
     if (light) light.content = color;
     if (dark) dark.content = color;
 
