@@ -30,6 +30,7 @@ semantic versioning.
 - **The Receive pane no longer promises a scan that does not exist.** The decorative code that sat in the pane before any code existed is gone; the card appears when there is a real code to scan, and the empty state is one button, one hint and the folder in one left-aligned block.
 - **An empty shelf is a designed place, not a big blank card.** It keeps its heading, one centred line, and a height that belongs to the page.
 - **Dead drawing code is gone.** `staticcheck` is clean again on both build tags.
+- **The winget manifest carries the setup checksum, not the tray one.** The rendering script matched `_windows_amd64.exe` against every artifact, and the installer checksum list also carries the portable tray executable, so the setup hash was followed by a second hash on a line of its own and the manifest no longer parsed. The match is anchored on the `handdrop-setup_` prefix now, and the packaging test that compares the script output with the committed files caught it.
 
 ## [1.2.9.2] - 2026-11-30
 

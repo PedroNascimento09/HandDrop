@@ -14,12 +14,24 @@ if [ ! -f "$checksums" ]; then
   exit 1
 fi
 
+# hash_for finds the checksum of one artifact by its file name. The prefix is
+# not optional decoration: the installer checksum list carries both the setup
+# programs and the portable tray executables, and both end in
+# _windows_amd64.exe, so a bare suffix match returned two hashes and wrote a
+# second one on a line of its own.
 hash_for() {
-  awk -v suffix="$1" 'index($2, suffix) == length($2) - length(suffix) + 1 { print $1 }' "$checksums"
+  awk -v suffix="$1" -v prefix="${2:-}" '{
+    name = $2
+    sub(/^\*/, "", name)
+    sub(/^.*\//, "", name)
+    if (index(name, suffix) != length(name) - length(suffix) + 1) next
+    if (prefix != "" && index(name, prefix) != 1) next
+    print $1
+  }' "$checksums"
 }
 
-setup_amd64="$(hash_for _windows_amd64.exe)"
-setup_arm64="$(hash_for _windows_arm64.exe)"
+setup_amd64="$(hash_for _windows_amd64.exe handdrop-setup_)"
+setup_arm64="$(hash_for _windows_arm64.exe handdrop-setup_)"
 darwin_amd64="$(hash_for darwin_amd64.tar.gz)"
 darwin_arm64="$(hash_for darwin_arm64.tar.gz)"
 linux_amd64="$(hash_for linux_amd64.tar.gz)"
