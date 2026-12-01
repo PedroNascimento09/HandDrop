@@ -79,17 +79,21 @@ QR, and the log path. It starts nothing and changes nothing.
 ## Before you open a pull request
 
 ```bash
-make check                          # everything below, plus the builds
+make check                          # formatting, vet, tests, both builds, the pages
 make race                           # the -race run CI repeats on three systems
+make analyze                        # staticcheck and govulncheck
+
+`make check` runs everything below. Run them on their own when you want one:
 
 gofmt -l ./cmd ./internal ./*.go    # must print nothing
 go vet ./... && go vet -tags native ./...
 node --check frontend/mobile/app.js
-node --check frontend/desktop/app.js
 node --check frontend/receive/receive.js
 node --check frontend/phone/phone.js
+node --check frontend/drop/dropzip.js
 node --check frontend/drop/drop.js
 node --check frontend/theme.js
+node --test frontend/drop/dropzip.test.js   # the ZIP writer, no dependencies
 
 go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -tags native ./...

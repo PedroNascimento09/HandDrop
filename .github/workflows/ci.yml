@@ -80,6 +80,17 @@ jobs:
       - name: staticcheck (native build)
         run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -tags native ./...
 
+      # The window, the tray, the hotspot and the WIC decoder are windows-only
+      # files: a Linux run never loads a line of them. The same check runs again
+      # with GOOS=windows, from a binary built for this host so it can execute.
+      - name: staticcheck (windows build)
+        run: |
+          set -euo pipefail
+          go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+          tool="$(go env GOPATH)/bin/staticcheck"
+          GOOS=windows "$tool" ./...
+          GOOS=windows "$tool" -tags native ./...
+
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
@@ -238,5 +249,11 @@ jobs:
           node --check frontend/mobile/app.js
           node --check frontend/receive/receive.js
           node --check frontend/phone/phone.js
+          node --check frontend/drop/dropzip.js
           node --check frontend/drop/drop.js
           node --check frontend/theme.js
+
+      # The hand-written ZIP is the one piece of the page that can corrupt a
+      # batch, and it needs no browser to test.
+      - name: Test the ZIP writer
+        run: node --test frontend/drop/dropzip.test.js
