@@ -141,6 +141,9 @@ func (w *Window) cancelled() {
 // run performs the action behind a button.
 func (w *Window) run(id string) {
 	switch {
+	case id == "toast:close":
+		w.dismissToast()
+		return
 	case id == "tab:send" || id == "tab:receive" || id == "tab:settings":
 		wasRecording := false
 		w.mu.Lock()
@@ -630,6 +633,33 @@ func (w *Window) repaint() {
 	if w.hwnd != 0 {
 		procInvalidateRect.Call(uintptr(w.hwnd), 0, 0)
 	}
+}
+
+// showToast puts one short message over the page and takes it away again on
+// its own. The timer is keyed to this exact deadline, so a second toast that
+// happens to share the same words is not cleared by the first one's clock.
+func (w *Window) showToast(text string, ttl time.Duration) {
+	until := time.Now().Add(ttl)
+	w.mu.Lock()
+	w.toast = text
+	w.toastTill = until
+	w.mu.Unlock()
+	w.repaint()
+	time.AfterFunc(ttl, func() {
+		w.mu.Lock()
+		if w.toastTill.Equal(until) {
+			w.toast = ""
+		}
+		w.mu.Unlock()
+		w.repaint()
+	})
+}
+
+func (w *Window) dismissToast() {
+	w.mu.Lock()
+	w.toast = ""
+	w.mu.Unlock()
+	w.repaint()
 }
 
 // busy marks an action in progress so the pane can say so.

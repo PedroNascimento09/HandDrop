@@ -379,6 +379,7 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 	pinInvalid := w.pinInvalid
 	notice := w.notice
 	noticeBad := w.noticeBad
+	toast := w.toast
 	busy := w.busy
 	updatePrompt := w.updatePrompt
 	updateState := w.updateState
@@ -453,6 +454,33 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 	if view == paneSettings && pinEditing {
 		w.pinDialog(dc, designW, designH, pin, pinInvalid)
 	}
+	if toast != "" {
+		w.toastCard(dc, toast, designW, designH)
+	}
+}
+
+// toastCard is the three-second confirmation that the phone finished. It sits
+// over the page, above the footer, with a cross in its corner: the message
+// says what happened and the cross answers "I know" without making the user
+// wait for the clock.
+func (w *Window) toastCard(dc uintptr, message string, designW, designH int32) {
+	const pad = int32(18)
+	closeW := int32(34)
+	maxW := designW - 2*32
+	label := message
+	width := textWidth(dc, label, w.fonts.body) + pad*2 + closeW
+	if width > maxW {
+		width = maxW
+	}
+	height := int32(54)
+	bottom := designH - 58 - 16
+	box := rect{designW - 32 - width, bottom - height, designW - 32, bottom}
+	panel(dc, box, ink, ink, cardRadius)
+	drawText(dc, label, rect{box.left + pad, box.top, box.right - closeW, box.bottom}, w.fonts.body, paper,
+		dtSingleLine|dtVCenter|dtNoPrefix)
+	close := rect{box.right - closeW - 4, box.top + 4, box.right - 4, box.bottom - 4}
+	drawText(dc, "×", close, w.fonts.bodyBold, paper, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+	w.hit("toast:close", close)
 }
 
 // backdrop lays a gentle vertical gradient over the client. It is drawn in

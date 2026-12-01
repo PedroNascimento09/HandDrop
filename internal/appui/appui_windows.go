@@ -260,6 +260,11 @@ type Window struct {
 	noticeBad       bool
 	notice          string
 	busy            string
+	// toast is the short confirmation over the page when the phone ends its
+	// side of a transfer. One message, three seconds, and a cross that closes
+	// it early: it is not a notification centre.
+	toast     string
+	toastTill time.Time
 
 	hwnd  syscall.Handle
 	once  sync.Once
@@ -1254,8 +1259,12 @@ func (w *Window) pollDrop(client *http.Client, id string) bool {
 		return false
 	}
 	expired := false
+	finished := false
 	w.mu.Lock()
 	if w.send != nil && w.send.id == id {
+		// The phone's Finish is a transition, not a state: the toast fires
+		// once, on the poll that first sees it.
+		finished = status.Done && !w.send.done
 		w.send.scanned = status.Scanned
 		w.send.unlocked = status.Unlocked
 		w.send.devices = status.Devices
@@ -1274,6 +1283,9 @@ func (w *Window) pollDrop(client *http.Client, id string) bool {
 		}
 	}
 	w.mu.Unlock()
+	if finished {
+		w.showToast("The phone finished. This code is done.", 3*time.Second)
+	}
 	return expired
 }
 
