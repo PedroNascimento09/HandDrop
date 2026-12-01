@@ -90,6 +90,11 @@ type Server struct {
 	// list instead of a copy that rots.
 	localRoutes []string
 	pinGuard    *pinAttempts
+	// uploads caps how many bodies are written to disk at once. Two phones
+	// sending at the same time is normal; twenty is a disk queue, and the
+	// point of the cap is that the twentieth waits or is told to retry instead
+	// of making every transfer slower.
+	uploads chan struct{}
 	// attemptSecret signs the per-phone attempt cookie so a client cannot mint
 	// a fresh identity for every guess. It is never exposed to clients.
 	attemptSecret []byte
@@ -174,6 +179,7 @@ func New(cfg config.Config, sess *session.Session, store *storage.Store, trusted
 		},
 		tempDir:  tempDir,
 		pinGuard: newPINAttempts(),
+		uploads:  make(chan struct{}, maxConcurrentUploads),
 	}
 	s.attemptSecret = make([]byte, 32)
 	if _, err := rand.Read(s.attemptSecret); err != nil {
@@ -269,6 +275,7 @@ func New(cfg config.Config, sess *session.Session, store *storage.Store, trusted
 	mux.HandleFunc("POST /d/{id}/discard", s.handleDropDiscard)
 	mux.HandleFunc("GET /drop.css", s.handleDropAsset("drop.css", "text/css; charset=utf-8"))
 	mux.HandleFunc("GET /drop.js", s.handleDropAsset("drop.js", "text/javascript; charset=utf-8"))
+	mux.HandleFunc("GET /dropzip.js", s.handleDropAsset("dropzip.js", "text/javascript; charset=utf-8"))
 
 	// Phone to PC: the PC opens a disposable receive code, the phone scans
 	// it and sends straight into the destination folder. One use, no PIN.

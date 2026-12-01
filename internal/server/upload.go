@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/PedroNascimento09/handdrop/internal/config"
 	"github.com/PedroNascimento09/handdrop/internal/drops"
@@ -22,6 +23,9 @@ var (
 	errTooLarge     = errors.New("file too large")
 	errTooManyFiles = errors.New("too many photos")
 	errEmptyFile    = storage.ErrEmpty
+	// errBusy means every upload slot was taken for longer than the caller is
+	// willing to wait. It is retryable: nothing was read and nothing was lost.
+	errBusy = errors.New("server busy")
 	// errUploadInterrupted means the multipart stream ended before the
 	// client's declared/expected body was complete. It is deliberately
 	// separate from a malformed form: the phone may retry the same code.
@@ -30,7 +34,25 @@ var (
 
 // receiveParts streams a multipart body into dir and returns one entry per
 // file. Names are generated on the server, never taken from the client.
+// maxConcurrentUploads is the number of batches written to disk at once. The
+// byte and file limits bound one batch; this bounds the queue behind it.
+const maxConcurrentUploads = 4
+
+// uploadWait is how long a new batch waits for a slot before it is told to
+// retry. A phone that is told to try again in a second is better served than
+// one that spends a minute trickling into a full disk queue.
+const uploadWait = 20 * time.Second
+
 func (s *Server) receiveParts(w http.ResponseWriter, r *http.Request, dir string) ([]drops.File, error) {
+	if s.uploads != nil {
+		select {
+		case s.uploads <- struct{}{}:
+			defer func() { <-s.uploads }()
+		case <-time.After(uploadWait):
+			return nil, errBusy
+		}
+	}
+
 	mediaType, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "multipart/form-data" || params["boundary"] == "" {
 		return nil, errInvalidForm
@@ -103,6 +125,8 @@ func uploadStatus(err error) int {
 		return http.StatusBadRequest
 	case errors.Is(err, errEmptyFile):
 		return http.StatusBadRequest
+	case errors.Is(err, errBusy):
+		return http.StatusServiceUnavailable
 	case errors.Is(err, errUploadInterrupted):
 		return http.StatusBadRequest
 	default:
@@ -124,6 +148,8 @@ func uploadMessage(err error) string {
 		return "That batch is too large. Try fewer or smaller files."
 	case errors.Is(err, errTooManyFiles):
 		return "That batch has too many files. The limit is 1,000."
+	case errors.Is(err, errBusy):
+		return "The PC is already receiving another batch. Try again in a moment."
 	case errors.Is(err, errEmptyFile):
 		return "An empty file was not saved."
 	case diskFull(err):
@@ -150,7 +176,7 @@ func diskFull(err error) bool {
 
 func writeUploadFailure(w http.ResponseWriter, err error, retryable bool) {
 	status := uploadStatus(err)
-	if errors.Is(err, errUploadInterrupted) {
+	if errors.Is(err, errUploadInterrupted) || errors.Is(err, errBusy) {
 		retryable = true
 	}
 	writeJSON(w, status, map[string]any{

@@ -166,6 +166,14 @@ func (index *destinationIndex) contains(path string) bool {
 	if len(candidates) == 0 {
 		return false
 	}
+	// A folder full of equal-sized files (an export, a camera roll synced
+	// twice) would otherwise make one Save read every one of them. The cap is
+	// deliberately on the safe side of the trade: an unexamined candidate can
+	// only cause a duplicate, never a skipped photo.
+	const maxCandidates = 200
+	if len(candidates) > maxCandidates {
+		candidates = candidates[:maxCandidates]
+	}
 	want, ok := index.digest(path)
 	if !ok {
 		return false
@@ -301,6 +309,19 @@ func uniquePath(folder, name string) string {
 		if _, err := os.Stat(candidate); os.IsNotExist(err) {
 			return candidate
 		}
+	}
+}
+
+// removeDropFile deletes one discarded photo and the archive built from the
+// batch, so a ZIP the phone still asks for never carries a photo it discarded.
+func removeDropFile(file drops.File) {
+	for _, path := range []string{file.Path, file.PreviewPath} {
+		if path != "" {
+			os.Remove(path)
+		}
+	}
+	if file.Path != "" {
+		os.Remove(filepath.Join(filepath.Dir(file.Path), ".handdrop.zip"))
 	}
 }
 
