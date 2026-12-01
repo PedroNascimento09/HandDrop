@@ -440,7 +440,12 @@ func friendlyTetherError(err error) string {
 	switch {
 	case strings.Contains(lower, "already on"):
 		return "A hotspot is already on. Turn it off before creating a HandDrop direct link."
-	case strings.Contains(lower, "no network connection"):
+	// Windows phrases this as "no network connection" from WinRT and as "the
+	// system cannot find any network connection" through the PowerShell
+	// bridge; both mean the same thing to the person reading it.
+	case strings.Contains(lower, "no network connection"),
+		strings.Contains(lower, "cannot find any network connection"),
+		strings.Contains(lower, "network connection"):
 		return "Connect this PC to Wi-Fi or Ethernet before creating a direct link."
 	case strings.Contains(lower, "access is denied") || strings.Contains(lower, "acesso negado"):
 		return "Windows did not allow the hotspot. Check Mobile Hotspot in Windows Settings."
