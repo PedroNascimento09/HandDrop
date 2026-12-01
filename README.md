@@ -79,9 +79,9 @@ winget install HandDrop.HandDrop
 
 The winget package is still in review. Until it lands, use the installer from the [latest release](https://github.com/PedroNascimento09/HandDrop/releases/latest):
 
-- [Windows x64 installer](https://github.com/PedroNascimento09/HandDrop/releases/download/v1.3.1/handdrop-setup_1.3.1_windows_amd64.exe)
-- [Windows arm64 installer](https://github.com/PedroNascimento09/HandDrop/releases/download/v1.3.1/handdrop-setup_1.3.1_windows_arm64.exe)
-- [Portable x64 zip](https://github.com/PedroNascimento09/HandDrop/releases/download/v1.3.1/handdrop_1.3.1_windows_amd64.zip) · [Portable arm64 zip](https://github.com/PedroNascimento09/HandDrop/releases/download/v1.3.1/handdrop_1.3.1_windows_arm64.zip)
+- [Windows x64 installer](https://github.com/PedroNascimento09/HandDrop/releases/download/v1.3.2/handdrop-setup_1.3.2_windows_amd64.exe)
+- [Windows arm64 installer](https://github.com/PedroNascimento09/HandDrop/releases/download/v1.3.2/handdrop-setup_1.3.2_windows_arm64.exe)
+- [Portable x64 zip](https://github.com/PedroNascimento09/HandDrop/releases/download/v1.3.2/handdrop_1.3.2_windows_amd64.zip) · [Portable arm64 zip](https://github.com/PedroNascimento09/HandDrop/releases/download/v1.3.2/handdrop_1.3.2_windows_arm64.zip)
 
 No administrator rights are needed. You get a Start menu entry, an entry in **Settings → Apps**, the app's own Win32 window, a tray icon and both global hotkeys — no browser engine, no Electron, no second process.
 
@@ -100,7 +100,7 @@ Current releases are unsigned, so Windows shows its usual "unknown publisher" pr
 - **Authenticode** names the publisher and proves the file was not changed after signing, once the free signing certificate is approved.
 
 ```powershell
-.\scripts\verify-download.ps1 .\handdrop-setup_1.3.1_windows_amd64.exe
+.\scripts\verify-download.ps1 .\handdrop-setup_1.3.2_windows_amd64.exe
 ```
 
 That one command prints the hash, compares it with a published list beside the file, reports the signature, and asks the GitHub CLI for the attestation. The full explanation, including why SmartScreen still warns about a signed binary with no reputation, is in [docs/verifying-a-download.md](docs/verifying-a-download.md); the free signing route is in [docs/code-signing.md](docs/code-signing.md).
