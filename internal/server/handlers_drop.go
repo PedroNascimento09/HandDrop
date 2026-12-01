@@ -54,7 +54,7 @@ func (s *Server) handleDropCreate(w http.ResponseWriter, r *http.Request) {
 		os.RemoveAll(dir)
 		writeJSON(w, uploadStatus(err), map[string]any{
 			"ok": false, "error": uploadMessage(err),
-			"retryable": errors.Is(err, errUploadInterrupted),
+			"retryable": errors.Is(err, errUploadInterrupted) || errors.Is(err, errBusy),
 		})
 		return
 	}
@@ -250,7 +250,13 @@ func (s *Server) handleDropState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	first := drop.Files[0]
+	// Discarding every photo leaves an empty batch, and an empty batch has no
+	// first file to describe. The page still needs an answer to show its end
+	// state instead of a 500 from an index out of range.
+	first := drops.File{}
+	if len(drop.Files) > 0 {
+		first = drop.Files[0]
+	}
 	files := make([]map[string]any, 0, len(drop.Files))
 	for index, file := range drop.Files {
 		original := "/d/" + drop.ID + "/photo?i=" + strconv.Itoa(index)
@@ -312,11 +318,16 @@ func (s *Server) handleDropZip(w http.ResponseWriter, r *http.Request) {
 	}
 	defer s.drops.Release(dropID)
 
+	if len(drop.Files) == 0 {
+		writeJSON(w, http.StatusGone, map[string]any{"ok": false, "error": "no photos left"})
+		return
+	}
+
 	zipPath := filepath.Join(filepath.Dir(drop.Files[0].Path), ".handdrop.zip")
 	lockValue, _ := s.zipLocks.LoadOrStore(dropID, &sync.Mutex{})
 	zipLock := lockValue.(*sync.Mutex)
 	zipLock.Lock()
-	buildErr := ensureDropZip(drop, zipPath)
+	buildErr := s.ensureDropZip(drop, zipPath)
 	zipLock.Unlock()
 	if buildErr != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not prepare archive"})
@@ -343,7 +354,7 @@ func (s *Server) handleDropZip(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, name, info.ModTime(), handle)
 }
 
-func ensureDropZip(drop drops.Drop, target string) error {
+func (s *Server) ensureDropZip(drop drops.Drop, target string) error {
 	if info, err := os.Stat(target); err == nil && info.Size() > 0 {
 		return nil
 	}
@@ -365,7 +376,18 @@ func ensureDropZip(drop drops.Drop, target string) error {
 	writer := zip.NewWriter(file)
 	used := make(map[string]bool, len(drop.Files))
 	for index, entry := range drop.Files {
+		// A phone cannot open HEIC, so the archive carries the same
+		// full-resolution JPEG the single-photo path serves. Without a
+		// converter the original keeps its place instead of vanishing from
+		// a batch the phone asked to save whole.
+		sourcePath := entry.Path
 		name := storage.SafeBase(entry.Name)
+		if imageconv.IsHEIC(entry.Name) {
+			if full, _, ok := s.store.FullJPEGFor(entry.Path); ok {
+				sourcePath = full
+				name = strings.TrimSuffix(name, filepath.Ext(name)) + ".jpg"
+			}
+		}
 		if used[name] {
 			ext := filepath.Ext(name)
 			name = strings.TrimSuffix(name, ext) + "-" + strconv.Itoa(index) + ext
@@ -376,7 +398,7 @@ func ensureDropZip(drop drops.Drop, target string) error {
 		if err != nil {
 			return err
 		}
-		source, err := os.Open(entry.Path)
+		source, err := os.Open(sourcePath)
 		if err != nil {
 			return err
 		}
@@ -417,6 +439,14 @@ func (s *Server) handleDropPhoto(w http.ResponseWriter, r *http.Request) {
 	}
 	defer s.drops.Release(dropID)
 
+	// Discarding every photo leaves a live but empty batch. Without this the
+	// default index below indexes an empty slice and the handler panics on a
+	// request the page can still make while it settles.
+	if len(drop.Files) == 0 {
+		writeJSON(w, http.StatusGone, map[string]any{"ok": false, "error": "no photos left"})
+		return
+	}
+
 	index := 0
 	if raw := r.URL.Query().Get("i"); raw != "" {
 		parsed, err := strconv.Atoi(raw)
@@ -446,23 +476,47 @@ func (s *Server) handleDropPhoto(w http.ResponseWriter, r *http.Request) {
 	// before the phone has asked for the real bytes.
 	counted := &dropWriteCounter{ResponseWriter: w, store: s.drops, id: dropID, index: index}
 	serveInline(counted, r, file.Path, file.Name, file.Type)
+	counted.flush()
 }
+
+// dropProgressStep is how much of a file is written between two progress
+// records. A 2 GiB photo arrives in 32 KiB writes; recording every one of them
+// took the store's lock ~65,000 times to draw one bar.
+const dropProgressStep = 128 << 10
 
 type dropWriteCounter struct {
 	http.ResponseWriter
-	store   *drops.Store
-	id      string
-	index   int
-	written int64
+	store    *drops.Store
+	id       string
+	index    int
+	written  int64
+	reported int64
 }
 
 func (w *dropWriteCounter) Write(p []byte) (int, error) {
 	n, err := w.ResponseWriter.Write(p)
 	if n > 0 {
 		w.written += int64(n)
-		w.store.RecordSent(w.id, w.index, w.written)
+		if w.written-w.reported >= dropProgressStep {
+			w.reported = w.written
+			w.store.RecordSent(w.id, w.index, w.written)
+		}
 	}
 	return n, err
+}
+
+// flush records the tail so the PC's bar reaches the end of the file even
+// though the last write was below the step.
+func (w *dropWriteCounter) flush() {
+	if w.written > w.reported {
+		w.reported = w.written
+		w.store.RecordSent(w.id, w.index, w.written)
+	}
+}
+
+// Unwrap keeps http.ResponseController working through the counter.
+func (w *dropWriteCounter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
 }
 
 func (s *Server) handleDropQR(w http.ResponseWriter, r *http.Request) {
@@ -497,15 +551,43 @@ func (s *Server) handleDropClaim(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "claims": drop.Claims, "expiresAt": drop.ExpiresAt})
 }
 
+// handleDropDiscard removes one photo without ending the transfer, or the
+// whole batch when no index is sent. A phone discarding the photo on screen
+// keeps the others: the batch, its code and the PC's window all stay open.
 func (s *Server) handleDropDiscard(w http.ResponseWriter, r *http.Request) {
 	id := path.Base(r.PathValue("id"))
 	if _, ok := s.allowDrop(w, r, id); !ok {
 		return
 	}
-	if drop, ok := s.drops.Remove(id); ok {
-		removeDropFiles(drop)
+
+	var body struct {
+		Index *int `json:"index"`
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	if r.Body != nil {
+		_ = json.NewDecoder(io.LimitReader(r.Body, 1<<12)).Decode(&body)
+	}
+	if body.Index == nil {
+		if drop, ok := s.drops.Remove(id); ok {
+			removeDropFiles(drop)
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "count": 0})
+		return
+	}
+
+	s.tempMu.RLock()
+	defer s.tempMu.RUnlock()
+	file, ok := s.drops.DiscardFile(id, *body.Index)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "no such photo"})
+		return
+	}
+	removeDropFile(file)
+
+	remaining := 0
+	if drop, ok := s.drops.Get(id); ok {
+		remaining = len(drop.Files)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "count": remaining})
 }
 
 // handleDropDone is the phone's page acknowledgement. The PC cannot know
