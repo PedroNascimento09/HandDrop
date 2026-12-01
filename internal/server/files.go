@@ -309,19 +309,37 @@ func moveFile(source, target string) error {
 	return nil
 }
 
+// maxUniqueAttempts bounds the search for a free name. A stat that fails for
+// a reason other than "does not exist" — a permission problem, or a parent
+// that is not a directory — answers the same way on every attempt, so an
+// unbounded loop spins forever and the save never returns.
+const maxUniqueAttempts = 1000
+
 func uniquePath(folder, name string) string {
 	candidate := filepath.Join(folder, storage.SafeBase(name))
-	if _, err := os.Stat(candidate); os.IsNotExist(err) {
+	if settled := nameSettled(candidate); settled {
 		return candidate
 	}
 	ext := filepath.Ext(candidate)
 	base := strings.TrimSuffix(candidate, ext)
-	for index := 1; ; index++ {
+	for index := 1; index <= maxUniqueAttempts; index++ {
 		candidate = fmt.Sprintf("%s-%d%s", base, index, ext)
-		if _, err := os.Stat(candidate); os.IsNotExist(err) {
+		if settled := nameSettled(candidate); settled {
 			return candidate
 		}
 	}
+	// A thousand names are taken, which one folder full of identical photos
+	// can reach. A timestamped name is the last resort; the write that
+	// follows reports any real failure.
+	return fmt.Sprintf("%s-%s%s", base, strconv.FormatInt(time.Now().UnixNano(), 36), ext)
+}
+
+// nameSettled reports whether another attempt cannot change the answer: the
+// name is free, or stat failed for a reason (permissions, a parent that is not
+// a directory) that will fail identically every time.
+func nameSettled(path string) bool {
+	_, err := os.Stat(path)
+	return err != nil
 }
 
 // removeDropFile deletes one discarded photo and the archive built from the
