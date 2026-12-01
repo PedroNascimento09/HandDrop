@@ -354,7 +354,7 @@ func (s *Server) handleDropZip(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, name, info.ModTime(), handle)
 }
 
-func (s *Server) ensureDropZip(drop drops.Drop, target string) error {
+func (s *Server) ensureDropZip(drop drops.Drop, target string) (err error) {
 	if info, err := os.Stat(target); err == nil && info.Size() > 0 {
 		return nil
 	}
@@ -367,7 +367,11 @@ func (s *Server) ensureDropZip(drop drops.Drop, target string) error {
 	}
 	success := false
 	defer func() {
-		file.Close()
+		// The success path closed the archive already; this only reclaims the
+		// handle, and removes the partial file, when an earlier step returned.
+		if cerr := file.Close(); cerr != nil && !success && err == nil {
+			err = fmt.Errorf("close the archive: %w", cerr)
+		}
 		if !success {
 			os.Remove(tmp)
 		}

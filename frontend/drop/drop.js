@@ -153,7 +153,7 @@
 
   // The ZIP writer and the name rules live in dropzip.js so they can be
   // tested with node --test; the page loads that file before this one.
-  const { safeName, saveName, buildZip } = window.HandDropZip;
+  const { saveName, buildZip } = window.HandDropZip;
 
   const fetchDropFiles = async () => {
     const used = new Set();

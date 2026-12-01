@@ -179,7 +179,9 @@ func unescape(label string) string {
 	for i := 0; i < len(label); i++ {
 		if label[i] == '\\' && i+1 < len(label) {
 			if i+3 < len(label) && isDigit(label[i+1]) && isDigit(label[i+2]) && isDigit(label[i+3]) {
-				if value, err := strconv.Atoi(label[i+1 : i+4]); err == nil {
+				// Three digits can spell a number above 255, which is not a
+				// byte; those stay literal text instead of wrapping silently.
+				if value, err := strconv.Atoi(label[i+1 : i+4]); err == nil && value <= 0xff {
 					out.WriteByte(byte(value))
 					i += 3
 					continue

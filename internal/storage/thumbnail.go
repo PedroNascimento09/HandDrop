@@ -392,7 +392,9 @@ func parseTIFFOrientation(data []byte) int {
 	if len(data) < 8 {
 		return 1
 	}
-	var order binary.ByteOrder = binary.BigEndian
+	// Both byte orders are assigned below; the default case returns before
+	// the value is read, so there is nothing to initialise here.
+	var order binary.ByteOrder
 	switch string(data[:2]) {
 	case "II":
 		order = binary.LittleEndian

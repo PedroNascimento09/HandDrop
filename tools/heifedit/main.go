@@ -128,10 +128,20 @@ func main() {
 		return
 	}
 
-	angle, _ := strconv.Atoi(os.Args[3])
+	// Both values become bytes inside the boxes below, so they are held to
+	// the ranges the format allows instead of wrapping around.
+	angle, err := strconv.Atoi(os.Args[3])
+	if err != nil || angle < 0 || angle > 3 {
+		fmt.Println("usage: heifedit <input> <output> <angle 0-3> [mirror 0-1]")
+		return
+	}
 	mirror := -1
 	if len(os.Args) > 4 {
-		mirror, _ = strconv.Atoi(os.Args[4])
+		mirror, err = strconv.Atoi(os.Args[4])
+		if err != nil || mirror < 0 || mirror > 1 {
+			fmt.Println("usage: heifedit <input> <output> <angle 0-3> [mirror 0-1]")
+			return
+		}
 	}
 
 	meta, ok := find(raw, 0, len(raw), "meta")

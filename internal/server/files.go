@@ -25,6 +25,10 @@ import (
 	"github.com/PedroNascimento09/handdrop/internal/storage"
 )
 
+// logLine removes the characters that let a value forge its own log entry: a
+// file name from a phone can carry a newline, and a log entry is one line.
+var logLine = strings.NewReplacer("\n", "\\n", "\r", "\\r")
+
 // placeReceived applies the PC-side save choice after the bytes have landed.
 // The canonical files are never rewritten; they are either moved to the
 // chosen folder or copied into one stored archive. A failed archive falls
@@ -196,7 +200,11 @@ func zipReceived(files []session.File, folder string) ([]session.File, bool) {
 	}
 	success := false
 	defer func() {
-		handle.Close()
+		// The success path closed the handle already; this only reclaims it
+		// and removes the partial archive when an earlier step returned.
+		if cerr := handle.Close(); cerr != nil && !success {
+			log.Printf("archive cleanup: %v", cerr)
+		}
 		if !success {
 			os.Remove(tmp)
 		}
@@ -269,12 +277,16 @@ func moveFile(source, target string) error {
 		return err
 	}
 	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
+		if cerr := out.Close(); cerr != nil {
+			log.Printf("save cleanup: %v", cerr)
+		}
 		os.Remove(target)
 		return err
 	}
 	if err := out.Sync(); err != nil {
-		out.Close()
+		if cerr := out.Close(); cerr != nil {
+			log.Printf("save cleanup: %v", cerr)
+		}
 		os.Remove(target)
 		return err
 	}
@@ -293,7 +305,7 @@ func moveFile(source, target string) error {
 		}
 		time.Sleep(time.Duration(attempt+1) * 40 * time.Millisecond)
 	}
-	log.Printf("placed %s but left the staged copy at %s", target, source)
+	log.Printf("placed %s but left the staged copy at %s", logLine.Replace(target), logLine.Replace(source))
 	return nil
 }
 
@@ -462,7 +474,7 @@ func (s *Server) handleReceivedAction(w http.ResponseWriter, r *http.Request) {
 		launch = revealTarget
 	}
 	if err := launch(target); err != nil {
-		log.Printf("received action %s: %v", r.URL.Path, err)
+		log.Printf("received action %s: %v", logLine.Replace(r.URL.Path), err)
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not use the file"})
 		return
 	}

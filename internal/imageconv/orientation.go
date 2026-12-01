@@ -479,7 +479,10 @@ func (c *Converter) normalize(source, target string) error {
 	}
 
 	if err := jpeg.Encode(out, result, &jpeg.Options{Quality: 92}); err != nil {
-		out.Close()
+		if cerr := out.Close(); cerr != nil {
+			os.Remove(temporary)
+			return errors.Join(err, cerr)
+		}
 		os.Remove(temporary)
 		return err
 	}
