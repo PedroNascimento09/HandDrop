@@ -725,6 +725,11 @@ func removeTrayIcon(handle syscall.Handle) {
 	procShellNotifyIcon.Call(nimDelete, uintptr(unsafe.Pointer(&data)))
 }
 
+// Notify shows the same tray balloon the app uses for its own messages, so a
+// finished transfer reaches the desktop notification centre instead of only
+// the window.
+func Notify(title, body string) { notify(title, body) }
+
 func notify(title, body string) {
 	stateMu.Lock()
 	handle := window

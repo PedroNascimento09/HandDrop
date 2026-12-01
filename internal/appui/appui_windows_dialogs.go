@@ -24,7 +24,7 @@ func (w *Window) updateDialog(hdc uintptr, width, height int32, info updateInfo,
 	left := (width - dialogW) / 2
 	top := (height - dialogH) / 2
 	card := rect{left, top, left + dialogW, top + dialogH}
-	raisedPanel(hdc, card, paper2, ruleStrong, 18)
+	raisedPanel(hdc, card, paper2, accentSoft, 18)
 	fill(hdc, rect{card.left + 18, card.top, card.right - 18, card.top + 3}, accent)
 
 	heading := "UPDATE READY"

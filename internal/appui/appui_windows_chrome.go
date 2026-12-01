@@ -138,24 +138,29 @@ func (w *Window) windowControls(hdc uintptr, width int32) int32 {
 				color = accent
 			}
 		}
-		thick := max32(1, devicePixels(2, gdiZoom))
+		// One device pixel: the two-pixel stroke read as a smudge at 100%.
+		thick := max32(1, devicePixels(1, gdiZoom))
 		switch id {
 		case "win:min":
 			fill(hdc, rect{cx - 5, cy + 4, cx + 6, cy + 4 + thick}, color)
 		case "win:max":
 			if maximized {
-				// Two sheets, the front one offset: the window is already open.
-				fill(hdc, rect{cx - 6, cy - 4, cx + 5, cy - 4 + thick}, color)
-				fill(hdc, rect{cx + 5 - thick, cy - 4, cx + 5, cy + 2}, color)
-				fill(hdc, rect{cx - 2, cy - 1, cx + 6, cy - 1 + thick}, color)
-				fill(hdc, rect{cx - 2, cy - 1, cx - 2 + thick, cy + 6}, color)
-				fill(hdc, rect{cx + 6 - thick, cy - 1, cx + 6, cy + 6}, color)
-				fill(hdc, rect{cx - 2, cy + 6 - thick, cx + 6, cy + 6}, color)
+				// Restore: the sheet behind shows only its top and its outer
+				// edge, the way the OS draws it — two full squares read as a
+				// smudge at this size.
+				fill(hdc, rect{cx - 1, cy - 5, cx + 5, cy - 5 + thick}, color)
+				fill(hdc, rect{cx + 5 - thick, cy - 5, cx + 5, cy + 1}, color)
+				fill(hdc, rect{cx - 4, cy - 1, cx + 2, cy - 1 + thick}, color)
+				fill(hdc, rect{cx - 4, cy + 5 - thick, cx + 2, cy + 5}, color)
+				fill(hdc, rect{cx - 4, cy - 1, cx - 4 + thick, cy + 5}, color)
+				fill(hdc, rect{cx + 2 - thick, cy - 1, cx + 2, cy + 5}, color)
 			} else {
-				fill(hdc, rect{cx - 5, cy - 5, cx + 6, cy - 5 + thick}, color)
-				fill(hdc, rect{cx - 5, cy + 5 - thick, cx + 6, cy + 5}, color)
-				fill(hdc, rect{cx - 5, cy - 5, cx - 5 + thick, cy + 5}, color)
-				fill(hdc, rect{cx + 5 - thick, cy - 5, cx + 5, cy + 5}, color)
+				// A 10x10 square, centred on the same optical middle as the
+				// cross beside it.
+				fill(hdc, rect{cx - 4, cy - 5, cx + 5, cy - 5 + thick}, color)
+				fill(hdc, rect{cx - 4, cy + 4, cx + 5, cy + 4 + thick}, color)
+				fill(hdc, rect{cx - 4, cy - 5, cx - 4 + thick, cy + 4 + thick}, color)
+				fill(hdc, rect{cx + 4, cy - 5, cx + 4 + thick, cy + 4 + thick}, color)
 			}
 		case "win:close":
 			// A shade smaller than the squares: two diagonals read heavier than

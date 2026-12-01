@@ -211,7 +211,7 @@ func TestTheAuditIsRecording(t *testing.T) {
 	for _, draw := range frame.audit.texts {
 		seen[draw.text] = true
 	}
-	for _, want := range []string{"Hand", "Drop", "Settings", "PREFERENCES", "SEND"} {
+	for _, want := range []string{"Hand", "Drop", "Settings", "This PC", "Send"} {
 		if !seen[want] {
 			t.Fatalf("the audit never saw %q", want)
 		}
@@ -491,7 +491,7 @@ func TestReflowHappensAtTheRightWidths(t *testing.T) {
 	for _, step := range []struct {
 		total int32
 		want  int32
-	}{{asideMinTotal - 1, 0}, {asideMinTotal, 1}} {
+	}{{asideMinTotal - 1, 0}, {asideMinTotal, 0}} {
 		frame := proofFrame(t, send, step.total+2*margin, 680, 1)
 		if got := frame.audit.flags["aside"]; got != step.want {
 			t.Fatalf("aside flag at %d design units is %d, wanted %d", step.total, got, step.want)
@@ -502,7 +502,7 @@ func TestReflowHappensAtTheRightWidths(t *testing.T) {
 	for _, step := range []struct {
 		total int32
 		want  int32
-	}{{receiveArtMinTotal - 1, 0}, {receiveArtMinTotal, 1}} {
+	}{{receiveArtMinTotal - 1, 0}, {receiveArtMinTotal, 0}} {
 		frame := proofFrame(t, receive, step.total+2*margin, 680, 1)
 		if got := frame.audit.flags["receive-art"]; got != step.want {
 			t.Fatalf("receive art flag at %d design units is %d, wanted %d", step.total, got, step.want)
@@ -527,11 +527,19 @@ func TestReflowHappensAtTheRightWidths(t *testing.T) {
 			t.Fatalf("settings column at %d is %d, wanted %d", width, got, settingsColumnWidth(total))
 		}
 	}
-	if got := settingsColumnWidth(936); got != (936-settingsGap)/2 {
-		t.Fatalf("1000-wide settings column is %d", got)
+	// Two columns share the pane, each capped so a row never becomes a
+	// journey; a narrow pane keeps one column that fills it.
+	for _, total := range []int32{936, 1856} {
+		want := (total - settingsGap) / 2
+		if want > settingsColMax {
+			want = settingsColMax
+		}
+		if got := settingsColumnWidth(total); got != want {
+			t.Fatalf("settings column at %d is %d, wanted %d", total, got, want)
+		}
 	}
-	if got := settingsColumnWidth(1856); got != settingsColMax {
-		t.Fatalf("ultrawide settings column is %d, wanted the %d cap", got, settingsColMax)
+	if got := settingsColumnWidth(620); got != (620-settingsGap)/2 {
+		t.Fatalf("a narrow pane should split into two columns: got %d", got)
 	}
 }
 

@@ -30,10 +30,10 @@ func TestSecurityOffHidesThePinEditor(t *testing.T) {
 	if texts["NEW PIN"] {
 		t.Fatal("the PIN editor is drawn while Security mode is off")
 	}
-	if !texts["Off. A phone connects with no PIN."] {
+	if !texts["Off. A phone connects without asking."] {
 		t.Fatalf("the Security row does not explain itself: %v", texts)
 	}
-	if !texts["SET PIN"] {
+	if !texts["Set PIN"] {
 		t.Fatalf("no action opens the PIN editor: %v", texts)
 	}
 	if !ids["settings:pin-edit"] {

@@ -120,16 +120,16 @@ func checkHotFrame(t *testing.T, name string, w *Window, frame *renderedFrame, d
 			if _, set := frame.audit.flags["aside"]; set {
 				t.Fatalf("%s: the aside was laid out above an open batch", name)
 			}
-		} else if got, want := frame.audit.flags["aside"], boolValue(asideFits(total)); got != want {
-			t.Fatalf("%s: aside flag is %d at %d design units", name, got, total)
+		} else if got := frame.audit.flags["aside"]; got != 0 {
+			t.Fatalf("%s: an aside was laid out at %d design units", name, total)
 		}
 	case paneReceive:
 		if openReceive {
 			if _, set := frame.audit.flags["receive-art"]; set {
 				t.Fatalf("%s: the art was laid out above an open receive code", name)
 			}
-		} else if got, want := frame.audit.flags["receive-art"], boolValue(receiveArtFits(total)); got != want {
-			t.Fatalf("%s: receive art flag is %d at %d design units", name, got, total)
+		} else if got := frame.audit.flags["receive-art"]; got != 0 {
+			t.Fatalf("%s: the art card was laid out at %d design units", name, total)
 		}
 	case paneSettings:
 		if got, want := frame.audit.flags["settings-column"], settingsColumnWidth(total); got != want {

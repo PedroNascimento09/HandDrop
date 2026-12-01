@@ -201,15 +201,25 @@ type Window struct {
 	receivedPruneFor int
 	receivedShimmer  uint8
 	shimmerTicking   bool
-	arrivalsBox      rect
-	arrivalsVisible  int
-	arrivalsTotal    int
-	qrFor            string
-	qrBase           string
-	recvQR           *frame
-	recvID           string
-	hotspotQR        *frame
-	hotspotQRFor     string
+
+	// Motion: the tab slide and the success pulse share one 16ms clock that
+	// stops itself the moment nothing is animating.
+	phonesOpen   bool
+	slide        float64
+	successPulse float64
+	motionOn     bool
+	motionPrimed bool
+	lastReceived int
+
+	arrivalsBox     rect
+	arrivalsVisible int
+	arrivalsTotal   int
+	qrFor           string
+	qrBase          string
+	recvQR          *frame
+	recvID          string
+	hotspotQR       *frame
+	hotspotQRFor    string
 
 	// stateETag is the last /api/state validator. Sending it back keeps an
 	// idle window from downloading and decoding the same JSON every second.
@@ -779,6 +789,9 @@ func windowProc(handle syscall.Handle, message uint32, wParam, lParam uintptr) u
 				return 0
 			case shimmerTimerID:
 				w.stepShimmer()
+				return 0
+			case motionTimerID:
+				w.stepMotion()
 				return 0
 			}
 		}

@@ -18,34 +18,36 @@ import (
 // every frame, so both themes live in appui_windows_theme.go; these are only
 // the starting point before the first paint.
 var (
-	ink         = rgb(0x1b, 0x18, 0x11)
-	inkSoft     = rgb(0x4b, 0x45, 0x38)
-	muted       = rgb(0x6a, 0x63, 0x53)
-	paper       = rgb(0xf3, 0xee, 0xe3)
-	paper2      = rgb(0xff, 0xfe, 0xfa)
-	paper3      = rgb(0xf8, 0xf3, 0xe8)
-	rule        = rgb(0xe6, 0xdf, 0xcf)
-	ruleStrong  = rgb(0xcf, 0xc5, 0xb0)
+	ink         = rgb(0x1c, 0x17, 0x12)
+	inkSoft     = rgb(0x4a, 0x41, 0x37)
+	muted       = rgb(0x6d, 0x63, 0x55)
+	paper       = rgb(0xf6, 0xf0, 0xe4)
+	paper2      = rgb(0xff, 0xfd, 0xf7)
+	paper3      = rgb(0xfb, 0xf5, 0xe9)
+	rule        = rgb(0xe7, 0xdd, 0xcb)
+	ruleStrong  = rgb(0xd2, 0xc5, 0xac)
 	accent      = rgb(0x2b, 0x5c, 0x45)
 	accentPress = rgb(0x1b, 0x3d, 0x2e)
-	accentWash  = rgb(0xea, 0xec, 0xe4)
-	accentSoft  = rgb(0xb3, 0xc3, 0xb6)
-	bad         = rgb(0xb3, 0x41, 0x2f)
+	accentWash  = rgb(0xe6, 0xed, 0xe8)
+	accentSoft  = rgb(0xa9, 0xc6, 0xb6)
+	bad         = rgb(0xa8, 0x25, 0x1c)
 	white       = rgb(0xff, 0xff, 0xff)
 	// shadow is drawn under every raised card. It is a real shadow in both
 	// rooms; blending toward ink in the dark palette used to turn it into a
 	// pale halo around every panel.
-	shadow = rgb(0xd9, 0xd0, 0xbe)
+	shadow = rgb(0xd8, 0xcc, 0xb8)
 
 	// backdropTop and backdropBottom give the page a soft paper fall without
 	// a flat wall of one colour behind the cards.
-	backdropTop    = rgb(0xf5, 0xf0, 0xe5)
-	backdropBottom = rgb(0xeb, 0xe4, 0xd6)
+	backdropTop    = rgb(0xf8, 0xf2, 0xe7)
+	backdropBottom = rgb(0xef, 0xe6, 0xd6)
 )
 
 const (
-	cardRadius   = 16
-	buttonRadius = 9
+	// Two corners and a pill, used everywhere. A third value would only be a
+	// third opinion.
+	cardRadius   = 14
+	buttonRadius = 10
 	chipRadius   = 999
 	tapHeight    = 44
 
@@ -163,12 +165,16 @@ func (w *Window) ensureFonts(zoom float64) {
 	// Every weight below has a real face on the machine: GDI only switches to
 	// the bold cut at 700, so asking Segoe for 600 is the semibold cut, which
 	// stays crisp at ten pixels where a smeared bold would not.
-	w.fonts.brand = makeFont(size(21), fwBold, false, "Georgia")
-	w.fonts.brandItalic = makeFont(size(21), fwBold, true, "Georgia")
-	w.fonts.display = makeFont(size(34), fwNormal, false, "Georgia")
-	w.fonts.italic = makeFont(size(34), fwNormal, true, "Georgia")
-	w.fonts.lead = makeFont(size(27), fwNormal, false, "Georgia")
-	w.fonts.mid = makeFont(size(20), fwNormal, false, "Georgia")
+	// Bahnschrift is the one face Windows ships that has a voice of its own:
+	// condensed, geometric, closer to signage than to a magazine. It carries
+	// the headings and the wordmark; Segoe UI still carries the body, because
+	// Bahnschrift at reading sizes is all edges.
+	w.fonts.brand = makeFont(size(21), fwSemibold, false, "Bahnschrift")
+	w.fonts.brandItalic = makeFont(size(21), fwSemibold, false, "Bahnschrift")
+	w.fonts.display = makeFont(size(36), fwSemibold, false, "Bahnschrift")
+	w.fonts.italic = makeFont(size(36), fwSemibold, false, "Bahnschrift")
+	w.fonts.lead = makeFont(size(28), fwSemibold, false, "Bahnschrift")
+	w.fonts.mid = makeFont(size(20), fwSemibold, false, "Bahnschrift")
 	w.fonts.body = makeFont(size(14), fwNormal, false, "Segoe UI")
 	w.fonts.bodyBold = makeFont(size(13), fwSemibold, false, "Segoe UI")
 	w.fonts.small = makeFont(size(12), fwNormal, false, "Segoe UI")
@@ -397,6 +403,13 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 
 	box := rect{margin, 126, designW - margin, designH - 58}
 	w.region("footer", rect{0, designH - 58, designW, designH})
+	// The pane arrives from a few pixels to the right while the tab change
+	// settles; at rest the offset is zero and nothing moves.
+	if shift := w.easedSlide(); shift > 0 {
+		box.left += shift
+		box.right += shift
+	}
+	w.pulseSuccess(len(state.Received))
 	if box.right > box.left && box.bottom > box.top {
 		switch view {
 		case paneReceive:
@@ -405,6 +418,11 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 			w.settingsPane(dc, box, state)
 		default:
 			w.sendPane(dc, box, state, send, sendQR, busy)
+		}
+		// A transfer just landed: the content area takes the signature
+		// colour for a beat and settles back to paper.
+		if beat := w.pulseValue(); beat > 0 {
+			stroke(dc, rect{box.left - 2, box.top - 2, box.right + 2, box.bottom + 2}, accent, 2, 0, cardRadius)
 		}
 	}
 
@@ -443,6 +461,31 @@ func backdrop(hdc uintptr, width, height int32) {
 		share := float64(i) / float64(bands-1)
 		fillPixels(hdc, rect{0, height * i / bands, width, height * (i + 1) / bands},
 			blendColors(backdropTop, backdropBottom, share))
+	}
+	grain(hdc, width, height)
+}
+
+// grain scatters a deterministic dither over the page so the paper has tooth
+// instead of a smooth wall of colour. It is a sparse lattice of two-pixel
+// flecks, not a per-pixel noise pass: the pattern is fixed, so a frame is
+// reproducible and the proofs stay pixel-stable.
+func grain(hdc uintptr, width, height int32) {
+	const step = 9
+	light := blendColors(paper, white, 0.16)
+	dark := blendColors(paper, ink, 0.07)
+	for y := int32(0); y < height; y += step {
+		start := (y / step % 2) * (step / 2)
+		for x := start; x < width; x += step {
+			cell := int32(x/step*7+y/step*13) % 6
+			if cell > 1 {
+				continue
+			}
+			color := light
+			if cell == 1 {
+				color = dark
+			}
+			fillPixels(hdc, rect{x, y, x + 2, y + 2}, color)
+		}
 	}
 }
 

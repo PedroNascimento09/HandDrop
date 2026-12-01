@@ -170,6 +170,7 @@ func (w *Window) run(id string) {
 		default:
 			w.pane = paneSend
 		}
+		w.slideIn()
 		// Leaving the pane, or entering it again, closes the PIN editor: a
 		// half-typed PIN has no business outliving the tab.
 		w.pinEditing = false
@@ -182,6 +183,14 @@ func (w *Window) run(id string) {
 			w.resumeHotkeys()
 		}
 		w.repaint()
+	case id == "settings:phones-more":
+		w.phonesOpen = true
+		w.repaint()
+		return
+	case id == "settings:phones-less":
+		w.phonesOpen = false
+		w.repaint()
+		return
 	case strings.HasPrefix(id, "pair:"):
 		w.delete("/api/pairs/" + strings.TrimPrefix(id, "pair:"))
 		w.fetch()

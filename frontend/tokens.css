@@ -3,8 +3,8 @@
    Nothing outside this file may hard-code a colour value.
 
    Two moods, one system:
-   light = warm ivory paper + deep forest green
-   dark  = warm espresso charcoal + brass / champagne gold
+   light = warm paper + forest green
+   dark  = warm charcoal + the same green
    The accent always means "primary action or active", never decoration. */
 
 @font-face {
@@ -20,7 +20,7 @@
 :root {
   color-scheme: light;
 
-  --bg: #F4EFE5;
+  --bg: #F6F0E4;
   --bg-gradient:
     radial-gradient(1200px 600px at 15% -10%, rgba(255, 255, 255, .8), transparent 60%),
     radial-gradient(900px 500px at 100% 100%, rgba(43, 92, 69, .05), transparent 60%),
@@ -43,13 +43,13 @@
   --on-accent: #FBF8F1;
   --success: #2F7D55;
   --success-soft: rgba(47, 125, 85, .10);
-  --danger: #B3412F;
-  --danger-soft: rgba(179, 65, 47, .10);
+  --danger: #A8251C;
+  --danger-soft: rgba(168, 37, 28, .10);
   --warning: #9A6B12;
   --qr-ink: #14110C;
-  --glass: rgba(244, 239, 229, .72);
+  --glass: rgba(246, 240, 228, .72);
   --grain: .025;
-  --focus-ring: 0 0 0 2px #F4EFE5, 0 0 0 4px #2B5C45;
+  --focus-ring: 0 0 0 2px #F6F0E4, 0 0 0 4px #2B5C45;
   --shadow-sm: 0 1px 2px rgba(60, 45, 15, .08);
   --shadow-md: 0 1px 0 rgba(255, 255, 255, .9) inset, 0 6px 20px rgba(60, 45, 15, .08);
   --shadow-lg: 0 1px 0 rgba(255, 255, 255, .9) inset, 0 24px 56px rgba(60, 45, 15, .14);
@@ -115,8 +115,8 @@
 
     --bg: #12110E;
     --bg-gradient:
-      radial-gradient(1200px 600px at 20% -10%, rgba(226, 190, 138, .07), transparent 60%),
-      radial-gradient(900px 500px at 100% 100%, rgba(226, 190, 138, .04), transparent 60%),
+      radial-gradient(1200px 600px at 20% -10%, rgba(155, 211, 180, .07), transparent 60%),
+      radial-gradient(900px 500px at 100% 100%, rgba(155, 211, 180, .04), transparent 60%),
       #12110E;
     --surface-1: #1A1914;
     --surface-2: #221F19;
@@ -126,21 +126,21 @@
     --control-border: color-mix(in srgb, var(--text-2) 68%, transparent);
     --text-1: #F5F0E6;
     --text-2: #C4BCAC;
-    --text-3: #9A9384;
-    --accent: #E2BE8A;
-    --accent-hover: #EBCB9C;
-    --accent-press: #CFA974;
-    --accent-soft: rgba(226, 190, 138, .12);
-    --on-accent: #1A1408;
+    --text-3: #A89B8B;
+    --accent: #9BD3B4;
+    --accent-hover: #B2E0C6;
+    --accent-press: #7CBD97;
+    --accent-soft: rgba(155, 211, 180, .14);
+    --on-accent: #102018;
     --success: #8FCBA6;
     --success-soft: rgba(143, 203, 166, .12);
-    --danger: #F08A7B;
-    --danger-soft: rgba(240, 138, 123, .12);
+    --danger: #FF6F5E;
+    --danger-soft: rgba(255, 111, 94, .12);
     --warning: #E8C170;
     --qr-ink: #14110C;
     --glass: rgba(18, 17, 14, .66);
     --grain: .04;
-    --focus-ring: 0 0 0 2px #12110E, 0 0 0 4px #E2BE8A;
+    --focus-ring: 0 0 0 2px #12110E, 0 0 0 4px #9BD3B4;
     --shadow-sm: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 1px 2px rgba(0, 0, 0, .4);
     --shadow-md: 0 1px 0 rgba(255, 255, 255, .04) inset, 0 8px 24px rgba(0, 0, 0, .35);
     --shadow-lg: 0 1px 0 rgba(255, 255, 255, .05) inset, 0 24px 60px rgba(0, 0, 0, .5);
@@ -152,8 +152,8 @@
 
   --bg: #12110E;
   --bg-gradient:
-    radial-gradient(1200px 600px at 20% -10%, rgba(226, 190, 138, .07), transparent 60%),
-    radial-gradient(900px 500px at 100% 100%, rgba(226, 190, 138, .04), transparent 60%),
+    radial-gradient(1200px 600px at 20% -10%, rgba(155, 211, 180, .07), transparent 60%),
+    radial-gradient(900px 500px at 100% 100%, rgba(155, 211, 180, .04), transparent 60%),
     #12110E;
   --surface-1: #1A1914;
   --surface-2: #221F19;
@@ -163,21 +163,21 @@
   --control-border: color-mix(in srgb, var(--text-2) 68%, transparent);
   --text-1: #F5F0E6;
   --text-2: #C4BCAC;
-  --text-3: #9A9384;
-  --accent: #E2BE8A;
-  --accent-hover: #EBCB9C;
-  --accent-press: #CFA974;
-  --accent-soft: rgba(226, 190, 138, .12);
-  --on-accent: #1A1408;
+  --text-3: #A89B8B;
+  --accent: #9BD3B4;
+  --accent-hover: #B2E0C6;
+  --accent-press: #7CBD97;
+  --accent-soft: rgba(155, 211, 180, .14);
+  --on-accent: #102018;
   --success: #8FCBA6;
   --success-soft: rgba(143, 203, 166, .12);
-  --danger: #F08A7B;
-  --danger-soft: rgba(240, 138, 123, .12);
+  --danger: #FF6F5E;
+  --danger-soft: rgba(255, 111, 94, .12);
   --warning: #E8C170;
   --qr-ink: #14110C;
   --glass: rgba(18, 17, 14, .66);
   --grain: .04;
-  --focus-ring: 0 0 0 2px #12110E, 0 0 0 4px #E2BE8A;
+  --focus-ring: 0 0 0 2px #12110E, 0 0 0 4px #9BD3B4;
   --shadow-sm: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 1px 2px rgba(0, 0, 0, .4);
   --shadow-md: 0 1px 0 rgba(255, 255, 255, .04) inset, 0 8px 24px rgba(0, 0, 0, .35);
   --shadow-lg: 0 1px 0 rgba(255, 255, 255, .05) inset, 0 24px 60px rgba(0, 0, 0, .5);

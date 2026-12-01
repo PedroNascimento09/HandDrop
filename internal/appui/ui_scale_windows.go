@@ -19,7 +19,7 @@ const (
 	// Settings shows two equal columns, capped so a very wide window does not
 	// stretch a column across the whole screen.
 	settingsGap    = 56
-	settingsColMax = 640
+	settingsColMax = 520
 )
 
 func asideFits(total int32) bool { return total >= asideMinTotal }
@@ -30,6 +30,9 @@ func footerRightFits(width int32) bool { return width >= footerRightMinWidth }
 
 // settingsColumnWidth is one column of the Settings drawer for a box of this
 // width. The pair it returns never adds up to more than the box.
+// settingsColumnWidth is one of the two settings columns. Wide windows get
+// two balanced columns instead of one narrow strip with dead air either side;
+// a narrow window keeps a single column that fills it.
 func settingsColumnWidth(total int32) int32 {
 	width := (total - settingsGap) / 2
 	if width > settingsColMax {

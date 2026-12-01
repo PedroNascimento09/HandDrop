@@ -46,7 +46,7 @@ func TestLookProofs(t *testing.T) {
 					{ID: "p4", Label: "Pixel 8 Pro", LastSeen: now.Add(-72 * time.Hour).Format(time.RFC3339)},
 				}
 			}
-			frame := proofFrame(t, w, 1000, 680, 1)
+			frame := proofFrame(t, w, 1280, 900, 1)
 			if err := frame.save(filepath.Join(dir, "look-"+item.name+"-"+theme+".png")); err != nil {
 				t.Fatal(err)
 			}

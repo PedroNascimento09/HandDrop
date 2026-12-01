@@ -2,10 +2,6 @@
 
 package appui
 
-import (
-	"strings"
-)
-
 // Buttons, switches and the hotspot that makes them clickable.
 
 func (w *Window) button(hdc uintptr, id string, box rect, label string, primary bool) {
@@ -33,10 +29,10 @@ func (w *Window) textButton(hdc uintptr, id string, box rect, label string) {
 	if w.hover == id {
 		color = accent
 	}
-	text := strings.ToUpper(label)
-	drawText(hdc, text, rect{box.left, box.top, box.right, box.bottom - 3}, w.fonts.monoBold, color,
+	text := label
+	drawText(hdc, text, rect{box.left, box.top, box.right, box.bottom - 3}, w.fonts.smallBold, color,
 		dtSingleLine|dtVCenter|dtNoPrefix)
-	wide := textWidth(hdc, text, w.fonts.monoBold)
+	wide := textWidth(hdc, text, w.fonts.smallBold)
 	fill(hdc, rect{box.left, box.bottom - 6, box.left + wide, box.bottom - 5}, color)
 	w.hit(id, box)
 }
@@ -46,11 +42,13 @@ func (w *Window) textButton(hdc uintptr, id string, box rect, label string) {
 
 func (w *Window) switchButton(hdc uintptr, id string, box rect, on bool) {
 	track := rect{box.centerX() - 23, box.centerY() - 13, box.centerX() + 23, box.centerY() + 13}
+	// Off is a filled grey pill, not a pale outline: the difference between
+	// on and off has to survive a glance, not a comparison.
 	if on {
 		panel(hdc, track, accent, accent, chipRadius)
 		circle(hdc, track.right-13, track.centerY(), 8, paper2)
 	} else {
-		panel(hdc, track, paper3, ruleStrong, chipRadius)
+		panel(hdc, track, ruleStrong, muted, chipRadius)
 		circle(hdc, track.left+13, track.centerY(), 8, paper2)
 	}
 	w.hit(id, box)
