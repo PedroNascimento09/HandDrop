@@ -1,7 +1,7 @@
 # The commands CI runs, available locally with one word. Nothing here needs
 # Node, Python or Docker: `check` only wants Go, and the frontend step skips
 # itself when node is missing.
-.PHONY: check test race vet fmt build native native-all frontend proofs fuzz clean
+.PHONY: check test race vet fmt build native native-all frontend proofs fuzz cover clean
 
 check: fmt vet test build native frontend
 
@@ -31,6 +31,9 @@ native-all:
 		echo "building $$target"; \
 		CGO_ENABLED=0 GOOS="$${target%/*}" GOARCH="$${target#*/}" go build -tags native -trimpath ./cmd/handdrop; \
 	done
+
+cover:
+	@go test ./internal/pinauth ./internal/session -count=1 -cover
 
 proofs:
 	@echo "rendering docs/proofs/redesign from the window (Windows only)"

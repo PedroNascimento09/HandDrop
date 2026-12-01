@@ -83,6 +83,21 @@ jobs:
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
+      # A PIN and a session token are the whole gate between a stranger on the
+      # Wi-Fi and the folder. Everything else can lose a percent quietly; these
+      # two cannot, so a change that drops either below 90% fails here.
+      - name: The credential packages stay covered
+        run: |
+          set -euo pipefail
+          for pkg in ./internal/pinauth ./internal/session; do
+            pct="$(go test "$pkg" -count=1 -cover | awk '{for(i=1;i<=NF;i++) if($i=="coverage:") print $(i+1)}' | tr -d '%')"
+            echo "$pkg ${pct}%"
+            awk -v p="$pct" 'BEGIN { exit (p < 90 ? 1 : 0) }' || {
+              echo "::error::$pkg fell below 90% coverage"
+              exit 1
+            }
+          done
+
   native:
     name: native tray (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
