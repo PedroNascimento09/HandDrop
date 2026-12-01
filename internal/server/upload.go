@@ -38,17 +38,24 @@ var (
 // byte and file limits bound one batch; this bounds the queue behind it.
 const maxConcurrentUploads = 4
 
-// uploadWait is how long a new batch waits for a slot before it is told to
-// retry. A phone that is told to try again in a second is better served than
-// one that spends a minute trickling into a full disk queue.
-const uploadWait = 20 * time.Second
+// defaultUploadWait is how long a new batch waits for a slot before it is told
+// to retry. A phone that is told to try again in a moment is better served
+// than one that spends a minute trickling into a full disk queue. The server
+// keeps its own copy in uploadWait so a test can shorten it.
+const defaultUploadWait = 20 * time.Second
 
 func (s *Server) receiveParts(w http.ResponseWriter, r *http.Request, dir string) ([]drops.File, error) {
 	if s.uploads != nil {
+		wait := s.uploadWait
+		if wait <= 0 {
+			wait = defaultUploadWait
+		}
+		timer := time.NewTimer(wait)
+		defer timer.Stop()
 		select {
 		case s.uploads <- struct{}{}:
 			defer func() { <-s.uploads }()
-		case <-time.After(uploadWait):
+		case <-timer.C:
 			return nil, errBusy
 		}
 	}

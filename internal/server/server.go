@@ -93,6 +93,10 @@ type Server struct {
 	// point of the cap is that the twentieth waits or is told to retry instead
 	// of making every transfer slower.
 	uploads chan struct{}
+	// uploadWait is how long a batch waits for one of those slots before it is
+	// refused. It is a field, not a constant, so a test can shorten it instead
+	// of waiting twenty seconds for the same answer.
+	uploadWait time.Duration
 	// attemptSecret signs the per-phone attempt cookie so a client cannot mint
 	// a fresh identity for every guess. It is never exposed to clients.
 	attemptSecret []byte
@@ -175,9 +179,10 @@ func New(cfg config.Config, sess *session.Session, store *storage.Store, trusted
 			State:     hotspot.Unavailable,
 			Note:      "Direct Wi-Fi is available in the Windows app.",
 		},
-		tempDir:  tempDir,
-		pinGuard: newPINAttempts(),
-		uploads:  make(chan struct{}, maxConcurrentUploads),
+		tempDir:    tempDir,
+		pinGuard:   newPINAttempts(),
+		uploads:    make(chan struct{}, maxConcurrentUploads),
+		uploadWait: defaultUploadWait,
 	}
 	s.attemptSecret = make([]byte, 32)
 	if _, err := rand.Read(s.attemptSecret); err != nil {

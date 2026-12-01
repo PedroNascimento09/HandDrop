@@ -7,6 +7,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,9 +17,9 @@ import (
 	"github.com/PedroNascimento09/handdrop/internal/drops"
 )
 
-// newTestDrop posts one file through the tray's own route and returns the id
-// the window would have drawn a QR for.
-func newTestDrop(t *testing.T, h *harness, name string, data []byte) string {
+// postDrop posts one file through the tray's own route and returns the answer
+// unchanged, so a caller can assert a refusal as well as a success.
+func postDrop(t *testing.T, h *harness, name string, data []byte) *httptest.ResponseRecorder {
 	t.Helper()
 
 	var body bytes.Buffer
@@ -34,9 +35,17 @@ func newTestDrop(t *testing.T, h *harness, name string, data []byte) string {
 		t.Fatal(err)
 	}
 
-	rec := h.local("POST", "/api/drop", body.Bytes(), map[string]string{
+	return h.local("POST", "/api/drop", body.Bytes(), map[string]string{
 		"Content-Type": writer.FormDataContentType(),
 	})
+}
+
+// newTestDrop posts one file and returns the id the window would have drawn a
+// QR for.
+func newTestDrop(t *testing.T, h *harness, name string, data []byte) string {
+	t.Helper()
+
+	rec := postDrop(t, h, name, data)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("create drop: %d %s", rec.Code, rec.Body.String())
 	}
