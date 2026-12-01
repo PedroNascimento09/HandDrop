@@ -22,11 +22,13 @@ builds:
     # Reproducible archives: timestamps come from the commit, not from the
     # machine that built them, so two builds of one commit match.
     mod_timestamp: "{{ .CommitTimestamp }}"
+    # -trimpath is a build flag and the linker rejects it, so it sits here
+    # rather than in ldflags. It keeps the build path out of the binary, which
+    # is what makes two builds of the same commit comparable at all.
+    flags:
+      - -trimpath
     ldflags:
       - -s -w
-      # -trimpath keeps the build path out of the binary, which is what makes
-      # two builds of the same commit comparable at all.
-      - -trimpath
       - -X github.com/PedroNascimento09/handdrop/internal/version.Version={{ .Version }}
 
 archives:
