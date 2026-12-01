@@ -307,9 +307,11 @@ func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, request *req
 		// keeps the page's weight in the window instead of at its top edge.
 		room := box.bottom - box.top
 		const emptyBlock int32 = 532
-		const tallPane int32 = 760
+		// Any spare room is split top and bottom. The 1280×900 window has 216
+		// of it, and leaving all of it under the shelf pinned the page to the
+		// top edge; only a pane shorter than the block itself stays flush.
 		shift := int32(0)
-		if code == nil && room > emptyBlock && room > tallPane {
+		if code == nil && room > emptyBlock+8 {
 			shift = (room - emptyBlock) / 2
 		}
 		top := box.top + shift
@@ -403,10 +405,11 @@ func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, request *req
 	if groupLeft < box.left {
 		groupLeft = box.left
 	}
+	// The pair is one block: the card and the note beside it keep the same
+	// distance from the top and the bottom of the pane, whatever the window
+	// height. Capping the drop left 220px of empty pane under the card in the
+	// ordinary window and 350 in a maximised one.
 	drop := (box.bottom - box.top - cardH) / 2
-	if drop > 96 {
-		drop = 96
-	}
 	if drop < 0 {
 		drop = 0
 	}
@@ -619,22 +622,38 @@ func (w *Window) arrivals(hdc uintptr, box rect, state snapshot) {
 	if len(state.Received) > 0 {
 		count = fmt.Sprintf("  ·  %d", len(state.Received))
 	}
-	drawText(hdc, "Received photos"+count, rect{box.left + 18, box.top + 7, box.right - 210, box.top + 31}, w.fonts.mid, ink,
+	title := "Received photos" + count
+	titleWidth := textWidth(hdc, title, w.fonts.mid)
+
+	// The actions are measured before the title gets its box. A fixed reserve
+	// for them cut the title to "Received pho…" in the narrow column beside a
+	// live code; when the band cannot hold both, the title is what the shelf
+	// has to say and the actions stand down for this shelf.
+	type shelfAction struct{ id, label string }
+	actions := []shelfAction{{"received:open", "Open folder"}}
+	if len(state.Received) > 0 {
+		// An empty shelf has nothing to clear; a control that cannot do
+		// anything is worse than a missing one.
+		actions = append([]shelfAction{{"received:clear", "Clear"}}, actions...)
+	}
+	actionsWidth := int32(0)
+	for i, action := range actions {
+		if i > 0 {
+			actionsWidth += 22
+		}
+		actionsWidth += textWidth(hdc, action.label, w.fonts.smallBold)
+	}
+	titleRight := box.right - 18
+	if titleRight-actionsWidth-22 < box.left+18+titleWidth {
+		actions = nil
+	} else {
+		titleRight -= actionsWidth + 22
+	}
+	drawText(hdc, title, rect{box.left + 18, box.top + 7, titleRight, box.top + 31}, w.fonts.mid, ink,
 		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-	titleWidth := textWidth(hdc, "Received photos"+count, w.fonts.mid)
 
 	right := box.right - 18
-	for _, action := range []struct {
-		id, label string
-	}{
-		{"received:clear", "Clear"},
-		{"received:open", "Open folder"},
-	} {
-		if action.id == "received:clear" && len(state.Received) == 0 {
-			// An empty shelf has nothing to clear; a control that cannot do
-			// anything is worse than a missing one.
-			continue
-		}
+	for _, action := range actions {
 		label := action.label
 		wide := textWidth(hdc, label, w.fonts.smallBold)
 		rectBox := rect{right - wide, box.top + 9, right, box.top + 31}
@@ -880,10 +899,24 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot) {
 	origin := box.left + (total-pair)/2
 	w.mark("settings-column", colWidth)
 
-	fill(hdc, rect{origin, box.top + 6, origin + 22, box.top + 8}, accent)
-	drawText(hdc, "This PC", rect{origin + 30, box.top, origin + 300, box.top + 18}, w.fonts.smallBold, accent,
+	// The settings are a page, not a stub hanging from the tab bar: when the
+	// window is taller than the two columns need, the block is centred in the
+	// room above the footer instead of leaving a band of empty paper under it.
+	room := box.bottom - box.top
+	const settingsBlock int32 = 500
+	shift := int32(0)
+	// Only real spare room earns the shift: on a short window the block is
+	// taller than the estimate above, and pushing it down put the PIN row
+	// under the version and the two links at the bottom.
+	if room > settingsBlock+96 {
+		shift = (room - settingsBlock) / 2
+	}
+	top := box.top + shift
+
+	fill(hdc, rect{origin, top + 6, origin + 22, top + 8}, accent)
+	drawText(hdc, "This PC", rect{origin + 30, top, origin + 300, top + 18}, w.fonts.smallBold, accent,
 		dtSingleLine|dtVCenter|dtNoPrefix)
-	drawText(hdc, "Settings", rect{origin, box.top + 22, origin + 340, box.top + 68}, w.fonts.display, ink,
+	drawText(hdc, "Settings", rect{origin, top + 22, origin + 340, top + 68}, w.fonts.display, ink,
 		dtSingleLine|dtVCenter|dtNoPrefix)
 
 	// Two columns of hairline-separated blocks: what you configure on the
@@ -894,7 +927,7 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot) {
 	secondRight := second + colWidth
 	twoColumns := pair > colWidth
 
-	y := box.top + 74
+	y := top + 74
 	y = w.settingsSection(hdc, left, y, right, "Transfers")
 
 	folderAction := "Choose folder"
@@ -982,7 +1015,7 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot) {
 	// The right column answers the other question: who, and which keys.
 	footerY := box.bottom - 8
 	if twoColumns {
-		y2 := box.top + 74
+		y2 := top + 74
 		y2 = w.settingsSection(hdc, second, y2, secondRight, "Phones")
 		if len(state.Pairs) == 0 {
 			drawText(hdc, "No phones remembered yet.", rect{second, y2, secondRight, y2 + 24}, w.fonts.body, muted,
