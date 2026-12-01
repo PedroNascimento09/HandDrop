@@ -18,6 +18,11 @@ var ErrExpired = errors.New("session expired")
 // a photo library; keeping every file forever only makes /api/state slower.
 const maxHistory = 500
 
+// maxLifetime bounds a token even while it is being used on every request.
+// The sliding TTL alone lets a session that is polled forever live forever,
+// which is the wrong shape for a credential that is photographed off a screen.
+const maxLifetime = 24 * time.Hour
+
 type File struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
@@ -41,15 +46,18 @@ type Session struct {
 	pcName   string
 	ttl      time.Duration
 	created  time.Time
+	started  time.Time
 	shared   []File
 	received []File
 }
 
 func New(pcName string, ttl time.Duration) *Session {
+	now := time.Now()
 	s := &Session{
 		pcName:  pcName,
 		ttl:     ttl,
-		created: time.Now(),
+		created: now,
+		started: now,
 	}
 	s.token = mustToken()
 	s.pin = mustPin()
@@ -99,20 +107,30 @@ func (s *Session) SetPinHash(salt, hash string) {
 func (s *Session) ExpiresAt() time.Time {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.created.Add(s.ttl)
+	sliding := s.created.Add(s.ttl)
+	if absolute := s.started.Add(maxLifetime); absolute.Before(sliding) {
+		return absolute
+	}
+	return sliding
 }
 
 func (s *Session) Expired() bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return time.Since(s.created) > s.ttl
+	return s.expiredLocked()
+}
+
+// expiredLocked is the one place both the sliding and the absolute deadline
+// are applied, so no caller can honour only half of the rule.
+func (s *Session) expiredLocked() bool {
+	return time.Since(s.created) > s.ttl || time.Since(s.started) > maxLifetime
 }
 
 func (s *Session) Authorize(token, pin string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if time.Since(s.created) > s.ttl {
+	if s.expiredLocked() {
 		return false
 	}
 
@@ -140,6 +158,7 @@ func (s *Session) Rotate() (string, string) {
 	s.pinSalt = ""
 	s.pinHash = ""
 	s.created = time.Now()
+	s.started = s.created
 	s.shared = nil
 	s.received = nil
 	return s.token, s.pin
@@ -154,6 +173,7 @@ func (s *Session) RotateToken() string {
 
 	s.token = mustToken()
 	s.created = time.Now()
+	s.started = s.created
 	s.shared = nil
 	s.received = nil
 	return s.token
@@ -213,7 +233,7 @@ func (s *Session) ClearReceived() {
 func (s *Session) KeepAlive() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if time.Since(s.created) > s.ttl {
+	if s.expiredLocked() {
 		return false
 	}
 	s.created = time.Now()
