@@ -5,6 +5,43 @@ semantic versioning.
 
 ## [Unreleased]
 
+## [1.3.3] - 2026-12-01
+
+### Added
+
+- **The hand-off ends when the phone says it does.** The drop page has a
+  **Finish** step, and the PC confirms it with a short toast over the page, so
+  nobody is left on a blank tab wondering whether the photos arrived.
+- **The fifth simultaneous upload waits and is then told to retry.** Four
+  batches are written at once; the next one gets a retryable answer instead of
+  turning every other transfer into a disk queue. A test holds the gate to it.
+- **A session token now expires twenty-four hours after it was created**, even
+  while it is being used: the sliding deadline alone let a page that polls
+  forever keep access.
+
+### Changed
+
+- **One photo at a time is the save flow.** The phone shows the original on
+  screen; **Save** hands that photo to the gallery and the next one appears.
+  Above twelve photos it is still one ZIP, with a link back to saving them one
+  at a time.
+- **The archive a phone receives carries the JPEG for HEIC**, never the
+  unreadable original, so a large iPhone batch opens on Android.
+- **The page moves the keyboard's focus with the view**, and its hint names the
+  gesture the device actually has instead of the iOS one on every phone.
+- **CI analyses the Windows-only code** with staticcheck under `GOOS=windows`,
+  and the hand-written ZIP writer has its own `node:test` suite.
+
+### Fixed
+
+- **A batch whose photos were all discarded no longer crashes the photo
+  route**: it answers 410, and a reload shows "Nothing left to save" instead of
+  a photo that does not exist.
+- **The Finish note says what Finish does** instead of promising that the code
+  disappears from the PC.
+- **The direct-link dialog explains a missing network connection** instead of
+  falling back to a generic failure.
+
 ## [1.3.2] - 2026-12-01
 
 ### Changed

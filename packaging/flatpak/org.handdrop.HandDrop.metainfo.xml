@@ -26,6 +26,11 @@
   </developer>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.3.3" date="2026-12-01">
+      <description>
+        <p>The phone saves one photo at a time and ends the hand-off with Finish; the PC confirms it. A batch above twelve photos is still one ZIP, now with a link back to the single-photo flow.</p>
+      </description>
+    </release>
     <release version="1.3.2" date="2026-12-01">
       <description>
         <p>The result of Check for updates is shown under the link that ran it instead of at the opposite corner of the footer.</p>
