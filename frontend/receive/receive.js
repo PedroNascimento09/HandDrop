@@ -155,6 +155,10 @@
     const img = document.createElement('img');
     img.alt = label;
     const url = URL.createObjectURL(file);
+    // createObjectURL answers a blob: URL of this document's own bytes.
+    // Refusing anything else keeps a future change from handing this element
+    // a remote address it would fetch instead.
+    if (!url.startsWith('blob:')) return;
     state.objects.push(url);
     img.src = url;
     figure.append(img);

@@ -189,8 +189,16 @@ func main() {
 	properties := readBoxes(raw, ipco.payload, ipco.end)
 	newIndex := len(properties) + 1
 
+	if angle > 3 {
+		fmt.Println("usage: heifedit <input> <output> <angle 0-3> [mirror 0-1]")
+		return
+	}
 	inserted := []byte{0, 0, 0, 9, 'i', 'r', 'o', 't', byte(angle)}
 	if mirror >= 0 {
+		if mirror > 1 {
+			fmt.Println("usage: heifedit <input> <output> <angle 0-3> [mirror 0-1]")
+			return
+		}
 		inserted = append(inserted, 0, 0, 0, 9, 'i', 'm', 'i', 'r', byte(mirror))
 		newIndex = len(properties) + 2
 	}
