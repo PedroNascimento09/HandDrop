@@ -89,12 +89,17 @@ func (c *Converter) resolve() *spec {
 }
 
 func (c *Converter) Available() bool {
-	return c.resolve() != nil
+	return nativeAvailable() || c.resolve() != nil
 }
 
 func (c *Converter) Name() string {
 	if trimmer := c.resolve(); trimmer != nil {
 		return trimmer.name
+	}
+	if nativeAvailable() {
+		// The Windows imaging stack decodes HEIF when the free HEIF Image
+		// Extension is installed; there is nothing to install or point at.
+		return "windows-imaging"
 	}
 	return ""
 }
@@ -104,6 +109,24 @@ func (c *Converter) ConvertHEIC(src, dst string) error {
 	// gated on a converter being installed (the tests and the tray use it).
 	var selected *spec
 	if c.run == nil {
+		// The operating system's own decoder comes first: on Windows it needs no
+		// extra download and it is what makes an iPhone photo show a thumbnail
+		// on a machine where heif-convert, magick and ffmpeg were never
+		// installed. A machine without the HEIF codec answers ErrUnavailable and
+		// falls through to the command-line tools below, unchanged.
+		if nativeAvailable() {
+			if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+				return err
+			}
+			if err := convertNative(src, dst); err == nil {
+				if err := validate(dst); err == nil {
+					return c.normalize(src, dst)
+				}
+				os.Remove(dst)
+			} else if !errors.Is(err, ErrUnavailable) {
+				os.Remove(dst)
+			}
+		}
 		selected = c.resolve()
 		if selected == nil {
 			return ErrUnavailable
