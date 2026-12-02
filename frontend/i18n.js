@@ -225,7 +225,11 @@
     [/^Save all (\d+) at once…$/, (m) => `Guardar os ${m[1]} de uma vez…`],
     [/^See all (\d+) (files|photos|videos|documents|archives)$/, (m) => `Ver os ${m[1]} ${({ files: 'ficheiros', photos: 'fotos', videos: 'vídeos', documents: 'documentos', archives: 'arquivos' })[m[2]]}`],
     [/^Send (\d+) (files|photos|videos|documents|archives)$/, (m) => `Enviar ${m[1]} ${({ files: 'ficheiros', photos: 'fotos', videos: 'vídeos', documents: 'documentos', archives: 'arquivos' })[m[2]]}`],
-    [/^(\d+) (photo|video|audio|document|archive|file)$/, (m) => `${m[1]} ${({ photo: m[1] === '1' ? 'foto' : 'fotos', video: m[1] === '1' ? 'vídeo' : 'vídeos', audio: 'áudio', document: m[1] === '1' ? 'documento' : 'documentos', archive: m[1] === '1' ? 'arquivo' : 'arquivos', file: m[1] === '1' ? 'ficheiro' : 'ficheiros' })[m[2]]}`],
+    [/^(\d+) (photos?|videos?|audios?|documents?|archives?|files?)$/, (m) => {
+      const one = m[1] === '1';
+      const kind = m[2].replace(/s$/, '');
+      return `${m[1]} ${({ photo: one ? 'foto' : 'fotos', video: one ? 'vídeo' : 'vídeos', audio: 'áudio', document: one ? 'documento' : 'documentos', archive: one ? 'arquivo' : 'arquivos', file: one ? 'ficheiro' : 'ficheiros' })[kind]}`;
+    }],
     [/^Sending in (\d+)… tap Send now, or choose different files to stop\.$/, (m) => `A enviar em ${m[1]}… toca em Enviar ou escolhe outros ficheiros para parar.`],
     [/^Switch to (dark|light) theme$/, (m) => m[1] === 'dark' ? 'Mudar para o tema escuro' : 'Mudar para o tema claro'],
     [/^(\d+) of 5 attempts left on this phone\.$/, (m) => `${m[1]} de 5 tentativas restantes neste telemóvel.`],
@@ -280,6 +284,15 @@
   // Count and name rules carry values a fixed key cannot. The regexes are
   // English (the source language); each catalogue supplies the sentence in its
   // own word order, with {1}, {2}, {3} standing for the captured parts.
+  const pluralRules = new Map();
+  const nounForm = (catalogue, key, count) => {
+    const forms = catalogue.nouns && catalogue.nouns[key];
+    if (!forms) return '';
+    if (!pluralRules.has(lang)) pluralRules.set(lang, new Intl.PluralRules(lang === 'pt' ? 'pt-PT' : lang));
+    const form = pluralRules.get(lang).select(Number(count));
+    return forms[form] || forms.other || forms.one || '';
+  };
+
   const fill = (template, match, catalogue) => template.replace(/\{(\d)\}/g, (whole, digit) => {
     const index = Number(digit);
     let value = match[index] == null ? '' : match[index];
@@ -290,8 +303,8 @@
         document: 'document', documents: 'document',
         archive: 'archive', archives: 'archive', try: 'try', tries: 'try',
       }[value];
-      if (noun && catalogue.nouns[noun]) {
-        value = catalogue.nouns[noun][match[1] === '1' ? 'one' : 'other'];
+      if (noun) {
+        value = nounForm(catalogue, noun, match[1]);
       }
     }
     if (index === 1 && catalogue.themes && catalogue.themes[value]) {
@@ -318,6 +331,12 @@
     for (let i = 0; i < RULES.length; i++) {
       const match = key.match(RULES[i][0]);
       if (!match) continue;
+      // A bare count ("5 files") takes the noun form the language uses after
+      // that number; the sentence templates have it baked in.
+      if (i === 22 && info().nouns && (info().nouns.file.few || info().nouns.file.many)) {
+        const out = `${match[1]} ${nounForm(info(), 'file', match[1])}`;
+        return value.replace(key, out);
+      }
       const out = info().rules && info().rules[i] ? fill(info().rules[i], match, info()) : '';
       if (out) return value.replace(key, out);
     }

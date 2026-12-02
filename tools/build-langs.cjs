@@ -54,6 +54,32 @@ const nouns = {
 };
 const themes = { dark: 'dark', light: 'light' };
 
+// Languages whose noun after a number has more than two forms. Machine
+// translation of the bare word cannot know them, so they are spelled out.
+const pluralOverrides = {
+  ru: {
+    file: { one: 'файл', few: 'файла', many: 'файлов' },
+    photo: { one: 'фото', few: 'фото', many: 'фото' },
+    document: { one: 'документ', few: 'документа', many: 'документов' },
+    archive: { one: 'архив', few: 'архива', many: 'архивов' },
+    try: { one: 'попытка', few: 'попытки', many: 'попыток' },
+  },
+  pl: {
+    file: { one: 'plik', few: 'pliki', many: 'plików' },
+    photo: { one: 'zdjęcie', few: 'zdjęcia', many: 'zdjęć' },
+    document: { one: 'dokument', few: 'dokumenty', many: 'dokumentów' },
+    archive: { one: 'archiwum', few: 'archiwa', many: 'archiwów' },
+    try: { one: 'próba', few: 'próby', many: 'prób' },
+  },
+  ar: {
+    file: { one: 'ملف', two: 'ملفان', few: 'ملفات', many: 'ملفًا', other: 'ملف' },
+    photo: { one: 'صورة', two: 'صورتان', few: 'صور', many: 'صورة', other: 'صورة' },
+    document: { one: 'مستند', two: 'مستندان', few: 'مستندات', many: 'مستندًا', other: 'مستند' },
+    archive: { one: 'أرشيف', two: 'أرشيفان', few: 'أرشيفات', many: 'أرشيفًا', other: 'أرشيف' },
+    try: { one: 'محاولة', two: 'محاولتان', few: 'محاولات', many: 'محاولة', other: 'محاولة' },
+  },
+};
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function translate(text, target, attempt = 0) {
@@ -126,6 +152,11 @@ async function pool(items, size, work) {
       console.log(code, 'rules done');
     }
     if (code === 'nl') dict['Open HandDrop'] = 'HandDrop openen';
+    if (pluralOverrides[code]) {
+      for (const [noun, forms] of Object.entries(pluralOverrides[code])) {
+        extra.nouns[noun] = { ...extra.nouns[noun], ...forms };
+      }
+    }
     languages[code] = { name, dir, dict, rules: extra.rules, nouns: extra.nouns, themes: extra.themes };
   }
 

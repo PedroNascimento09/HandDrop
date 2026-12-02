@@ -1161,8 +1161,16 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 
 	// One footer line across the pair: a version belongs at the bottom, not
 	// in a block of its own.
-	drawText(hdc, "HandDrop "+state.Version, rect{origin, footerY - 22, origin + 220, footerY - 2},
+	version := "HandDrop " + state.Version
+	versionWide := textWidth(hdc, version, w.fonts.small)
+	drawText(hdc, version, rect{origin, footerY - 22, origin + versionWide + 2, footerY - 2},
 		w.fonts.small, muted, dtSingleLine|dtVCenter|dtNoPrefix)
+	// The language sits beside the version: it is a preference, not a section,
+	// and the button shows the language's own name so it needs no translation.
+	language := uiLanguageName(state.Language)
+	languageWide := textWidth(hdc, language, w.fonts.smallBold)
+	w.textButton(hdc, "settings:language",
+		rect{origin + versionWide + 18, footerY - 24, origin + versionWide + 26 + languageWide, footerY}, language)
 	updWide := textWidth(hdc, "Check for updates", w.fonts.smallBold)
 	logWide := textWidth(hdc, "Open log", w.fonts.smallBold)
 	footerRight := origin + pair

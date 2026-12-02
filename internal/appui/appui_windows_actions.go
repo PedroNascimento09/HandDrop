@@ -263,6 +263,8 @@ func (w *Window) run(id string) {
 		w.receivedAction(strings.TrimPrefix(id, "received:open:"), false)
 	case strings.HasPrefix(id, "received:reveal:"):
 		w.receivedAction(strings.TrimPrefix(id, "received:reveal:"), true)
+	case id == "settings:language":
+		w.cycleLanguage()
 	case id == "received:history":
 		w.openHistory()
 	case id == "received:clear":
@@ -411,6 +413,30 @@ func (w *Window) stopHotspot() {
 // receivedAction opens or reveals one received photo without blocking the
 // paint thread. The file ID is escaped as one path segment, so names with
 // spaces, accents or punctuation never turn into extra route segments.
+// cycleLanguage moves to the next interface language and repaints the window
+// in place. The server saves the same choice for the next scanned phone.
+func (w *Window) cycleLanguage() {
+	current := w.snapshot().Language
+	if current == "" {
+		current = uiLanguage()
+	}
+	next := nextUILanguage(current)
+	go func() {
+		// Save first, then repaint: a state poll that lands in between must
+		// not put the old language back on screen for a frame.
+		if _, err := w.post("/api/language", map[string]string{"language": next}); err != nil {
+			w.setError(err.Error())
+			w.repaint()
+			return
+		}
+		setUILanguage(next)
+		w.mu.Lock()
+		w.state.Language = next
+		w.mu.Unlock()
+		w.repaint()
+	}()
+}
+
 // openHistory opens the loopback page that lists what arrived and carries the
 // language selector. It is the one place the PC chooses the language a phone
 // receives, so the window must be able to reach it without typing a URL.

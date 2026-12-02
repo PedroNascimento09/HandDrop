@@ -129,11 +129,18 @@ func Default() Config {
 // languages are the interface languages the phone pages ship. The web
 // catalogue is the source of the list; this one guards the local endpoint and
 // keeps a corrupted config from handing the phone a code it cannot render.
-var languages = map[string]bool{
-	"en": true, "pt": true, "es": true, "fr": true, "de": true, "it": true,
-	"nl": true, "pl": true, "ru": true, "tr": true, "ar": true, "hi": true,
-	"ja": true, "ko": true, "zh-CN": true,
+var LanguageCodes = []string{
+	"en", "pt", "es", "fr", "de", "it", "nl", "pl",
+	"ru", "tr", "ar", "hi", "ja", "ko", "zh-CN",
 }
+
+var languages = func() map[string]bool {
+	known := make(map[string]bool, len(LanguageCodes))
+	for _, code := range LanguageCodes {
+		known[code] = true
+	}
+	return known
+}()
 
 // ValidLanguage reports whether code names a shipped phone language.
 func ValidLanguage(code string) bool { return languages[code] }

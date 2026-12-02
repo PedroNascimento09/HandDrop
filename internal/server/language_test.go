@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -31,6 +32,11 @@ func TestLanguageEndpointIsLocalAndFeedsTheNextPhone(t *testing.T) {
 	phone := h.request(http.MethodGet, "/health", nil, map[string]string{"Accept-Language": "pt-BR"})
 	if cookie := cookieNamed(phone.Result().Cookies(), "hd_lang"); cookie == nil || cookie.Value != "de" {
 		t.Fatalf("phone cookie = %v", phone.Result().Cookies())
+	}
+
+	state := h.local(http.MethodGet, "/api/state", nil, nil)
+	if state.Code != http.StatusOK || !strings.Contains(state.Body.String(), `"language":"de"`) {
+		t.Fatalf("state does not carry the language: %s", state.Body.String())
 	}
 }
 

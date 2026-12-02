@@ -23,6 +23,10 @@ semantic versioning.
 - **Save all at once.** Where the browser can share several files, one tap sends
   the whole batch to the share sheet (Files, Photos, Drive) with the ZIP one row
   below for everything else.
+- **The native window speaks the fifteen languages too.** A button beside the
+  version cycles the catalogues and repaints every label in place; the choice is
+  the one a scanned phone opens in. Relative times and "Sending 3 files…" take
+  the language's plural rules, and the brand survives every catalogue.
 - **Quinze línguas, trocadas sem recarregar.** Inglês, português, espanhol,
   francês, alemão, italiano, neerlandês, polaco, russo, turco, árabe, hindi,
   japonês, coreano e chinês, com o mesmo catálogo em todas as páginas. A língua
@@ -80,6 +84,10 @@ semantic versioning.
   the page.
 
 ### Fixed
+
+- **Plural forms and the product name.** Russian, Polish and Arabic titles now
+  read "3 файла", "3 pliki" and "3 ملفات" instead of one plural for every count,
+  "3 photos" titles match the count rule, and "HandDrop" is never translated.
 
 - **The Windows Send button offered only photos and videos.** The dialog now
   opens on Any file, with Photos, Documents and Archives one filter away.

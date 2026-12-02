@@ -550,6 +550,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	s.cfgMu.RLock()
 	hotkey, receiveHotkey := s.cfg.Hotkey, s.cfg.ReceiveHotkey
 	theme := s.cfg.Theme
+	language := s.cfg.Language
 	lastPane := s.cfg.LastPane
 	paused := s.cfg.Paused
 	onboarded := s.cfg.Onboarded
@@ -572,6 +573,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		"hotkey":         hotkey,
 		"receive_hotkey": receiveHotkey,
 		"theme":          theme,
+		"language":       language,
 		"last_pane":      lastPane,
 		"paused":         paused,
 		"onboarded":      onboarded,

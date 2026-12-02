@@ -344,6 +344,7 @@ type snapshot struct {
 	SecurityMode  bool          `json:"security_mode"`
 	ReceiveZip    bool          `json:"receive_zip"`
 	Theme         string        `json:"theme"`
+	Language      string        `json:"language"`
 	LastPane      string        `json:"last_pane"`
 	Paused        bool          `json:"paused"`
 	Onboarded     bool          `json:"onboarded"`
@@ -1262,6 +1263,9 @@ func (w *Window) fetch() bool {
 		w.updatePrompt = true
 		changed = true
 	}
+	if setUILanguage(next.Language) {
+		changed = true
+	}
 	dirty := changed || !sameSnapshot(w.state, next)
 	receivedChanged := !reflect.DeepEqual(w.state.Received, next.Received)
 	if next.URL != w.state.URL || next.Hotspot.Address != w.state.Hotspot.Address {
@@ -1291,7 +1295,7 @@ func (w *Window) fetch() bool {
 // carries timestamps that change every poll; repainting for those would defeat
 // the point of skipping frames.
 func sameSnapshot(a, b snapshot) bool {
-	if a.PC != b.PC || a.Version != b.Version || a.Err != b.Err {
+	if a.PC != b.PC || a.Version != b.Version || a.Err != b.Err || a.Language != b.Language {
 		return false
 	}
 	if a.PinSet != b.PinSet || a.SecurityMode != b.SecurityMode || a.ReceiveZip != b.ReceiveZip {

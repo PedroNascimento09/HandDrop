@@ -33,6 +33,7 @@ func drawMixed(hdc uintptr, box rect, _ syscall.Handle, parts []piece) {
 // the glyphs are already cut at the display's real size.
 
 func textWidth(hdc uintptr, text string, font syscall.Handle) int32 {
+	text = translateUI(text)
 	if text == "" || font == 0 {
 		return 0
 	}
@@ -58,6 +59,7 @@ func textWidth(hdc uintptr, text string, font syscall.Handle) int32 {
 }
 
 func drawText(hdc uintptr, text string, box rect, font syscall.Handle, color, flags uintptr) {
+	text = translateUI(text)
 	if text == "" || font == 0 {
 		return
 	}

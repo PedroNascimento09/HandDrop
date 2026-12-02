@@ -1481,11 +1481,15 @@ window.HandDropLangs = {
   "nouns": {
    "file": {
     "one": "plik",
-    "other": "akta"
+    "other": "akta",
+    "few": "pliki",
+    "many": "plików"
    },
    "photo": {
     "one": "zdjęcie",
-    "other": "zdjęcia"
+    "other": "zdjęcia",
+    "few": "zdjęcia",
+    "many": "zdjęć"
    },
    "video": {
     "one": "wideo",
@@ -1497,15 +1501,21 @@ window.HandDropLangs = {
    },
    "document": {
     "one": "dokument",
-    "other": "dokumenty"
+    "other": "dokumenty",
+    "few": "dokumenty",
+    "many": "dokumentów"
    },
    "archive": {
     "one": "archiwum",
-    "other": "archiwa"
+    "other": "archiwa",
+    "few": "archiwa",
+    "many": "archiwów"
    },
    "try": {
-    "one": "próbować",
-    "other": "próbuje"
+    "one": "próba",
+    "other": "próbuje",
+    "few": "próby",
+    "many": "prób"
    }
   },
   "themes": {
@@ -1733,11 +1743,15 @@ window.HandDropLangs = {
   "nouns": {
    "file": {
     "one": "файл",
-    "other": "файлы"
+    "other": "файлы",
+    "few": "файла",
+    "many": "файлов"
    },
    "photo": {
     "one": "фото",
-    "other": "фотографии"
+    "other": "фотографии",
+    "few": "фото",
+    "many": "фото"
    },
    "video": {
     "one": "видео",
@@ -1749,15 +1763,21 @@ window.HandDropLangs = {
    },
    "document": {
     "one": "документ",
-    "other": "документы"
+    "other": "документы",
+    "few": "документа",
+    "many": "документов"
    },
    "archive": {
     "one": "архив",
-    "other": "архивы"
+    "other": "архивы",
+    "few": "архива",
+    "many": "архивов"
    },
    "try": {
-    "one": "пытаться",
-    "other": "пытается"
+    "one": "попытка",
+    "other": "пытается",
+    "few": "попытки",
+    "many": "попыток"
    }
   },
   "themes": {
@@ -2237,11 +2257,17 @@ window.HandDropLangs = {
   "nouns": {
    "file": {
     "one": "ملف",
-    "other": "ملفات"
+    "other": "ملف",
+    "two": "ملفان",
+    "few": "ملفات",
+    "many": "ملفًا"
    },
    "photo": {
     "one": "صورة",
-    "other": "صور"
+    "other": "صورة",
+    "two": "صورتان",
+    "few": "صور",
+    "many": "صورة"
    },
    "video": {
     "one": "فيديو",
@@ -2252,16 +2278,25 @@ window.HandDropLangs = {
     "other": "صوتي"
    },
    "document": {
-    "one": "وثيقة",
-    "other": "وثائق"
+    "one": "مستند",
+    "other": "مستند",
+    "two": "مستندان",
+    "few": "مستندات",
+    "many": "مستندًا"
    },
    "archive": {
     "one": "أرشيف",
-    "other": "أرشيف"
+    "other": "أرشيف",
+    "two": "أرشيفان",
+    "few": "أرشيفات",
+    "many": "أرشيفًا"
    },
    "try": {
-    "one": "يحاول",
-    "other": "يحاول"
+    "one": "محاولة",
+    "other": "محاولة",
+    "two": "محاولتان",
+    "few": "محاولات",
+    "many": "محاولة"
    }
   },
   "themes": {

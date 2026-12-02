@@ -94,3 +94,22 @@ test('a folder upload keeps its tree and reaches the on-disk history', async ({ 
   expect(entry.rel).toBe(`Pasta ${stamp}/sub/nota.txt`);
   expect(entry.exists).toBe(true);
 });
+
+test('Arabic fits a phone screen and switching back restores LTR', async ({ browser, request }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await context.addCookies([{ name: 'hd_lang', value: 'ar', url: baseURL }]);
+  const page = await context.newPage();
+  const created = await request.post('/api/receive', { data: { folder: received } });
+  const { id } = await created.json();
+  await page.goto(`/r/${id}`);
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  await expect(page.locator('#pick h1')).toHaveText('إرسال الملفات');
+  await expect(page.locator('.brand .name')).toHaveText('HandDrop');
+  await expect(page.locator('.langSelect')).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+  await page.selectOption('.langSelect', 'en');
+  await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
+  await expect(page.locator('#pick h1')).toHaveText('Send files');
+  await context.close();
+});
