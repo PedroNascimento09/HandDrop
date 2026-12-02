@@ -86,30 +86,26 @@ func checkAt(ctx context.Context, client *http.Client, current, apiURL string) (
 	if client == nil {
 		client = &http.Client{Timeout: 15 * time.Second}
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
+	published, err := fetchRelease(ctx, client, apiURL)
 	if err != nil {
 		return nil, err
 	}
-	request.Header.Set("Accept", "application/vnd.github+json")
-	request.Header.Set("User-Agent", "HandDrop updater")
-	response, err := client.Do(request)
-	if err != nil {
-		return nil, err
-	}
-	defer response.Body.Close()
-	if response.StatusCode == http.StatusNotFound {
+	if published == nil {
 		return &Info{Current: normalize(current)}, nil
 	}
-	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("release check returned %s", response.Status)
-	}
-
-	var published release
-	if err := json.NewDecoder(io.LimitReader(response.Body, maxRelease)).Decode(&published); err != nil {
-		return nil, err
-	}
 	version := normalize(published.TagName)
-	if version == "" || Compare(version, current) <= 0 {
+	if version == "" {
+		return &Info{Current: normalize(current)}, nil
+	}
+	// A release with a lower number can still be the newest one when the
+	// project deliberately moves to another version line. GitHub's "latest"
+	// endpoint is the owner's choice; the publication date breaks the tie
+	// without inventing an order between 1.3.3 and 0.1.4. Higher numbers never
+	// pay for this lookup, so ordinary updates keep one request.
+	if Compare(version, current) == 0 {
+		return &Info{Current: normalize(current)}, nil
+	}
+	if Compare(version, current) < 0 && !publishedAfterCurrent(ctx, client, apiURL, current, published.PublishedAt) {
 		return &Info{Current: normalize(current)}, nil
 	}
 
@@ -140,6 +136,51 @@ func checkAt(ctx context.Context, client *http.Client, current, apiURL string) (
 		info.Version = ""
 	}
 	return info, nil
+}
+
+// fetchRelease reads one release endpoint. A missing release is not an error:
+// a local build can carry a fourth number that has no tag, and the updater
+// must then fall back to the ordinary number comparison.
+func fetchRelease(ctx context.Context, client *http.Client, endpoint string) (*release, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("Accept", "application/vnd.github+json")
+	request.Header.Set("User-Agent", "HandDrop updater")
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode == http.StatusNotFound {
+		return nil, nil
+	}
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("release check returned %s", response.Status)
+	}
+	var published release
+	if err := json.NewDecoder(io.LimitReader(response.Body, maxRelease)).Decode(&published); err != nil {
+		return nil, err
+	}
+	return &published, nil
+}
+
+// publishedAfterCurrent reports whether the latest release was published after
+// the release the running build came from. It is only consulted when the
+// latest tag is numerically lower, so a normal upgrade never makes the extra
+// request. Any failure is quiet: the safer answer is "no override".
+func publishedAfterCurrent(ctx context.Context, client *http.Client, apiURL, current string, latest time.Time) bool {
+	current = normalize(current)
+	if current == "" || latest.IsZero() {
+		return false
+	}
+	endpoint := strings.TrimSuffix(apiURL, "/latest") + "/tags/v" + url.PathEscape(current)
+	published, err := fetchRelease(ctx, client, endpoint)
+	if err != nil || published == nil || published.PublishedAt.IsZero() {
+		return false
+	}
+	return latest.After(published.PublishedAt)
 }
 
 // Compare orders dotted numeric versions. A release tag may start with v.
