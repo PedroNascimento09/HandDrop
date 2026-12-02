@@ -581,7 +581,9 @@
         media.src = imageUrl(file);
         if (kind === 'video') media.playsInline = true;
         media.addEventListener('error', () => {
-          media.remove();
+          // A codec the phone cannot decode still has a Save button; show the
+          // card instead of a black rectangle, once.
+          stage.textContent = '';
           stage.append(stageCard(file));
         });
         stage.append(media);
