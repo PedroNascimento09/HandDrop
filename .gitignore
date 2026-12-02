@@ -18,15 +18,14 @@ bin/
 /docs/screenshots/hot/
 /internal/appui/screenshots/
 
-# Working notes kept on this machine only: the plan, the change and audit log,
-# the launch guide and the release checklist describe how the work was done,
-# not the product. They stay in the working tree and are never published.
-PLANO.md
-docs/melhorias.md
+# Working notes kept on this machine only: the change and audit log, the launch
+# guide and the release checklist describe how the work was done, not the
+# product. They stay in the working tree and are never published.
+docs/improvements.md
 docs/visual-inventory.md
-docs/lancamento.md
+docs/launch.md
 docs/release-checklist.md
-docs/alternativas.md
+docs/alternatives.md
 scripts/watch-screenshots.sh
 scripts/watch-screenshots.ps1
 

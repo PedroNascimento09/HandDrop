@@ -202,9 +202,9 @@ The installer is written to `dist/handdrop-setup_1.2.9.1_windows_amd64.exe` and 
 | [Changelog](CHANGELOG.md) | Every release, in order |
 | [Verifying a download](docs/verifying-a-download.md) | Hash, signature and build provenance, and what each one proves |
 | [Code signing](docs/code-signing.md) | The free SignPath Foundation route, and where it stands |
-| [Saving to the gallery](docs/guardar-na-galeria.md) | Where a received photo lands on the phone, and how to keep the original |
-| [Terminal sending](docs/enviar-via-terminal.md) | The `curl` equivalent of a send |
-| [iPhone shortcut](docs/atalho-iphone.md) | A free Shortcuts workflow, no paid signing |
+| [Saving to the gallery](docs/saving-to-the-gallery.md) | Where a received photo lands on the phone, and how to keep the original |
+| [Terminal sending](docs/sending-from-a-terminal.md) | The `curl` equivalent of a send |
+| [iPhone shortcut](docs/iphone-shortcut.md) | A free Shortcuts workflow, no paid signing |
 
 ## License
 
