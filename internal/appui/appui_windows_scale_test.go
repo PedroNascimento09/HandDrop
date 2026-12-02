@@ -217,7 +217,7 @@ func TestTheAuditIsRecording(t *testing.T) {
 		}
 	}
 	send := proofFrame(t, proofWindow(paneSend, false), 1000, 680, 1)
-	if !strings.Contains(fmt.Sprint(send.audit.texts), "Received photos") {
+	if !strings.Contains(fmt.Sprint(send.audit.texts), "Received files") {
 		t.Fatal("the Send pane never drew the arrivals heading")
 	}
 	ids := map[string]bool{}

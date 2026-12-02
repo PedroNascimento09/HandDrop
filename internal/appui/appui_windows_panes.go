@@ -621,7 +621,7 @@ func (w *Window) saveCard(hdc uintptr, box rect, state snapshot, pause pauseStat
 		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 }
 
-// arrivals is the "Received photos" card. Every row reserves its thumbnail,
+// arrivals is the "Received files" card. Every row reserves its thumbnail,
 // name and two actions before the image arrives, so new previews never shove
 // the list around. The card scrolls by whole rows, which keeps the crop and
 // the action hitboxes aligned at every display scale.
@@ -660,7 +660,7 @@ func (w *Window) arrivals(hdc uintptr, box rect, state snapshot) {
 		// and how much disk they took.
 		count = fmt.Sprintf("  ·  %d  ·  %s", len(state.Received), humanSize(total))
 	}
-	title := "Received photos" + count
+	title := "Received files" + count
 	titleWidth := textWidth(hdc, title, w.fonts.mid)
 
 	// The actions are measured before the title gets its box. A fixed reserve
