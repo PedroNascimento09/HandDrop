@@ -9,9 +9,9 @@ ReleaseDate: 2026-12-02
 Installers:
   - Architecture: x64
     InstallerUrl: https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.4/handdrop-setup_0.1.4_windows_amd64.exe
-    InstallerSha256: 0000000000000000000000000000000000000000000000000000000000000000
+    InstallerSha256: b0dfd41dfe1294b6f0cdbd9427aa4f21b0f4a435a3ea554341e5b2bcad60992d
   - Architecture: arm64
     InstallerUrl: https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.4/handdrop-setup_0.1.4_windows_arm64.exe
-    InstallerSha256: 0000000000000000000000000000000000000000000000000000000000000000
+    InstallerSha256: 1b8e439cda014b520bfc641fc15988764d7fac4d06fb6183d5dc48fccc700835
 ManifestType: installer
 ManifestVersion: 1.6.0
