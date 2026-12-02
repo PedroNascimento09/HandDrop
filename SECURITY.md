@@ -63,6 +63,13 @@ Get-AuthenticodeSignature .\handdrop-setup_<version>_windows_<arch>.exe | Format
 signature was stripped, so treat an unexpected `NotSigned` as a reason to
 download again from the release page rather than a warning to click through.
 
+The in-app update path checks the installer twice. It compares the SHA-256 with
+the release's `installer-checksums.txt`, and on Windows it also asks
+`WinVerifyTrust` whether the signature is trusted; a signature that exists but
+does not verify aborts the update before the installer starts. Because current
+builds are unsigned, an update from these releases still rests on the checksum,
+which is why the release page is the only supported source for an update.
+
 Hashes and build-provenance attestations cover the bytes even while a release
 is unsigned; `scripts/verify-download.ps1` checks all three signals at once and
 [docs/verifying-a-download.md](docs/verifying-a-download.md) explains what each

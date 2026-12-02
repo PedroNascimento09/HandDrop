@@ -296,6 +296,21 @@ func Apply(ctx context.Context, client *http.Client, info *Info, directory strin
 	return Launch(installer)
 }
 
+// signatureCheck is a variable so a test can prove the policy without a
+// signed installer on disk.
+var signatureCheck = signatureState
+
+// checkInstallerSignature refuses a file whose signature exists but does not
+// verify. An unsigned build passes: the published builds are unsigned today
+// and the checksum from the release is the documented guarantee, as
+// SECURITY.md states. A signed build gets the second answer for free.
+func checkInstallerSignature(path string) error {
+	if err := signatureCheck(path); err != nil {
+		return fmt.Errorf("the installer signature is not valid: %w", err)
+	}
+	return nil
+}
+
 // Launch starts the verified installer in silent restart mode. The installer
 // closes the running window and relaunches the new build through /RELAUNCH.
 func Launch(installer string) error {
@@ -304,6 +319,9 @@ func Launch(installer string) error {
 	}
 	if _, err := os.Stat(installer); err != nil {
 		return fmt.Errorf("the prepared installer is missing: %w", err)
+	}
+	if err := checkInstallerSignature(installer); err != nil {
+		return err
 	}
 	command := exec.Command(installer,
 		"/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/RELAUNCH")
