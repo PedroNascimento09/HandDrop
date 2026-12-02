@@ -29,6 +29,9 @@ import (
 // handleDropCreate is the tray's path: one screenshot, one link. It answers
 // with the URL the popup turns into a QR code.
 func (s *Server) handleDropCreate(w http.ResponseWriter, r *http.Request) {
+	if s.pauseRefuses(w) {
+		return
+	}
 	if rejectBodyTooLarge(w, r) {
 		return
 	}

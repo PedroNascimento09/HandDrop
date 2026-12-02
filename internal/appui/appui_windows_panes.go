@@ -178,6 +178,9 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, drop *drop, cod
 		view.label = "READY · DIRECT LINK"
 		view.detail = "Join " + state.Hotspot.SSID + ", then scan."
 	}
+	// The code is what people want bigger; clicking it is the shortest path to
+	// a maximised window, and the same click brings the window back.
+	w.hit("win:max", code4)
 	w.connectionStrip(hdc, rect{card.left + pad, code4.bottom + 12, card.right - pad, code4.bottom + 60}, view)
 	hint := dropConnectionHint(drop)
 	drawText(hdc, hint, rect{card.left + pad, card.bottom - 30, card.right - pad, card.bottom - 10},
@@ -903,7 +906,7 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot) {
 	// window is taller than the two columns need, the block is centred in the
 	// room above the footer instead of leaving a band of empty paper under it.
 	room := box.bottom - box.top
-	const settingsBlock int32 = 500
+	const settingsBlock int32 = 566
 	shift := int32(0)
 	// Only real spare room earns the shift: on a short window the block is
 	// taller than the estimate above, and pushing it down put the PIN row
@@ -938,6 +941,20 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot) {
 	drawText(hdc, shortenMiddle(state.ReceiveFolder, 52), rect{left, y + 24, right, y + 46}, w.fonts.small, muted,
 		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 	y += 58
+
+	// A pause switch sits between what leaves and what arrives: it is the one
+	// setting that changes the other person's experience, not just yours.
+	pauseSwitch := rect{right - 76, y + 3, right, y + 31}
+	drawText(hdc, "Pause transfers", rect{left, y, pauseSwitch.left - 12, y + 30}, w.fonts.body, ink,
+		dtSingleLine|dtVCenter|dtNoPrefix)
+	w.switchButton(hdc, "settings:pause", pauseSwitch, state.Paused)
+	pauseHint := "Refuse new batches until you turn this off."
+	if state.Paused {
+		pauseHint = "New batches are refused. Codes already open keep working."
+	}
+	drawText(hdc, pauseHint, rect{left, y + 32, right, y + 52}, w.fonts.small, muted,
+		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+	y += 66
 
 	zipSwitch := rect{right - 76, y + 3, right, y + 31}
 	drawText(hdc, "One ZIP file", rect{left, y, zipSwitch.left - 12, y + 30}, w.fonts.body, ink,

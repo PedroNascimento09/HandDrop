@@ -35,6 +35,7 @@ import (
 
 const (
 	wmClose            = 0x0010
+	wmDropFiles        = 0x0233
 	wmDestroy          = 0x0002
 	wmEraseBkgnd       = 0x0014
 	wmHotkey           = 0x0312
@@ -222,7 +223,9 @@ var (
 	procMoveToEx  = gdi32.NewProc("MoveToEx")
 	procLineTo    = gdi32.NewProc("LineTo")
 
-	procDragQueryFileW = shell32.NewProc("DragQueryFileW")
+	procDragAcceptFiles = shell32.NewProc("DragAcceptFiles")
+	procDragQueryFileW  = shell32.NewProc("DragQueryFileW")
+	procDragFinish      = shell32.NewProc("DragFinish")
 
 	procShellNotifyIcon = shell32.NewProc("Shell_NotifyIconW")
 	procShellExecuteW   = shell32.NewProc("ShellExecuteW")
@@ -510,7 +513,10 @@ func pump() {
 		uintptr(unsafe.Pointer(className)),
 		uintptr(unsafe.Pointer(title)),
 		0, 0, 0, 0, 0,
-		hwndMessage, 0,
+		// A hidden top-level window, not a message-only one: only the former
+		// receives the shell's WM_DROPFILES when files are dropped on the tray
+		// icon. It is never shown, so it stays out of the taskbar and Alt-Tab.
+		0, 0,
 		instance,
 		0,
 	)
@@ -525,6 +531,7 @@ func pump() {
 	stateMu.Unlock()
 
 	addTrayIcon(window)
+	procDragAcceptFiles.Call(uintptr(window), 1)
 	procSetTimer.Call(uintptr(window), phoneTimerID, phonePollEvery, 0)
 
 	// A restart can land while the previous instance is still letting go of
@@ -600,6 +607,16 @@ func windowProc(handle syscall.Handle, message uint32, wParam, lParam uintptr) u
 
 	case wmAppHotkeysPaused:
 		setHotkeysPaused(handle, wParam != 0)
+		return 0
+
+	case wmDropFiles:
+		if wParam != 0 {
+			paths := droppedPaths(syscall.Handle(wParam))
+			procDragFinish.Call(wParam)
+			if drop := fileDropper; drop != nil && len(paths) > 0 {
+				go drop(paths)
+			}
+		}
 		return 0
 
 	case wmClose:
@@ -801,6 +818,12 @@ func SetOpener(open func() bool) { opener = open }
 var quitter func()
 
 func SetQuitter(quit func()) { quitter = quit }
+
+// fileDropper carries files dropped on the tray icon into the app window,
+// which owns expanding folders and starting the batch.
+var fileDropper func([]string)
+
+func SetFileDropper(drop func([]string)) { fileDropper = drop }
 
 func openWindow() {
 	if opener != nil && opener() {
@@ -1292,6 +1315,23 @@ func isPNG(data []byte) bool {
 	return len(data) >= 8 &&
 		data[0] == 0x89 && data[1] == 0x50 && data[2] == 0x4e && data[3] == 0x47 &&
 		data[4] == 0x0d && data[5] == 0x0a && data[6] == 0x1a && data[7] == 0x0a
+}
+
+// droppedPaths reads the files out of an HDROP. The window that took the drop
+// still owns the handle and has to DragFinish it.
+func droppedPaths(handle syscall.Handle) []string {
+	count, _, _ := procDragQueryFileW.Call(uintptr(handle), ^uintptr(0), 0, 0)
+	paths := make([]string, 0, count)
+	for index := uintptr(0); index < count; index++ {
+		length, _, _ := procDragQueryFileW.Call(uintptr(handle), index, 0, 0)
+		if length == 0 || length > 32767 {
+			continue
+		}
+		buf := make([]uint16, length+1)
+		procDragQueryFileW.Call(uintptr(handle), index, uintptr(unsafe.Pointer(&buf[0])), uintptr(length+1))
+		paths = append(paths, syscall.UTF16ToString(buf))
+	}
+	return paths
 }
 
 // hdropPhotos reads every file in an Explorer selection. The bytes go

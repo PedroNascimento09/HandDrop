@@ -16,6 +16,9 @@ import (
 )
 
 func (s *Server) handleShareUpload(w http.ResponseWriter, r *http.Request) {
+	if s.pauseRefuses(w) {
+		return
+	}
 	if rejectBodyTooLarge(w, r) {
 		return
 	}

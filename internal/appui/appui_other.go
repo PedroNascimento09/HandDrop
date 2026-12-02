@@ -31,6 +31,9 @@ func (w *Window) Closed() <-chan struct{} { return nil }
 // Close does nothing.
 func (w *Window) Close() {}
 
+// AcceptFiles does nothing where there is no window.
+func AcceptFiles([]string) {}
+
 // Activate reports that there is no window to bring forward.
 func Activate() bool { return false }
 

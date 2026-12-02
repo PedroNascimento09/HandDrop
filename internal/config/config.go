@@ -31,6 +31,15 @@ type Config struct {
 	DropMinutes    int    `json:"drop_minutes"`
 	RememberDays   int    `json:"remember_days"`
 	DeviceName     string `json:"device_name"`
+	// LastPane is the tab the window opens on: "send", "receive" or
+	// "settings". It is a convenience, not a mode.
+	LastPane string `json:"last_pane"`
+	// Paused refuses new batches without closing the app or spending the
+	// links already open. A hand-off that is under way keeps working.
+	Paused bool `json:"paused"`
+	// Onboarded records that the first-run hint was shown, so it never
+	// becomes a permanent banner.
+	Onboarded bool `json:"onboarded"`
 	// Theme is the desktop window's palette, mirrored by the phone pages so
 	// the hand-off opens in the same light or dark room as the PC.
 	Theme string `json:"theme"`
@@ -55,6 +64,33 @@ type Config struct {
 	SecurityPINSalt string `json:"security_pin_salt,omitempty"`
 }
 
+// defaultDeviceName is what a phone sees in its own hand-off page. "HandDrop"
+// was the same name on every computer, which makes two PCs in one room
+// indistinguishable; the computer's own name is what people already call it.
+func defaultDeviceName() string {
+	host, err := os.Hostname()
+	if err != nil {
+		return "HandDrop"
+	}
+	return deviceNameFrom(host)
+}
+
+// deviceNameFrom keeps the part of a computer name a person would say out
+// loud: the NetBIOS-style head, without the DNS domain, trimmed and bounded.
+func deviceNameFrom(host string) string {
+	if dot := strings.IndexByte(host, '.'); dot > 0 {
+		host = host[:dot]
+	}
+	host = strings.TrimSpace(host)
+	if host == "" || host == "." {
+		return "HandDrop"
+	}
+	if runes := []rune(host); len(runes) > 32 {
+		host = string(runes[:32])
+	}
+	return host
+}
+
 func Default() Config {
 	destination := ""
 	if home, err := os.UserHomeDir(); err == nil {
@@ -69,7 +105,8 @@ func Default() Config {
 		SessionMinutes: 10,
 		DropMinutes:    5,
 		RememberDays:   30,
-		DeviceName:     "HandDrop",
+		DeviceName:     defaultDeviceName(),
+		LastPane:       "send",
 		Theme:          "light",
 		SecurityMode:   false,
 		ReceiveZip:     false,
@@ -233,6 +270,11 @@ func (c Config) Normalize() Config {
 	}
 	if c.Theme != "dark" {
 		c.Theme = d.Theme
+	}
+	switch c.LastPane {
+	case "send", "receive", "settings":
+	default:
+		c.LastPane = d.LastPane
 	}
 	if c.Destination == "" {
 		c.Destination = d.Destination

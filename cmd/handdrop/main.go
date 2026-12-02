@@ -278,6 +278,7 @@ func runServe(args []string) {
 		defer win.Close()
 		native.SetOpener(appui.Activate)
 		native.SetQuitter(win.Close)
+		native.SetFileDropper(appui.AcceptFiles)
 	}
 
 	go handler.WatchUpdates(ctx)

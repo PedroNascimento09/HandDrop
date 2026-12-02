@@ -29,6 +29,9 @@ import (
 // handleReceiveCreate is the PC's receive door: a fresh, one-use code that
 // opens the picker on a phone. It is loopback-only because only the PC asks.
 func (s *Server) handleReceiveCreate(w http.ResponseWriter, r *http.Request) {
+	if s.pauseRefuses(w) {
+		return
+	}
 	s.sweep()
 
 	var body struct {
@@ -581,6 +584,9 @@ func (s *Server) handleReceivePageState(w http.ResponseWriter, r *http.Request) 
 // user's chosen folder yet: the PC reviews the batch and chooses Save/Not now
 // (and a folder or ZIP) before anything is committed.
 func (s *Server) handleReceiveSend(w http.ResponseWriter, r *http.Request) {
+	if s.pauseRefuses(w) {
+		return
+	}
 	if rejectBodyTooLarge(w, r) {
 		return
 	}

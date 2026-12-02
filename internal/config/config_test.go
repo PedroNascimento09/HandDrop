@@ -62,6 +62,7 @@ func TestNormalizeKeepsValidValues(t *testing.T) {
 		DropMinutes:    5,
 		RememberDays:   7,
 		DeviceName:     "Portatil",
+		LastPane:       "receive",
 		Theme:          "dark",
 	}
 

@@ -231,7 +231,12 @@ type Window struct {
 	// paints the light room even though the user saved dark.
 	theme string
 	pane  pane
-	pin   string
+	// paneRestored applies the saved tab once, on the first state response.
+	// After that the person's clicks are the only thing that moves it.
+	paneRestored bool
+	// welcomeShown keeps the first-run hint from becoming a permanent banner.
+	welcomeShown bool
+	pin          string
 	// pinEditing shows the six-box PIN editor; the row that opens it is the
 	// only thing visible while it is closed. pinInvalid turns the editor red
 	// when the PIN was asked for and is not six digits yet.
@@ -316,6 +321,9 @@ type snapshot struct {
 	SecurityMode  bool          `json:"security_mode"`
 	ReceiveZip    bool          `json:"receive_zip"`
 	Theme         string        `json:"theme"`
+	LastPane      string        `json:"last_pane"`
+	Paused        bool          `json:"paused"`
+	Onboarded     bool          `json:"onboarded"`
 	Address       string        `json:"address"`
 	URL           string        `json:"url"`
 	Folder        string        `json:"folder"`
@@ -1036,6 +1044,7 @@ func (w *Window) fetch() bool {
 	}
 	next.At = time.Now()
 
+	welcome := ""
 	w.mu.Lock()
 	// A failed or partial state response must not erase the saved room. The
 	// fallback is the theme this window started with, or the last good one.
@@ -1046,6 +1055,26 @@ func (w *Window) fetch() bool {
 		next.Theme = "light"
 	}
 	w.theme = next.Theme
+	if !w.paneRestored && next.LastPane != "" {
+		switch next.LastPane {
+		case "receive":
+			w.pane = paneReceive
+		case "settings":
+			w.pane = paneSettings
+		default:
+			w.pane = paneSend
+		}
+		w.paneRestored = true
+		changed = true
+	}
+	if !w.welcomeShown && !next.Onboarded {
+		w.welcomeShown = true
+		hotkey := next.Hotkey
+		if hotkey == "" {
+			hotkey = "the hotkey"
+		}
+		welcome = "Pick photos with " + hotkey + " — the QR appears right here."
+	}
 	if w.noteBaseChange(next.URL) {
 		changed = true
 	}
@@ -1081,6 +1110,10 @@ func (w *Window) fetch() bool {
 	sendID, receiveID := w.openCodeIDs()
 	w.mu.Unlock()
 
+	if welcome != "" {
+		// Not under the lock: the toast and the one-time write both take it.
+		go w.announceWelcome(welcome)
+	}
 	if sendID != "" {
 		w.pollDrop(client, sendID)
 	}

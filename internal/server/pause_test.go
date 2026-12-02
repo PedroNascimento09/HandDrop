@@ -1,0 +1,41 @@
+package server
+
+import (
+	"encoding/json"
+	"net/http"
+	"testing"
+)
+
+func TestPausedTransfersAreRefusedUntilResumed(t *testing.T) {
+	h := newHarness(t)
+
+	if rec := h.local(http.MethodPost, "/api/settings", []byte(`{"paused":true}`), jsonHeader()); rec.Code != http.StatusOK {
+		t.Fatalf("pausing answered %d: %s", rec.Code, rec.Body.String())
+	}
+
+	form, contentType := multipartPhoto(t, "photo.png", pngBytes)
+	refused := h.local(http.MethodPost, "/api/drop", form, map[string]string{"Content-Type": contentType})
+	if refused.Code != http.StatusServiceUnavailable {
+		t.Fatalf("a paused drop was accepted with %d: %s", refused.Code, refused.Body.String())
+	}
+
+	state := h.local(http.MethodGet, "/api/state", nil, nil)
+	var payload struct {
+		Paused bool `json:"paused"`
+	}
+	if err := json.Unmarshal(state.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("state is not JSON: %v", err)
+	}
+	if !payload.Paused {
+		t.Fatal("state does not report the pause")
+	}
+
+	if rec := h.local(http.MethodPost, "/api/settings", []byte(`{"paused":false}`), jsonHeader()); rec.Code != http.StatusOK {
+		t.Fatalf("resuming answered %d: %s", rec.Code, rec.Body.String())
+	}
+	form, contentType = multipartPhoto(t, "photo.png", pngBytes)
+	accepted := h.local(http.MethodPost, "/api/drop", form, map[string]string{"Content-Type": contentType})
+	if accepted.Code != http.StatusOK {
+		t.Fatalf("a resumed drop answered %d: %s", accepted.Code, accepted.Body.String())
+	}
+}

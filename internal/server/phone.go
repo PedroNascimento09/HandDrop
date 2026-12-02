@@ -257,6 +257,9 @@ func (s *Server) handlePhoneInfo(w http.ResponseWriter, r *http.Request) {
 // handlePhoneUpload is the daily door: a linked phone sends straight into
 // the destination folder, without a receive code or a PIN.
 func (s *Server) handlePhoneUpload(w http.ResponseWriter, r *http.Request) {
+	if s.pauseRefuses(w) {
+		return
+	}
 	device, ok := s.phoneDevice(r)
 	if !ok {
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "not linked"})

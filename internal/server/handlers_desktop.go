@@ -31,6 +31,9 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		Hotkey        *string `json:"hotkey"`
 		ReceiveHotkey *string `json:"receive_hotkey"`
 		Theme         *string `json:"theme"`
+		LastPane      *string `json:"last_pane"`
+		Paused        *bool   `json:"paused"`
+		Onboarded     *bool   `json:"onboarded"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid body"})
@@ -74,6 +77,14 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	if body.Theme != nil && *body.Theme != "light" && *body.Theme != "dark" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Unknown theme."})
 		return
+	}
+	if body.LastPane != nil {
+		switch *body.LastPane {
+		case "send", "receive", "settings":
+		default:
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Unknown tab."})
+			return
+		}
 	}
 
 	var pin string
@@ -131,6 +142,15 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	if body.Theme != nil {
 		next.Theme = *body.Theme
 	}
+	if body.LastPane != nil {
+		next.LastPane = *body.LastPane
+	}
+	if body.Paused != nil {
+		next.Paused = *body.Paused
+	}
+	if body.Onboarded != nil {
+		next.Onboarded = *body.Onboarded
+	}
 	if hotkeysChanged {
 		next.Hotkey = send
 		next.ReceiveHotkey = receive
@@ -170,6 +190,8 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		"hotkey":         send,
 		"receive_hotkey": receive,
 		"theme":          next.Theme,
+		"last_pane":      next.LastPane,
+		"paused":         next.Paused,
 	})
 }
 
@@ -392,6 +414,9 @@ func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
+	if s.pauseRefuses(w) {
+		return
+	}
 	if !s.authorized(r) {
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "unauthorized"})
 		return
@@ -487,6 +512,9 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	s.cfgMu.RLock()
 	hotkey, receiveHotkey := s.cfg.Hotkey, s.cfg.ReceiveHotkey
 	theme := s.cfg.Theme
+	lastPane := s.cfg.LastPane
+	paused := s.cfg.Paused
+	onboarded := s.cfg.Onboarded
 	s.cfgMu.RUnlock()
 
 	payload := map[string]any{
@@ -506,6 +534,9 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		"hotkey":         hotkey,
 		"receive_hotkey": receiveHotkey,
 		"theme":          theme,
+		"last_pane":      lastPane,
+		"paused":         paused,
+		"onboarded":      onboarded,
 		"pairs":          s.pairsPayload(),
 		"security_mode":  s.security.Load(),
 		"receive_zip":    s.receiveZip.Load(),

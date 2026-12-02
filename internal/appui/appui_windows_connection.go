@@ -150,6 +150,11 @@ func dropConnectionHint(batch *drop) string {
 		return "HAND-OFF COMPLETE"
 	}
 	if batch.scanned {
+		// With several photos, the useful number is how many already reached
+		// the gallery; it answers "is it working?" without a second screen.
+		if batch.claims > 0 && batch.count > 1 {
+			return fmt.Sprintf("%d OF %d SAVED", batch.claims, batch.count)
+		}
 		return "KEEP THE PHONE PAGE OPEN UNTIL SAVED"
 	}
 	return strings.ToUpper(countdown(batch.expires))

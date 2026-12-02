@@ -173,6 +173,13 @@ func (w *Window) run(id string) {
 		default:
 			w.pane = paneSend
 		}
+		pane := "send"
+		switch w.pane {
+		case paneReceive:
+			pane = "receive"
+		case paneSettings:
+			pane = "settings"
+		}
 		w.slideIn()
 		// Leaving the pane, or entering it again, closes the PIN editor: a
 		// half-typed PIN has no business outliving the tab.
@@ -185,6 +192,9 @@ func (w *Window) run(id string) {
 		if wasRecording {
 			w.resumeHotkeys()
 		}
+		// Remember the tab for the next launch. Losing this write only costs
+		// the convenience, so a refused or slow answer is not surfaced.
+		_, _ = w.post("/api/settings", map[string]any{"last_pane": pane})
 		w.repaint()
 	case id == "settings:phones-more":
 		w.phonesOpen = true
@@ -322,6 +332,14 @@ func (w *Window) run(id string) {
 		w.mu.Unlock()
 		w.setNotice("")
 		w.repaint()
+	case id == "settings:pause":
+		paused := !w.snapshot().Paused
+		w.toggle("paused", !paused, "")
+		if paused {
+			w.showToast("Transfers paused. Open links still work.", 3*time.Second)
+		} else {
+			w.showToast("Transfers resumed.", 2*time.Second)
+		}
 	case id == "hotspot:close":
 		w.mu.Lock()
 		w.hotspotPrompt = false
@@ -653,6 +671,12 @@ func (w *Window) showToast(text string, ttl time.Duration) {
 		w.mu.Unlock()
 		w.repaint()
 	})
+}
+
+// announceWelcome shows the first-run hint once and records that it was seen.
+func (w *Window) announceWelcome(message string) {
+	w.showToast(message, 9*time.Second)
+	_, _ = w.post("/api/settings", map[string]any{"onboarded": true})
 }
 
 func (w *Window) dismissToast() {

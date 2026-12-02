@@ -275,6 +275,12 @@ func (w *Window) hotspotDialog(hdc uintptr, width, height int32, state snapshot,
 			drawText(hdc, fmt.Sprintf("%d %s on this network", status.Clients, plural(status.Clients, "phone", "phones")),
 				rect{right, card.top + 392, card.right - 48, card.top + 412}, w.fonts.monoBold, accent,
 				dtSingleLine|dtVCenter|dtNoPrefix)
+		} else {
+			// The same slot teaches while the network is still empty; a second
+			// code that does not open is almost always the firewall, not the QR.
+			drawText(hdc, "Stuck? Allow HandDrop through Windows Firewall.",
+				rect{right, card.top + 392, card.right - 48, card.top + 412}, w.fonts.small, muted,
+				dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 		}
 	} else {
 		drawText(hdc, "HandDrop can create a private WPA2 Wi-Fi network on this PC. Your phone joins it, then scans the same HandDrop code.",

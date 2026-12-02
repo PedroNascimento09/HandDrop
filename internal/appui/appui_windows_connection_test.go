@@ -60,6 +60,9 @@ func TestConnectionHintsDoNotShowALongGraceCountdown(t *testing.T) {
 	if hint := dropConnectionHint(&drop{expires: now, scanned: true}); hint != "KEEP THE PHONE PAGE OPEN UNTIL SAVED" {
 		t.Fatalf("scanned drop hint = %q", hint)
 	}
+	if hint := dropConnectionHint(&drop{scanned: true, claims: 2, count: 3}); hint != "2 OF 3 SAVED" {
+		t.Fatalf("partly saved drop hint = %q", hint)
+	}
 	if hint := dropConnectionHint(&drop{scanned: true, claims: 1, done: true}); hint != "HAND-OFF COMPLETE" {
 		t.Fatalf("delivered drop hint = %q", hint)
 	}

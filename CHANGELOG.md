@@ -5,6 +5,35 @@ semantic versioning.
 
 ## [Unreleased]
 
+### Added
+
+- **The PC uses its own name.** The phone page now says `PEDRO-PC` instead of
+  the same `HandDrop` on every computer, so two machines in one room are told
+  apart at a glance. A name you chose yourself is kept.
+- **Pause transfers.** A switch in Settings refuses new batches without
+  closing the window or spending codes that are already open; downloads and
+  saves under way keep working. Every phone path answers with the reason.
+- **A first-run hint names the shortcut.** The window says once, in a short
+  toast, which key starts a hand-off and where the code will appear; the hint
+  records that it was shown and never becomes a banner.
+- **Click the QR code to enlarge the window**, and click it again to go back.
+  The code is the thing people lean in for; it is now the shortest path to a
+  bigger one.
+- **Files can be dropped straight on the tray icon.** The icon accepts the
+  same selection as the window and starts the same batch; folders still
+  expand. The drop target is a hidden window, so no second window appears.
+- **The direct-link card answers a code that will not open.** While no phone
+  has joined, the line that would list phones instead says to allow HandDrop
+  through Windows Firewall.
+
+### Changed
+
+- **The window reopens on the tab you left it on.** Send, Receive and Settings
+  are remembered between launches; the first state response applies the saved
+  tab once, then only your clicks move it.
+- **A batch in progress counts what already arrived.** The card reads
+  `2 OF 3 SAVED` instead of repeating the keep-the-page-open line.
+
 ## [1.3.3] - 2026-12-01
 
 ### Added
@@ -111,7 +140,7 @@ semantic versioning.
 - **Release archives are reproducible.** The build uses `-trimpath` and archive entries carry the commit timestamp, so two builds of one commit match.
 - **Documentation caught up.** `docs/architecture.md` now lists the packages that grew after it was written and says the window is native, not a browser; the gallery page is linked from the README.
 - **The window's painter is five files instead of one.** `appui_windows_paint.go` had grown to 2,323 lines holding every pane, dialog and primitive. It is now the frame setup (`paint`), the drawing kit (`kit`), the panes (`panes`), the controls (`controls`) and the dialogs (`dialogs`) — no logic changed, only where it lives.
-- **The design proofs can be rendered again.** `go test ./internal/appui -tags proofs -run TestLookProofs` writes `docs/proofs/redesign`, which the repository tracked but could not reproduce: the generator had been a throwaway test.
+- **The design proofs can be rendered again.** `go test ./internal/appui -tags proofs -run TestLookProofs` writes `docs/proofs/redesign`, which the repository used to track but could not reproduce: the generator had been a throwaway test.
 - **The palette cannot drift in silence.** A test reads `frontend/tokens.css` and compares the colours the window installs against it, in both rooms and within a small tolerance, so a colour changed for the phone cannot leave the window behind.
 - **The runtime keeps its threads.** `runServe` pinned GOMAXPROCS to four; a 12 MP decode benchmarks at 72.7 ms both at four and at eight, so the cap bought nothing and took CPU from the preview pool, the zipper and the GC.
 - **Input edges are fuzzed.** Three targets now run on every push: the client-supplied file name, the bytes that decide a file's type, and the release checksum list.

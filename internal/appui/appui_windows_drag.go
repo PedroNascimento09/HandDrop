@@ -63,7 +63,12 @@ func (w *Window) dropped(drop syscall.Handle) {
 		paths = append(paths, syscall.UTF16ToString(buffer))
 	}
 	procDragFinish.Call(uintptr(drop))
+	w.acceptFiles(paths)
+}
 
+// acceptFiles is the one entrance for files that arrive without a dialog:
+// Explorer's drop on the window and a drop on the tray icon land here.
+func (w *Window) acceptFiles(paths []string) {
 	// Explorer gives us folders as readily as files; expandPaths is what makes
 	// a dropped folder a batch instead of an upload error.
 	files := expandPaths(paths)
@@ -73,4 +78,12 @@ func (w *Window) dropped(drop syscall.Handle) {
 		return
 	}
 	go w.deliver(files)
+}
+
+// AcceptFiles hands a drop from another surface of the app, such as the tray
+// icon, to the window that owns the batch flow.
+func AcceptFiles(paths []string) {
+	if w := current(); w != nil {
+		w.acceptFiles(paths)
+	}
 }

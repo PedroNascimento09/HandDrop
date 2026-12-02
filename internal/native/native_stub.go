@@ -6,6 +6,8 @@ func SetOpener(func() bool) {}
 
 func SetQuitter(func()) {}
 
+func SetFileDropper(func([]string)) {}
+
 func Available() bool {
 	return false
 }
