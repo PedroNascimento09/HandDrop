@@ -5,6 +5,12 @@ const fs = require('fs');
 const baseURL = 'http://127.0.0.1:8799';
 const received = path.join(__dirname, '..', '.tmp', 'received');
 
+// The PC language is server state shared by every spec. Reset it after each
+// test so a Spanish hand-off cannot make the next spec expect Spanish.
+test.afterEach(async ({ request }) => {
+  await request.post('/api/language', { data: { language: 'en' } });
+});
+
 test('the pages switch language in place, with no reload', async ({ page, context, request }) => {
   await context.addCookies([
     { name: 'hd_lang', value: 'pt', url: baseURL },
