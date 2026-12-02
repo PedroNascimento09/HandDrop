@@ -2,6 +2,7 @@
 set -euo pipefail
 
 version="${1:-$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//')}"
+release_date="${RELEASE_DATE:-$(date +%F)}"
 checksums="${2:-dist/checksums.txt}"
 
 if [ -z "$version" ]; then
@@ -103,7 +104,7 @@ Platform:
 MinimumOSVersion: 10.0.0.0
 InstallerType: inno
 Scope: user
-ReleaseDate: 2026-12-01
+ReleaseDate: ${release_date}
 Installers:
   - Architecture: x64
     InstallerUrl: ${base}/handdrop-setup_${version}_windows_amd64.exe

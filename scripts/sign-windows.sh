@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Signs Windows executables with Authenticode and verifies the result.
 #
-#   scripts/sign-windows.sh dist/handdrop-setup_0.1.3_windows_amd64.exe
+#   scripts/sign-windows.sh dist/handdrop-setup_0.1.4_windows_amd64.exe
 #
 # Credentials, in order of preference:
 #   SIGN_PFX           path to a .pfx file (local build)

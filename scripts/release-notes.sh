@@ -3,7 +3,7 @@
 # uses it so a version has a single source for its notes: the entry written
 # when the change landed, not a second file kept in sync by hand.
 #
-# Usage: scripts/release-notes.sh 1.3.3
+# Usage: scripts/release-notes.sh 0.1.4
 set -euo pipefail
 
 version="${1:?usage: release-notes.sh <version>}"

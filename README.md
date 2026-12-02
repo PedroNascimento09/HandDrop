@@ -5,8 +5,8 @@
 <h1 align="center">HandDrop</h1>
 
 <p align="center">
-  <strong>Send files from your phone to your PC. No app. No account. No internet.</strong><br>
-  Scan once. Keep the original quality. Your files never leave your own network.
+  <strong>Send any file between your phone and PC — both ways. No app, no account, no cloud.</strong><br>
+  Scan once. The originals arrive byte for byte, over your own Wi-Fi.
 </p>
 
 <p align="center">
@@ -30,6 +30,15 @@
 HandDrop turns your PC into a small, private file server. The phone is only a browser: scan the code on screen, choose photos, videos, documents or any other file, and they travel straight to your PC. The originals arrive byte for byte — no recompression and no detour through someone else's computer.
 
 ---
+
+## What's new in 0.1.4
+
+- **Any file, both ways.** PDFs, videos, audio, archives, documents and photos travel phone → PC and PC → phone, and the originals stay byte-for-byte.
+- **Whole folders keep their shape.** The phone sends the tree; the PC rebuilds every subfolder and refuses paths that try to escape the destination.
+- **A history that survives a restart.** `/history` lists what arrived, from disk, with open and copy-path actions.
+- **Fifteen languages, in the window too.** The phone pages, `/history` and the native window share one catalogue; the window's footer button repaints it in place.
+- **Any batch, one clear title.** Mixed batches name their composition, list every file, and offer one ZIP or the share sheet.
+- **Pause, tray and shortcuts.** Pause every path from Settings or the tray, and start Send, Receive or Settings with <kbd>Ctrl</kbd>+<kbd>1</kbd>/<kbd>2</kbd>/<kbd>3</kbd>.
 
 ## One code. Both directions.
 
@@ -79,9 +88,9 @@ winget install HandDrop.HandDrop
 
 The winget package is still in review (PR [microsoft/winget-pkgs#491946](https://github.com/microsoft/winget-pkgs/pull/491946), open since 28 Nov 2026). Until it lands, use the installer from the [latest release](https://github.com/PedroNascimento09/HandDrop/releases/latest):
 
-- [Windows x64 installer](https://github.com/PedroNascimento09/HandDrop/releases/download/v1.3.3/handdrop-setup_1.3.3_windows_amd64.exe)
-- [Windows arm64 installer](https://github.com/PedroNascimento09/HandDrop/releases/download/v1.3.3/handdrop-setup_1.3.3_windows_arm64.exe)
-- [Portable x64 zip](https://github.com/PedroNascimento09/HandDrop/releases/download/v1.3.3/handdrop_1.3.3_windows_amd64.zip) · [Portable arm64 zip](https://github.com/PedroNascimento09/HandDrop/releases/download/v1.3.3/handdrop_1.3.3_windows_arm64.zip)
+- [Windows x64 installer](https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.4/handdrop-setup_0.1.4_windows_amd64.exe)
+- [Windows arm64 installer](https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.4/handdrop-setup_0.1.4_windows_arm64.exe)
+- [Portable x64 zip](https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.4/handdrop_0.1.4_windows_amd64.zip) · [Portable arm64 zip](https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.4/handdrop_0.1.4_windows_arm64.zip)
 
 No administrator rights are needed. You get a Start menu entry, an entry in **Settings → Apps**, the app's own Win32 window, a tray icon and both global hotkeys — no browser engine, no Electron, no second process.
 
@@ -90,6 +99,10 @@ No administrator rights are needed. You get a Start menu entry, an entry in **Se
 | `handdrop-setup_<version>_windows_<arch>.exe` | The full Windows app: window, tray icon and the two global hotkeys. |
 | `handdrop-tray_windows_<arch>.exe` | The same app as one portable executable, attached to every release. |
 | `handdrop_<version>_windows_<arch>.zip` | The same app as a console program: no GUI subsystem, so a terminal stays attached. |
+| `checksums.txt` | SHA-256 of every archive and portable binary. |
+| `installer-checksums.txt` | SHA-256 of both setup programs and both tray binaries. |
+| `handdrop-v0.1.4-sbom.spdx.json` | SPDX software bill of materials for the release. |
+| `handdrop-packaging_0.1.4.tar.gz` | Homebrew, winget and Flatpak manifests rendered for this version. |
 
 ### Verify a download
 
@@ -100,7 +113,7 @@ Current releases are unsigned, so Windows shows its usual "unknown publisher" pr
 - **Authenticode** names the publisher and proves the file was not changed after signing, once the free signing certificate is approved.
 
 ```powershell
-.\scripts\verify-download.ps1 .\handdrop-setup_1.3.3_windows_amd64.exe
+.\scripts\verify-download.ps1 .\handdrop-setup_0.1.4_windows_amd64.exe
 ```
 
 That one command prints the hash, compares it with a published list beside the file, reports the signature, and asks the GitHub CLI for the attestation. The full explanation, including why SmartScreen still warns about a signed binary with no reputation, is in [docs/verifying-a-download.md](docs/verifying-a-download.md); the free signing route is in [docs/code-signing.md](docs/code-signing.md).
@@ -140,7 +153,7 @@ Read the full threat model in [SECURITY.md](SECURITY.md).
 HandDrop is deliberately focused: any file, with the same private, QR-first flow as the foundation.
 
 - [x] **Any file type.** Send PDFs, videos, audio, archives and documents — not only photos. See [docs/any-file.md](docs/any-file.md) for the iPhone and Android matrix.
-- [ ] **Folder transfers.** Keep a folder and its structure intact instead of selecting files one by one.
+- [x] **Folder transfers.** Keep a folder and its structure intact instead of selecting files one by one.
 - [ ] **More direct-link platforms.** Bring the no-router path to macOS and Linux.
 - [ ] **More phone conveniences.** Improve native share and background transfers without adding an app.
 
@@ -152,11 +165,11 @@ The best way to shape the roadmap is to [open an issue](https://github.com/Pedro
 - **QR codes last five minutes.** An opened page keeps its two-hour grace period; after that the temporary files are removed.
 - **Originals are byte-for-byte.** No resize, no recompression, no metadata rewrite: an animated GIF stays animated, a video is not transcoded, and the ZIP stores its entries. HEIC is the one exception — the phone shows and saves a full-resolution JPEG because galleries cannot open HEIC, and the untouched HEIC stays on the PC (with a **Keep the original HEIC** action).
 - **Fifteen languages, switched in place.** Every phone page, the PC's
-  `/history` and the native window carry the same fifteen — English, Português,
-  Español, Français, Deutsch, Italiano, Nederlands, Polski, Русский, Türkçe,
-  العربية, हिन्दी, 日本語, 한국어, 中文. A change repaints without a reload, the
-  window's footer button cycles the catalogues in place, and the language chosen
-  at the PC is what the next scanned phone opens in.
+  `/history` and the native window carry English, Português, Español, Français,
+  Deutsch, Italiano, Nederlands, Polski, Русский, Türkçe, العربية, हिन्दी,
+  日本語, 한국어 and 中文. A change repaints without a reload, the window's footer
+  button cycles the catalogues in place, and the language chosen on the PC is
+  what the next scanned phone opens in.
 - **Folders keep their shape.** A phone can send a whole folder; the PC rebuilds
   the subfolders under the destination and refuses paths that try to escape it.
 - **A history that survives a restart.** `http://127.0.0.1:8778/history` lists

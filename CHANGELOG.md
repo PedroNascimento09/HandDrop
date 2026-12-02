@@ -5,6 +5,8 @@ semantic versioning.
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-02
+
 ### Added
 
 - **Any file, not only photos.** The pickers accept documents, video, audio,
@@ -27,16 +29,16 @@ semantic versioning.
   version cycles the catalogues and repaints every label in place; the choice is
   the one a scanned phone opens in. Relative times and "Sending 3 files…" take
   the language's plural rules, and the brand survives every catalogue.
-- **Quinze línguas, trocadas sem recarregar.** Inglês, português, espanhol,
-  francês, alemão, italiano, neerlandês, polaco, russo, turco, árabe, hindi,
-  japonês, coreano e chinês, com o mesmo catálogo em todas as páginas. A língua
-  escolhida no PC é a que o próximo telemóvel recebe ao ler o código.
-- **Pastas inteiras do telemóvel.** O seletor de pasta envia a árvore com
-  caminhos relativos; o PC reconstrói as subpastas sob o destino, recusa
-  `..`, caminhos absolutos e symlinks, e resolve colisões sem substituir.
-- **Histórico no disco.** A página `/history` no PC lista o que chegou (hora,
-  tamanho, origem, pasta) a partir de `history.jsonl`, sobrevive a reinícios e
-  abre ou copia o caminho.
+- **Fifteen languages, switched without a reload.** English, Portuguese,
+  Spanish, French, German, Italian, Dutch, Polish, Russian, Turkish, Arabic,
+  Hindi, Japanese, Korean and Chinese share one catalogue across every page.
+  The language chosen on the PC is the one the next phone opens in.
+- **Whole folders from the phone.** The folder picker sends the tree with
+  relative paths; the PC rebuilds the subfolders under the destination, refuses
+  `..`, absolute paths and symlinks, and resolves collisions without replacing.
+- **History on disk.** The PC's `/history` page lists what arrived (time, size,
+  origin, folder) from `history.jsonl`, survives restarts, and opens or copies
+  the path.
 - **Picking is sending.** The receive page and the linked phone page count down
   from four and upload without another tap; **Choose different files** stops
   it. A batch over 20 files or 100 MB keeps the explicit Send button, and one

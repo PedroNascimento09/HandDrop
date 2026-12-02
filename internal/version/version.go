@@ -12,4 +12,4 @@ package version
 //
 // (scripts/build-installer.sh does exactly that), so the window, /health and
 // the installer name always agree with each other within one build.
-var Version = "1.3.3"
+var Version = "0.1.4"
