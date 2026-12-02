@@ -26,6 +26,7 @@
     more: $('more'),
     sendingSub: $('sendingSub'),
     progress: $('progress'),
+    pauseLine: $('pauseLine'),
     doneSub: $('doneSub'),
     doneHint: $('doneHint'),
     linked: $('linked'),
@@ -44,6 +45,8 @@
 
   const state = {
     pc: '',
+    etag: '',
+    pause: null,
     files: [],
     over: false,
     sending: false,
@@ -55,6 +58,65 @@
       el[view].hidden = view !== name;
     }
     window.scrollTo(0, 0);
+  };
+
+  // The PC owns the drain rule. This page only renders the line it publishes,
+  // so the phone and the window cannot disagree about a paused hand-off.
+  const applyPause = (pause) => {
+    const line = pause && pause.paused ? String(pause.line || '') : '';
+    el.pauseLine.hidden = !line;
+    if (el.pauseLine.textContent !== line) el.pauseLine.textContent = line;
+  };
+
+  let pauseWatching = false;
+  let lastPauseRead = 0;
+  let pauseReadSeq = 0;
+  const readPause = async () => {
+    if (!state.sending || !pauseWatching) return;
+    const attempt = ++pauseReadSeq;
+    try {
+      const headers = state.etag ? { 'If-None-Match': state.etag } : undefined;
+      const response = await fetch(`${base}/state`, { cache: 'no-store', headers });
+      // A loadstart read and a progress read can overlap. The older response
+      // must not put an older percentage back on screen, and a stopped upload
+      // must not paint a line after its view is gone.
+      if (attempt !== pauseReadSeq || !state.sending || !pauseWatching) return;
+      if (response.status === 304) {
+        applyPause(state.pause);
+        return;
+      }
+      if (!response.ok) return;
+      state.etag = response.headers.get('ETag') || state.etag;
+      const data = await response.json();
+      if (attempt !== pauseReadSeq || !state.sending || !pauseWatching) return;
+      state.pause = data.pause || null;
+      applyPause(state.pause);
+    } catch {
+      // The upload's own progress remains the primary signal.
+    }
+  };
+
+  const startPauseWatch = () => {
+    if (pauseWatching) return;
+    pauseWatching = true;
+    lastPauseRead = 0;
+  };
+
+  const stopPauseWatch = () => {
+    pauseWatching = false;
+    pauseReadSeq++;
+    lastPauseRead = 0;
+    applyPause(null);
+  };
+
+  // Upload start and progress are the phone's existing clock. Reuse them to
+  // read the desktop's aggregate; there is no new polling loop or server timer.
+  const maybeReadPause = () => {
+    if (!pauseWatching) return;
+    const now = Date.now();
+    if (lastPauseRead && now - lastPauseRead < 600) return;
+    lastPauseRead = now;
+    readPause();
   };
 
   const showPIN = (attemptsLeft) => {
@@ -231,6 +293,7 @@
     state.sending = true;
     el.error.hidden = true;
     el.progress.style.width = '0%';
+    startPauseWatch();
     el.sendingSub.textContent = 'Keep this page open for a moment.';
     show('sending');
 
@@ -242,8 +305,14 @@
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `${base}/send`);
     xhr.setRequestHeader('X-Device', encodeURIComponent(deviceName()));
+    // The PC can say how much of this batch has landed while it uploads,
+    // instead of showing a paused code as if nothing were moving.
+    xhr.setRequestHeader('X-Photo-Count', String(state.files.length));
+
+    xhr.upload.addEventListener('loadstart', maybeReadPause);
 
     xhr.upload.addEventListener('progress', (event) => {
+      maybeReadPause();
       if (!event.lengthComputable) return;
       el.progress.style.width = `${Math.round((event.loaded / event.total) * 100)}%`;
       el.sendingSub.textContent = `${formatSize(event.loaded)} of ${formatSize(event.total)}`;
@@ -251,6 +320,7 @@
 
     xhr.addEventListener('load', () => {
       state.sending = false;
+      stopPauseWatch();
 
       if (xhr.status === 200) {
         let body = null;
@@ -358,7 +428,17 @@
 
     xhr.addEventListener('error', () => {
       state.sending = false;
+      stopPauseWatch();
       el.error.textContent = 'Could not reach the PC. Check that both devices are on the same Wi-Fi.';
+      el.error.hidden = false;
+      markRetry();
+      show('confirm');
+    });
+
+    xhr.addEventListener('abort', () => {
+      state.sending = false;
+      stopPauseWatch();
+      el.error.textContent = 'The upload was canceled. Try again.';
       el.error.hidden = false;
       markRetry();
       show('confirm');
@@ -407,7 +487,10 @@
       return;
     }
 
+    state.etag = response.headers.get('ETag') || '';
     const data = await response.json();
+    state.pause = data.pause || null;
+    applyPause(state.pause);
     if (data.state === 'done' || data.state === 'pending') {
       gone(
         'This code was already used',

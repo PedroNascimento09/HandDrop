@@ -111,7 +111,7 @@ func placementScale(forced float64) float64 {
 // initialPlacement centres a window of the design size at the display's scale,
 // trimmed to what the screen actually offers, so a first run never opens half
 // off-screen on a small or scaled display.
-func initialPlacement(width, height int, forced float64) (x, y, w, h int32) {
+func initialPlacement(width, height int, forced float64, savedW, savedH, savedX, savedY int) (x, y, w, h int32) {
 	area := workArea()
 	scale := placementScale(forced)
 
@@ -123,6 +123,40 @@ func initialPlacement(width, height int, forced float64) (x, y, w, h int32) {
 	// gives every window pixel to the client, so no frame is added around it.
 	wantW := devicePixels(int32(width), scale)
 	wantH := devicePixels(int32(height), scale)
+	if savedW > 0 && savedH > 0 {
+		// The saved size is already physical, so restoring it is exact at the
+		// same scale and keeps the same area at a different one.
+		wantW, wantH = int32(savedW), int32(savedH)
+	}
+	if minW := devicePixels(minDesignWidth, scale); wantW < minW {
+		wantW = minW
+	}
+	if minH := devicePixels(minDesignHeight, scale); wantH < minH {
+		wantH = minH
+	}
+
+	if savedW > 0 && savedH > 0 {
+		// The size and the position are written together, so a saved size
+		// makes even 0,0 a real position rather than "never placed".
+		if monitor := placementArea(int32(savedX), int32(savedY), wantW, wantH); monitor.right > monitor.left {
+			// Keep the whole window on the monitor it was left on. A display
+			// that shrank between launches is handled by the same clamps.
+			x, y = int32(savedX), int32(savedY)
+			if x+wantW > monitor.right {
+				x = monitor.right - wantW
+			}
+			if y+wantH > monitor.bottom {
+				y = monitor.bottom - wantH
+			}
+			if x < monitor.left {
+				x = monitor.left
+			}
+			if y < monitor.top {
+				y = monitor.top
+			}
+			return x, y, wantW, wantH
+		}
+	}
 
 	if wantW > availableW {
 		wantW = availableW
@@ -133,6 +167,25 @@ func initialPlacement(width, height int, forced float64) (x, y, w, h int32) {
 	x = area.left + (area.right-area.left-wantW)/2
 	y = area.top + (area.bottom-area.top-wantH)/2
 	return x, y, wantW, wantH
+}
+
+// placementArea is the usable rectangle of the monitor a saved placement
+// intersects. A zero rectangle means that display is gone, so the caller
+// centres the window on the primary one instead of stranding it off-screen.
+func placementArea(x, y, w, h int32) rect {
+	if procMonitorFromRect.Find() != nil {
+		return rect{}
+	}
+	bounds := rect{x, y, x + w, y + h}
+	monitor, _, _ := procMonitorFromRect.Call(uintptr(unsafe.Pointer(&bounds)), 0) // MONITOR_DEFAULTTONULL
+	if monitor == 0 {
+		return rect{}
+	}
+	info := monitorInfo{size: uint32(unsafe.Sizeof(monitorInfo{}))}
+	if ok, _, _ := procGetMonitorInfoW.Call(monitor, uintptr(unsafe.Pointer(&info))); ok == 0 {
+		return rect{}
+	}
+	return info.work
 }
 
 // setDPI adopts a new monitor scale. Windows suggests the window rectangle that

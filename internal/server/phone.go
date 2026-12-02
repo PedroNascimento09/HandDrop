@@ -84,13 +84,13 @@ func (s *Server) linkPhone(w http.ResponseWriter, r *http.Request, label string)
 // streams every file part into the destination folder, never trusting the
 // client's name.
 func (s *Server) saveUploads(w http.ResponseWriter, r *http.Request, device string) ([]session.File, int, int, bool, bool, error) {
-	return s.saveUploadsTo(w, r, device, "")
+	return s.saveUploadsTo(w, r, device, "", nil)
 }
 
 // saveUploadsTo uses dir when set, which lets the QR receive flow park bytes
 // until the PC confirms where they should go. An empty dir is the normal
 // destination save used by the linked phone page.
-func (s *Server) saveUploadsTo(w http.ResponseWriter, r *http.Request, device, dir string) ([]session.File, int, int, bool, bool, error) {
+func (s *Server) saveUploadsTo(w http.ResponseWriter, r *http.Request, device, dir string, onSaved func(int)) ([]session.File, int, int, bool, bool, error) {
 	release, err := s.acquireUpload()
 	if err != nil {
 		return nil, 0, 0, false, false, err
@@ -151,6 +151,9 @@ func (s *Server) saveUploadsTo(w http.ResponseWriter, r *http.Request, device, d
 		part.Close()
 		if errors.Is(err, storage.ErrDuplicate) {
 			already++
+			if onSaved != nil {
+				onSaved(len(added) + already)
+			}
 			continue
 		}
 		if err != nil {
@@ -181,6 +184,9 @@ func (s *Server) saveUploadsTo(w http.ResponseWriter, r *http.Request, device, d
 			Type:        saved.ContentType,
 			At:          time.Now(),
 		})
+		if onSaved != nil {
+			onSaved(len(added) + already)
+		}
 	}
 	if readFailure != nil {
 		return added, already, failed, tooLarge, tooMany, describeUploadError(readFailure)

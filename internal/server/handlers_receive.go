@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/PedroNascimento09/handdrop"
+	"github.com/PedroNascimento09/handdrop/internal/config"
 	"github.com/PedroNascimento09/handdrop/internal/connection"
 	"github.com/PedroNascimento09/handdrop/internal/inbox"
 	"github.com/PedroNascimento09/handdrop/internal/qr"
@@ -170,6 +171,8 @@ func (s *Server) receiveStatePayload(request inbox.Request) map[string]any {
 		"id":         request.ID,
 		"state":      receiveState(request),
 		"count":      request.Count,
+		"uploaded":   request.Uploaded,
+		"pause":      s.pausePayload(),
 		"opened":     request.Opened,
 		"expiresAt":  request.ExpiresAt,
 		"security":   s.security.Load(),
@@ -570,11 +573,13 @@ func (s *Server) handleReceivePageState(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
+	writeJSONETag(w, r, http.StatusOK, map[string]any{
 		"ok":         true,
 		"pc":         s.session.Name(),
 		"state":      receiveState(request),
 		"count":      request.Count,
+		"uploaded":   request.Uploaded,
+		"pause":      s.pausePayload(),
 		"expiresAt":  request.ExpiresAt,
 		"connection": connection.ReceiveWith(connection.Transport(request.Transport), request.Scanned, request.Sending, request.Used, request.Committed),
 	})
@@ -609,7 +614,13 @@ func (s *Server) handleReceiveSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, ok := s.inbox.Begin(id); !ok {
+	declared := 0
+	if value := r.Header.Get("X-Photo-Count"); value != "" {
+		if count, err := strconv.Atoi(value); err == nil && count >= 0 && count <= config.MaxBatchFiles {
+			declared = count
+		}
+	}
+	if _, ok := s.inbox.BeginExpected(id, declared); !ok {
 		writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "already used"})
 		return
 	}
@@ -622,7 +633,11 @@ func (s *Server) handleReceiveSend(w http.ResponseWriter, r *http.Request) {
 		writeUploadFailure(w, err, true)
 		return
 	}
-	added, already, failed, tooLarge, tooMany, err := s.saveUploadsTo(w, r, device, stage)
+	added, already, failed, tooLarge, tooMany, err := s.saveUploadsTo(w, r, device, stage, func(uploaded int) {
+		// The PC polls this while the phone is still sending, so a paused
+		// receive can show real landed files instead of PAUSED.
+		s.inbox.Progress(id, uploaded)
+	})
 	if err != nil {
 		s.inbox.Reopen(id)
 		_ = os.RemoveAll(stage)

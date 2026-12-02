@@ -11,6 +11,9 @@ module.exports = defineConfig({
   timeout: 30_000,
   expect: { timeout: 10_000 },
   fullyParallel: false,
+  // The settings endpoint is shared by the whole server process; one worker
+  // keeps a pause test from overlapping another test's upload.
+  workers: 1,
   reporter: process.env.CI ? [['line']] : [['list']],
   use: {
     baseURL: 'http://127.0.0.1:8799',

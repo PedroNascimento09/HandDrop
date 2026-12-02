@@ -196,6 +196,14 @@ func (w *Window) ensureFonts(zoom float64) {
 }
 
 func (w *Window) dropFonts() {
+	w.releaseFonts()
+	w.fontScale = 0
+}
+
+// releaseFonts deletes the GDI handles but leaves fontScale as the scale the
+// last frame used. Off-screen proofs inspect that scale after rendering; the
+// next ensureFonts sees no handles and cuts a fresh set.
+func (w *Window) releaseFonts() {
 	for _, font := range []syscall.Handle{
 		w.fonts.brand, w.fonts.brandItalic, w.fonts.display, w.fonts.italic, w.fonts.lead, w.fonts.mid,
 		w.fonts.body, w.fonts.bodyBold, w.fonts.small, w.fonts.smallBold,
@@ -206,7 +214,6 @@ func (w *Window) dropFonts() {
 		}
 	}
 	w.fonts = windowFonts{}
-	w.fontScale = 0
 	widthCache = map[widthKey]int32{}
 	fontTracking = map[syscall.Handle]int32{}
 }
@@ -369,8 +376,13 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 	w.mu.Lock()
 	w.lastClient = rect{0, 0, width, height}
 	state := w.state
-	send := w.send
-	request := w.receive
+	// One aggregate for the whole frame. The ledger lives under the same
+	// lock, so the tab, panes, Settings and tray cannot disagree.
+	pause := w.pauseStateLocked()
+	// Copy the live hand-offs while the lock is held: the poll updates them
+	// from another goroutine, and a frame must draw one coherent instant.
+	send := cloneDrop(w.send)
+	request := cloneRequest(w.receive)
 	sendQR := w.qr
 	receiveQR := w.recvQR
 	view := w.pane
@@ -400,7 +412,7 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 
 	margin := int32(32)
 	w.masthead(dc, designW, state)
-	w.tabs(dc, designW, margin, view)
+	w.tabs(dc, designW, margin, view, pause)
 
 	box := rect{margin, 126, designW - margin, designH - 58}
 	w.region("footer", rect{0, designH - 58, designW, designH})
@@ -418,11 +430,11 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 	if box.right > box.left && box.bottom > box.top {
 		switch view {
 		case paneReceive:
-			w.receivePane(dc, box, state, request, receiveQR, busy)
+			w.receivePane(dc, box, state, pause, request, receiveQR, busy)
 		case paneSettings:
-			w.settingsPane(dc, box, state)
+			w.settingsPane(dc, box, state, pause)
 		default:
-			w.sendPane(dc, box, state, send, sendQR, busy)
+			w.sendPane(dc, box, state, pause, send, sendQR, busy)
 		}
 		// A transfer just landed: the content area takes the signature
 		// colour for a beat and settles back to paper.

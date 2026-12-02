@@ -145,6 +145,8 @@ func (w *Window) run(id string) {
 		w.dismissToast()
 		return
 	case id == "tab:send" || id == "tab:receive" || id == "tab:settings":
+		// Ctrl+1..3 and the tab clicks share this path, so a keyboard switch
+		// also slides, remembers the tab and closes a half-typed PIN.
 		wasRecording := false
 		w.mu.Lock()
 		if w.recording != "" {
@@ -333,13 +335,7 @@ func (w *Window) run(id string) {
 		w.setNotice("")
 		w.repaint()
 	case id == "settings:pause":
-		paused := !w.snapshot().Paused
-		w.toggle("paused", !paused, "")
-		if paused {
-			w.showToast("Transfers paused. Open links still work.", 3*time.Second)
-		} else {
-			w.showToast("Transfers resumed.", 2*time.Second)
-		}
+		TogglePause()
 	case id == "hotspot:close":
 		w.mu.Lock()
 		w.hotspotPrompt = false
@@ -673,6 +669,24 @@ func (w *Window) showToast(text string, ttl time.Duration) {
 	})
 }
 
+// TogglePause flips the transfer switch from the tray or the window. Both
+// surfaces go through here, so the toast and the state agree.
+func TogglePause() {
+	w := current()
+	if w == nil {
+		return
+	}
+	paused := !w.snapshot().Paused
+	w.toggle("paused", !paused, "")
+	// toggle fetches, and the fetch republishes the authoritative pause and
+	// drain to the tray; a failed POST therefore restores the real label.
+	if paused {
+		w.showToast(pausedToast, 3*time.Second)
+	} else {
+		w.showToast("Transfers resumed.", 2*time.Second)
+	}
+}
+
 // announceWelcome shows the first-run hint once and records that it was seen.
 func (w *Window) announceWelcome(message string) {
 	w.showToast(message, 9*time.Second)
@@ -880,6 +894,30 @@ func (w *Window) hotkeyKeyWith(vk uint32, ctrl, alt, shift, win bool) {
 }
 
 // modifierKeys reads the modifiers that are down right now.
+// ctrlDown is the modifier check for the pane shortcuts, without asking for
+// the other three keys.
+func ctrlDown() bool {
+	ctrl, _, _, _ := modifierKeys()
+	return ctrl
+}
+
+// tabShortcut maps Ctrl+1..3 to the three panes. Keeping the mapping apart
+// from the message loop makes the keys checkable without a keyboard.
+func tabShortcut(vk uint32, ctrl bool) string {
+	if !ctrl {
+		return ""
+	}
+	switch vk {
+	case '1':
+		return "tab:send"
+	case '2':
+		return "tab:receive"
+	case '3':
+		return "tab:settings"
+	}
+	return ""
+}
+
 func modifierKeys() (ctrl, alt, shift, win bool) {
 	down := func(vk uintptr) bool {
 		state, _, _ := procGetKeyState.Call(vk)

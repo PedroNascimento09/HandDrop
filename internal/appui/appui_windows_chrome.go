@@ -196,6 +196,11 @@ func (w *Window) brandChrome(hdc uintptr, width int32, state snapshot) {
 		color = inkSoft
 	}
 	drawText(hdc, label, box, w.fonts.monoBold, color, dtSingleLine|dtVCenter|dtNoPrefix)
+	if state.Update != nil && state.Update.Available {
+		// The dot is the notification; the version is the door to the card
+		// that explains it, without a permanent banner anywhere.
+		w.hit("settings:update", box)
+	}
 }
 
 // The class and the taskbar share one cached pair of hand icons, decoded from

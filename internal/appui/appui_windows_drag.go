@@ -22,19 +22,11 @@ func (w *Window) point(x, y int32) {
 	zoom := w.clientZoom()
 	x, y = designPixels(x, zoom), designPixels(y, zoom)
 
+	// Scan under the lock instead of copying the hotspot slice first: the
+	// pointer moves dozens of times a second, and the copy allocated on every
+	// single event.
 	w.mu.Lock()
-	hits := append([]hotspot(nil), w.hits...)
-	w.mu.Unlock()
-
-	over := ""
-	for _, hit := range hits {
-		if inside(hit.box, x, y) {
-			over = hit.id
-			break
-		}
-	}
-
-	w.mu.Lock()
+	over := hoveredID(w.hits, x, y)
 	changed := w.hover != over
 	w.hover = over
 	w.mu.Unlock()
@@ -47,6 +39,17 @@ func (w *Window) point(x, y int32) {
 	if changed {
 		w.repaint()
 	}
+}
+
+// hoveredID is the first hotspot under a point. Hotspots are appended in
+// paint order, so the first match is the one the person sees on top.
+func hoveredID(hits []hotspot, x, y int32) string {
+	for _, hit := range hits {
+		if inside(hit.box, x, y) {
+			return hit.id
+		}
+	}
+	return ""
 }
 
 // dropped takes the files Explorer handed over and sends them as one drop.

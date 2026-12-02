@@ -17,6 +17,12 @@ type Options struct {
 	Theme  string
 	Width  int
 	Height int
+	// SavedWidth and SavedHeight are the physical pixels the window was left
+	// at, so a restart opens at the size the person chose.
+	SavedWidth  int
+	SavedHeight int
+	SavedX      int
+	SavedY      int
 }
 
 // Window is a window on systems that have one.
@@ -30,6 +36,9 @@ func (w *Window) Closed() <-chan struct{} { return nil }
 
 // Close does nothing.
 func (w *Window) Close() {}
+
+// TogglePause does nothing where there is no window or server to pause.
+func TogglePause() {}
 
 // AcceptFiles does nothing where there is no window.
 func AcceptFiles([]string) {}

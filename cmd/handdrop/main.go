@@ -268,7 +268,9 @@ func runServe(args []string) {
 	case *browser:
 		openInBrowser(homeURL)
 	case windowsApp:
-		win, err := appui.Open(appui.Options{Title: "HandDrop", BaseURL: windowURL, Theme: cfg.Theme})
+		win, err := appui.Open(appui.Options{Title: "HandDrop", BaseURL: windowURL, Theme: cfg.Theme,
+			SavedWidth: cfg.WindowWidth, SavedHeight: cfg.WindowHeight,
+			SavedX: cfg.WindowX, SavedY: cfg.WindowY})
 		if err != nil {
 			log.Printf("window: %v; opening the browser instead", err)
 			openInBrowser(homeURL)
@@ -279,6 +281,7 @@ func runServe(args []string) {
 		native.SetOpener(appui.Activate)
 		native.SetQuitter(win.Close)
 		native.SetFileDropper(appui.AcceptFiles)
+		native.SetPauseToggler(appui.TogglePause)
 	}
 
 	go handler.WatchUpdates(ctx)

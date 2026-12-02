@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -804,6 +805,14 @@ func trayCommand(id uintptr) {
 		handle := window
 		stateMu.Unlock()
 		procPostMessageW.Call(uintptr(handle), wmClose, 0, 0)
+	case 6:
+		// Pausing belongs on the tray too: it is the one switch that changes
+		// what the person on the phone sees, without opening the window.
+		if pauseToggler != nil {
+			// The flip is an HTTP round-trip plus a fetch; never hold the tray's
+			// message loop while the window catches up.
+			go pauseToggler()
+		}
 	}
 }
 
@@ -818,6 +827,77 @@ func SetOpener(open func() bool) { opener = open }
 var quitter func()
 
 func SetQuitter(quit func()) { quitter = quit }
+
+// pauseToggler flips the transfer switch through the window, so the tray and
+// Settings share one code path and one toast.
+var pauseToggler func()
+
+func SetPauseToggler(toggle func()) { pauseToggler = toggle }
+
+// transfersPaused is what the tray menu reads for its row label. The window
+// writes it from every state response, so the menu cannot drift from Settings.
+var transfersPaused atomic.Bool
+
+// pauseBadge is stored as one pointer so a reader can never see the paused
+// flag from one publish and the percentage from another.
+type pauseBadge struct {
+	paused, draining bool
+	percent          int32
+	drains           int32
+}
+
+var (
+	pauseBadgeState atomic.Pointer[pauseBadge]
+	// pauseStatusMu makes the compare-and-notify one step. Two publishers
+	// racing with the same snapshot would otherwise both refresh the menu,
+	// and the older one could win the pointer store.
+	pauseStatusMu sync.Mutex
+)
+
+func SetTransfersPaused(paused bool) {
+	SetPauseStatus(paused, false, 0, 0)
+}
+
+// SetPauseStatus carries the derived pause state to the tray: whether work is
+// refused, whether hand-offs are still draining, and how far the set has got.
+// The window publishes it after every state poll, so the menu cannot show a
+// percentage after the last file has landed.
+func SetPauseStatus(paused, draining bool, percent, drains int) {
+	if percent < 0 {
+		percent = 0
+	}
+	if percent > 100 {
+		percent = 100
+	}
+	if drains < 0 {
+		drains = 0
+	}
+	next := &pauseBadge{paused: paused, draining: paused && draining, percent: int32(percent), drains: int32(drains)}
+	pauseStatusMu.Lock()
+	defer pauseStatusMu.Unlock()
+	previous := pauseBadgeState.Load()
+	changed := previous == nil || *previous != *next
+	pauseBadgeState.Store(next)
+	transfersPaused.Store(paused)
+	if changed {
+		notifyTrayMenu()
+		updateTrayTip()
+	}
+}
+
+func PauseStatus() (bool, bool, int, int) {
+	badge := pauseBadgeState.Load()
+	if badge == nil {
+		return false, false, 0, 0
+	}
+	return badge.paused, badge.draining, int(badge.percent), int(badge.drains)
+}
+
+// TransfersPaused reports what the tray is painting, so tests can prove the
+// window and the menu agree after either entry point toggles the switch.
+func TransfersPaused() bool {
+	return transfersPaused.Load()
+}
 
 // fileDropper carries files dropped on the tray icon into the app window,
 // which owns expanding folders and starting the batch.
@@ -1032,7 +1112,17 @@ func trayTip() string {
 	stateMu.Lock()
 	current := opts
 	stateMu.Unlock()
-	return fmt.Sprintf("HandDrop · click to receive · %s sends · %s receives", current.Hotkey, current.ReceiveHotkey)
+	paused, draining, percent, drains := PauseStatus()
+	switch {
+	case paused && draining && drains > 1:
+		return fmt.Sprintf("HandDrop · paused · finishing %d hand-offs · %d%%", drains, percent)
+	case paused && draining:
+		return fmt.Sprintf("HandDrop · paused · finishing hand-off · %d%%", percent)
+	case paused:
+		return "HandDrop · transfers paused · click to resume"
+	default:
+		return fmt.Sprintf("HandDrop · click to receive · %s sends · %s receives", current.Hotkey, current.ReceiveHotkey)
+	}
 }
 
 func updateTrayTip() {

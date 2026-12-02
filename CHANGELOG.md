@@ -7,9 +7,18 @@ semantic versioning.
 
 ### Added
 
+- **The window opens where and how big you left it.** A drag writes the
+  placement once; a monitor that is no longer attached cannot strand it,
+  because a placement with no display falls back to the centre.
+- **Ctrl+1, Ctrl+2 and Ctrl+3 go straight to Send, Receive and Settings.**
+  The keyboard takes the same path as a tab click, so the slide, the remembered
+  tab and the half-typed-PIN reset still happen.
 - **The PC uses its own name.** The phone page now says `PEDRO-PC` instead of
   the same `HandDrop` on every computer, so two machines in one room are told
   apart at a glance. A name you chose yourself is kept.
+- **Pause transfers from the tray too.** The menu row flips to Resume while
+  paused, and the tray reads the same state as Settings, so the label cannot
+  drift from what the server is doing.
 - **Pause transfers.** A switch in Settings refuses new batches without
   closing the window or spending codes that are already open; downloads and
   saves under way keep working. Every phone path answers with the reason.
@@ -25,6 +34,12 @@ semantic versioning.
 - **The direct-link card answers a code that will not open.** While no phone
   has joined, the line that would list phones instead says to allow HandDrop
   through Windows Firewall.
+- **Settings ends with a Session block.** The right column used to finish well
+  above the left one; it now shows the address to type on a phone and what has
+  already arrived, in photos and bytes.
+- **The version badge is the update button.** When an update is waiting, the
+  brass dot and the version open the update card; nothing permanent is added to
+  the page.
 
 ### Changed
 
@@ -33,6 +48,34 @@ semantic versioning.
   tab once, then only your clicks move it.
 - **A batch in progress counts what already arrived.** The card reads
   `2 OF 3 SAVED` instead of repeating the keep-the-page-open line.
+- **Moving the pointer no longer allocates.** The window used to copy its
+  hotspot list on every mouse move; it now scans in place. `BenchmarkHoverLookup`
+  measures 2,304 B and one allocation per event for the copy against zero for
+  the scan.
+- **An open tray menu follows every paused hand-off.** Its header tracks the
+  aggregate of a Send and a Receive draining together, keeps the percentage
+  when one direction finishes, and falls back to plain `PAUSED` when the last
+  file lands; the card is repainted only when that text changes.
+- **A pause reads as a pause everywhere, including parallel drains.** While a
+  Send and a Receive finish together, the window strip, its hint, the tab line,
+  Settings, the tray menu and its tooltip show one real aggregate; a completed
+  direction stays in the denominator, so the value cannot fall while the other
+  still moves, and both surfaces clear to plain `PAUSED` at the end.
+- **A paused Receive shows files actually landing.** The phone declares its
+  batch count before the upload, the server reports each staged file, and the
+  window can show `1 of 5 photos landed` while the bytes are still arriving
+  instead of claiming the code is idle under the pause.
+- **The phone tells the same pause story as the window.** The desktop
+  publishes its derived line to the loopback server, and the Receive page
+  renders it from the upload's `loadstart`: the same `PAUSED · FINISHING`
+  percentage, then plain `PAUSED`, then no line when resumed. Older state
+  responses are discarded so a stalled read cannot rewind the text.
+- **The received shelf counts weight as well as photos.** `Received photos ·
+  8 · 23.6 MB` answers how much arrived without opening the folder.
+- **The empty received shelf is a strip, not a card.** With nothing received,
+  the shelf keeps the heading, one line and its actions in 144 px; the room it
+  frees goes to the Send drop target, and Receive centres the whole page around
+  the shorter shelf instead of leaving a band of paper at the bottom.
 
 ## [1.3.3] - 2026-12-01
 

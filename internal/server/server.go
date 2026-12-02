@@ -105,6 +105,10 @@ type Server struct {
 	// receiveMu serialises the PC's final Save of one staged phone batch.
 	receiveMu sync.Mutex
 	counter   int
+	// pauseMu holds the aggregate the window published for the phone page.
+	// It is opaque to the server: the desktop owns the drain rule.
+	pauseMu     sync.Mutex
+	pauseReport pauseReport
 
 	// Photos sent through a linked phone wait here for the native tray to
 	// ask about the clipboard. Local paths stay on loopback.

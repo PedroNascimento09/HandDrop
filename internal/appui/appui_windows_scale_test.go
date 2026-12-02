@@ -129,7 +129,7 @@ func proofWindow(p pane, withData bool) *Window {
 	}
 	if p == paneReceive && withData {
 		w.recvQR = proofQR()
-		w.receive = &request{id: "req1", expires: now.Add(4 * time.Minute), state: "pending", scanned: true, files: []receiveFile{
+		w.receive = &request{id: "req1", count: 3, expires: now.Add(4 * time.Minute), state: "pending", scanned: true, files: []receiveFile{
 			{Name: `IMG_20261128_214012.jpg`, Size: 3412000, Type: "image/jpeg"},
 			{Name: `IMG_20261128_214013.jpg`, Size: 2894000, Type: "image/jpeg"},
 			{Name: `PXL_20261128_214014.jpg`, Size: 3102000, Type: "image/jpeg"},

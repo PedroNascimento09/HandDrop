@@ -34,7 +34,11 @@ type Request struct {
 	Sending   bool
 	Used      bool
 	Count     int
-	Files     []File
+	// Uploaded is how many files the phone has already staged while Sending.
+	// Files only appears at Finish, so this is the live progress the PC card
+	// reads during a paused receive.
+	Uploaded int
+	Files    []File
 	// Scanned and Unlocked describe the phone-side security gate. Devices is
 	// the set of trusted-device cookies that proved this code's PIN; several
 	// phones may unlock the same receive code. It is never serialised to a
@@ -211,6 +215,12 @@ func (s *Store) Get(id string) (Request, bool) {
 // may open the picker, but only one send can stage files through this code;
 // a second send is refused while the first is uploading and after it finishes.
 func (s *Store) Begin(id string) (Request, bool) {
+	return s.BeginExpected(id, 0)
+}
+
+// BeginExpected also records how many photos the phone promised. The count is
+// a hint until Finish: a truncated upload still reports what really landed.
+func (s *Store) BeginExpected(id string, count int) (Request, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -220,8 +230,13 @@ func (s *Store) Begin(id string) (Request, bool) {
 	if !ok || request.Used || request.Sending {
 		return Request{}, false
 	}
+	if count < 0 {
+		count = 0
+	}
 	request.Sending = true
 	request.Scanned = true
+	request.Count = count
+	request.Uploaded = 0
 	// A large upload must not be swept away while its bytes are still
 	// arriving. The QR deadline is extended only after the phone has proved
 	// it may upload; a merely scanned code keeps its short deadline.
@@ -252,7 +267,27 @@ func (s *Store) Reopen(id string) {
 
 	if request, ok := s.items[id]; ok && !request.Used {
 		request.Sending = false
+		request.Uploaded = 0
+		request.Count = 0
 	}
+}
+
+// Progress records files already staged by the current upload. It never
+// changes Files: those stay hidden until Finish so the PC cannot offer Save
+// for a batch whose bytes are still arriving.
+func (s *Store) Progress(id string, uploaded int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	request, ok := s.items[id]
+	if !ok || !request.Sending {
+		return false
+	}
+	if uploaded < 0 {
+		uploaded = 0
+	}
+	request.Uploaded = uploaded
+	return true
 }
 
 // Finish spends the code and records what arrived.
@@ -268,6 +303,7 @@ func (s *Store) Finish(id string, files []File, count int) (Request, bool) {
 	request.Used = true
 	request.Files = files
 	request.Count = count
+	request.Uploaded = count
 	// The PC may take a while to review the photos. Pending files get the
 	// same quiet grace as an opened picker; the QR deadline still applies.
 	request.ExpiresAt = time.Now().Add(s.openTTL)

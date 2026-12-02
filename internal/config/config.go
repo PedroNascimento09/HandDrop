@@ -40,6 +40,15 @@ type Config struct {
 	// Onboarded records that the first-run hint was shown, so it never
 	// becomes a permanent banner.
 	Onboarded bool `json:"onboarded"`
+	// WindowWidth and WindowHeight remember the size the window was left at.
+	// Zero means the centred default. Position is not stored: a monitor that
+	// is no longer attached must not strand the window off-screen.
+	WindowWidth  int `json:"window_width,omitempty"`
+	WindowHeight int `json:"window_height,omitempty"`
+	// WindowX and WindowY are the screen position, written together with the
+	// size. With no size there is no placement, and the window is centred.
+	WindowX int `json:"window_x,omitempty"`
+	WindowY int `json:"window_y,omitempty"`
 	// Theme is the desktop window's palette, mirrored by the phone pages so
 	// the hand-off opens in the same light or dark room as the PC.
 	Theme string `json:"theme"`
@@ -275,6 +284,13 @@ func (c Config) Normalize() Config {
 	case "send", "receive", "settings":
 	default:
 		c.LastPane = d.LastPane
+	}
+	// The pair is restored together, so a half-valid size is no size at all.
+	if c.WindowWidth <= 0 || c.WindowHeight <= 0 || c.WindowWidth > 10000 || c.WindowHeight > 10000 {
+		c.WindowWidth, c.WindowHeight, c.WindowX, c.WindowY = 0, 0, 0, 0
+	}
+	if c.WindowX < -32768 || c.WindowX > 32767 || c.WindowY < -32768 || c.WindowY > 32767 {
+		c.WindowX, c.WindowY = 0, 0
 	}
 	if c.Destination == "" {
 		c.Destination = d.Destination

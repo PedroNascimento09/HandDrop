@@ -13,6 +13,12 @@ import (
 func TestFetchUsesStateETag(t *testing.T) {
 	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The window also posts its one-time welcome flag in the background;
+		// only the state round-trip is what this test measures.
+		if r.URL.Path != "/api/state" {
+			http.NotFound(w, r)
+			return
+		}
 		requests++
 		const tag = `W/"state-one"`
 		if r.Header.Get("If-None-Match") == tag {

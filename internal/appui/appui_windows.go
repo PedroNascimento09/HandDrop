@@ -43,6 +43,7 @@ const (
 	wmClose         = 0x0010
 	wmSize          = 0x0005
 	wmEnterSizeMove = 0x0231
+	wmExitSizeMove  = 0x0232
 	wmPaint         = 0x000F
 	wmEraseBkgnd    = 0x0014
 	wmKeyDown       = 0x0100
@@ -171,6 +172,13 @@ type Options struct {
 	Width   int
 	Height  int
 	Theme   string
+	// SavedWidth and SavedHeight are the physical pixels the window was left
+	// at. SavedX and SavedY are its screen position; zero means the centred
+	// default.
+	SavedWidth  int
+	SavedHeight int
+	SavedX      int
+	SavedY      int
 }
 
 // ErrUnsupported is returned on systems without a native window.
@@ -183,6 +191,15 @@ type Window struct {
 
 	send    *drop
 	receive *request
+	// pauseLedger keeps completed work in a paused episode, so a finished
+	// direction cannot make the aggregate percentage fall.
+	pauseLedger drainLedger
+	// pauseSeq orders the reports sent to the phone page; pausePosted skips
+	// an unchanged report without inventing a second state source.
+	pauseSeq        uint64
+	pausePosted     bool
+	lastPauseReport pauseReport
+	pausePostMu     sync.Mutex
 
 	qr *frame
 
@@ -309,6 +326,12 @@ type Window struct {
 	// rectangle that is not where the user expects the window; until a drag,
 	// the window keeps its own centred position and only adopts the new scale.
 	moved bool
+	// savedW, savedH, savedX and savedY keep a drag from writing the same
+	// placement twice.
+	savedW int32
+	savedH int32
+	savedX int32
+	savedY int32
 
 	fast *http.Client
 }
@@ -445,6 +468,8 @@ type receiveFile struct {
 // failure here instead of a Save button that never appears.
 type receiveState struct {
 	State      string         `json:"state"`
+	Count      int            `json:"count"`
+	Uploaded   int            `json:"uploaded"`
 	Files      []receiveFile  `json:"files"`
 	Expired    bool           `json:"expired"`
 	Scanned    bool           `json:"scanned"`
@@ -468,6 +493,11 @@ type request struct {
 	reviewing bool
 	chosen    string
 	choosing  bool
+	// count is how many photos the phone promised, so a paused upload can
+	// say how much of the hand-off has actually landed. uploaded is the
+	// live staged count while Files is still empty.
+	count    int
+	uploaded int
 	// etag is the last valid receive-state response, so a large staged batch
 	// is not downloaded again on every one-second tick.
 	etag string
@@ -531,6 +561,10 @@ func Open(opts Options) (*Window, error) {
 		base:   strings.TrimRight(opts.BaseURL, "/"),
 		theme:  opts.Theme,
 		forced: scaleOverrideFromEnv(os.Getenv(scaleEnv)),
+		savedW: int32(opts.SavedWidth),
+		savedH: int32(opts.SavedHeight),
+		savedX: int32(opts.SavedX),
+		savedY: int32(opts.SavedY),
 		done:   make(chan struct{}),
 		stop:   make(chan struct{}),
 		fast:   &http.Client{Timeout: 1200 * time.Millisecond},
@@ -555,7 +589,8 @@ func Open(opts Options) (*Window, error) {
 
 		class, _ := syscall.UTF16PtrFromString(className())
 		title, _ := syscall.UTF16PtrFromString(opts.Title)
-		x, y, wantW, wantH := initialPlacement(opts.Width, opts.Height, w.forced)
+		x, y, wantW, wantH := initialPlacement(opts.Width, opts.Height, w.forced,
+			opts.SavedWidth, opts.SavedHeight, opts.SavedX, opts.SavedY)
 		handle, _, lastErr := procCreateWindowExW.Call(
 			0,
 			uintptr(unsafe.Pointer(class)),
@@ -651,6 +686,39 @@ func closeOnce(ch chan struct{}) {
 	default:
 		close(ch)
 	}
+}
+
+// rememberSize stores the size the user chose, once per drag. Position is
+// deliberately left out: a monitor that is no longer attached must not strand
+// the window off-screen.
+func (w *Window) rememberSize() {
+	if w.hwnd == 0 {
+		return
+	}
+	if zoomed, _, _ := procIsZoomed.Call(uintptr(w.hwnd)); zoomed != 0 {
+		return
+	}
+	var r rect
+	if ok, _, _ := procGetWindowRect.Call(uintptr(w.hwnd), uintptr(unsafe.Pointer(&r))); ok == 0 {
+		return
+	}
+	width, height := r.right-r.left, r.bottom-r.top
+	if width <= 0 || height <= 0 {
+		return
+	}
+	w.mu.Lock()
+	if r.left == w.savedX && r.top == w.savedY && width == w.savedW && height == w.savedH {
+		w.mu.Unlock()
+		return
+	}
+	w.savedX, w.savedY, w.savedW, w.savedH = r.left, r.top, width, height
+	w.mu.Unlock()
+	go func() {
+		_, _ = w.post("/api/settings", map[string]any{
+			"window_x": int(r.left), "window_y": int(r.top),
+			"window_width": int(width), "window_height": int(height),
+		})
+	}()
 }
 
 // Activate brings a window that is already open to the front. Launching the
@@ -769,6 +837,11 @@ func windowProc(handle syscall.Handle, message uint32, wParam, lParam uintptr) u
 			w.mu.Lock()
 			w.moved = true
 			w.mu.Unlock()
+		}
+		return 0
+	case wmExitSizeMove:
+		if w := current(); w != nil {
+			w.rememberSize()
 		}
 		return 0
 	case wmNCCalcSize:
@@ -893,6 +966,12 @@ func windowProc(handle syscall.Handle, message uint32, wParam, lParam uintptr) u
 		if w := current(); w != nil && w.listKey(uint32(wParam)) {
 			return 0
 		}
+		if w := current(); w != nil {
+			if id := tabShortcut(uint32(wParam), ctrlDown()); id != "" {
+				w.run(id)
+				return 0
+			}
+		}
 		switch wParam {
 		case vkBack:
 			if w := current(); w != nil {
@@ -946,9 +1025,11 @@ func (w *Window) poll() {
 			if w.hwnd != 0 {
 				if iconic, _, _ := procIsIconic.Call(uintptr(w.hwnd)); iconic != 0 {
 					// A receive code still has to notice the upload and raise the
-					// window; every other pane can stay asleep while minimized.
+					// window. A paused drain also has to keep polling: the tray
+					// shows its percentage and must fall back to PAUSED when the
+					// last file lands. Every other pane can stay asleep.
 					w.mu.Lock()
-					waiting := w.receive != nil
+					waiting := needsMinimizedPoll(w.state.Paused, w.send, w.receive)
 					w.mu.Unlock()
 					if !waiting {
 						if time.Since(since) > 45*time.Second {
@@ -990,6 +1071,9 @@ func (w *Window) live() bool {
 // fetch reads /api/state plus the status of whatever code is on screen, and
 // reports whether anything the window draws has changed.
 func (w *Window) fetch() bool {
+	// Every exit, including the 304 fast path, republishes what the tray
+	// should say; the pause and the drain both move through this function.
+	defer w.publishPause()
 	client := w.fast
 	changed := false
 	var next snapshot
@@ -1394,6 +1478,8 @@ func (w *Window) pollReceive(client *http.Client, id string) {
 	}
 	w.receive.etag = response.Header.Get("ETag")
 	arrived := len(body.Files) > 0 && len(w.receive.files) == 0
+	w.receive.count = body.Count
+	w.receive.uploaded = body.Uploaded
 	w.receive.state = body.State
 	w.receive.scanned = body.Scanned
 	w.receive.files = body.Files

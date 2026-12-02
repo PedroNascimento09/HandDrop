@@ -8,6 +8,12 @@ func SetQuitter(func()) {}
 
 func SetFileDropper(func([]string)) {}
 
+func SetPauseToggler(func()) {}
+
+func SetTransfersPaused(bool) {}
+
+func SetPauseStatus(bool, bool, int, int) {}
+
 func Available() bool {
 	return false
 }

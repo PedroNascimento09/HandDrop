@@ -49,6 +49,7 @@ var (
 	procScreenToClient             = user32.NewProc("ScreenToClient")
 	procIsZoomed                   = user32.NewProc("IsZoomed")
 	procMonitorFromWindow          = user32.NewProc("MonitorFromWindow")
+	procMonitorFromRect            = user32.NewProc("MonitorFromRect")
 	procGetMonitorInfoW            = user32.NewProc("GetMonitorInfoW")
 	procCreateIconIndirect         = user32.NewProc("CreateIconIndirect")
 

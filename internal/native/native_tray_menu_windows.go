@@ -3,8 +3,10 @@
 package native
 
 import (
+	"fmt"
 	"log"
 	"math"
+	"sync"
 	"syscall"
 	"unsafe"
 
@@ -19,7 +21,7 @@ import (
 const (
 	menuClass          = "HandDropTrayMenu"
 	menuW              = 304
-	menuH              = 308
+	menuH              = 346
 	menuPad            = 14
 	menuRadius         = 18
 	menuAnimID         = 1
@@ -30,6 +32,7 @@ const (
 	menuReceiveID      = 3
 	menuFolderID       = 4
 	menuQuitID         = 5
+	menuPauseID        = 6
 	menuRowLeft        = 8
 	menuRowRight       = 8
 	menuIconLeft       = 18
@@ -41,20 +44,22 @@ const (
 	menuFirstDividerY  = 124
 	menuRowsY          = 132
 	menuRowHeight      = 38
-	menuSecondDividerY = 252
-	menuQuitY          = 260
+	menuSecondDividerY = 290
+	menuQuitY          = 298
 	menuQuitHeight     = 38
 	menuStatusY        = 12
 	menuStatusHeight   = 28
-	menuStatusWidth    = 66
-	menuChipX          = 14
-	menuChipY          = 10
-	menuChipSize       = 42
-	menuTitleLeft      = 66
-	menuKickerY        = 10
-	menuKickerHeight   = 14
-	menuTitleY         = 24
-	menuTitleHeight    = 25
+	// PAUSED is two characters wider than READY and the pill clips its text;
+	// the extra room keeps the word whole at 100% and 150% scaling.
+	menuStatusWidth  = 84
+	menuChipX        = 14
+	menuChipY        = 10
+	menuChipSize     = 42
+	menuTitleLeft    = 66
+	menuKickerY      = 10
+	menuKickerHeight = 14
+	menuTitleY       = 24
+	menuTitleHeight  = 25
 
 	menuWmMouseMove      = 0x0200
 	menuWmLButtonDown    = 0x0201
@@ -135,7 +140,43 @@ var (
 	trayMenuAnimY        int32
 	trayMenuAnimFrame    int
 	trayMenuClassSet     bool
+	trayMenuWindowMu     sync.Mutex
 )
+
+// trayMenuTextSink lets the render test read the strings the real GDI paint
+// path drew. Production leaves it nil.
+var trayMenuTextSink func(string)
+
+func recordTrayMenuText(text string) {
+	if trayMenuTextSink != nil {
+		trayMenuTextSink(text)
+	}
+}
+
+func trayMenuHandle() syscall.Handle {
+	trayMenuWindowMu.Lock()
+	defer trayMenuWindowMu.Unlock()
+	return trayMenuWindow
+}
+
+func setTrayMenuWindow(handle syscall.Handle) {
+	trayMenuWindowMu.Lock()
+	trayMenuWindow = handle
+	trayMenuWindowMu.Unlock()
+}
+
+// refreshTrayMenu repaints the open card once the published pause state has
+// actually changed. It is called from the window's goroutine, so an open menu
+// follows a drain without polling and without a timer.
+func refreshTrayMenu() {
+	if handle := trayMenuHandle(); handle != 0 {
+		procInvalidateRect.Call(uintptr(handle), 0, 0)
+	}
+}
+
+// notifyTrayMenu is a seam so the pause tests can observe when a refresh is
+// requested without creating a real popup window.
+var notifyTrayMenu = refreshTrayMenu
 
 func trayLightPalette() trayMenuPalette {
 	return trayMenuPalette{
@@ -176,6 +217,28 @@ func currentTrayMenuPalette() trayMenuPalette {
 		return trayDarkPalette()
 	}
 	return trayLightPalette()
+}
+
+// trayMenuStatus is the one word the menu's corner pill shows. It reads the
+// same atomic the pause row does, so the two cannot disagree.
+func trayMenuStatus(paused bool) string {
+	if paused {
+		return "PAUSED"
+	}
+	return "READY"
+}
+
+// trayMenuTitle is the header's second line. While a paused hand-off drains it
+// carries the real percentage; once it is done the normal title returns, so no
+// stale progress survives the drain.
+func trayMenuTitle(paused, draining bool, percent, drains int) string {
+	if paused && draining {
+		if drains > 1 {
+			return fmt.Sprintf("Finishing %d · %d%%", drains, percent)
+		}
+		return fmt.Sprintf("Finishing · %d%%", percent)
+	}
+	return "Quick actions"
 }
 
 func trayMenuScaleFor(handle syscall.Handle) float64 {
@@ -270,14 +333,23 @@ func newTrayMenuLayout(handle syscall.Handle) trayMenuLayout {
 	rowBox := func(y, h int32) rect {
 		return rect{p(menuRowLeft), p(y), width - p(menuRowRight), p(y) + p(h)}
 	}
+	pauseLabel, pauseIcon := trayPauseRow(transfersPaused.Load())
 	layout.rows = []trayMenuRow{
 		{id: menuOpenID, label: "Open HandDrop", icon: "window", box: rowBox(menuOpenY, menuOpenHeight), bold: true},
 		{id: menuSendID, label: "Send clipboard", shortcut: current.Hotkey, icon: "send", box: rowBox(menuRowsY, menuRowHeight)},
 		{id: menuReceiveID, label: "Receive code", shortcut: current.ReceiveHotkey, icon: "receive", box: rowBox(menuRowsY+menuRowHeight, menuRowHeight)},
 		{id: menuFolderID, label: "Open received folder", icon: "folder", box: rowBox(menuRowsY+2*menuRowHeight, menuRowHeight)},
+		{id: menuPauseID, label: pauseLabel, icon: pauseIcon, box: rowBox(menuRowsY+3*menuRowHeight, menuRowHeight)},
 		{id: menuQuitID, label: "Quit HandDrop", icon: "quit", box: rowBox(menuQuitY, menuQuitHeight), quiet: true},
 	}
 	return layout
+}
+
+func trayPauseRow(paused bool) (string, string) {
+	if paused {
+		return "Resume transfers", "play"
+	}
+	return "Pause transfers", "pause"
 }
 
 func registerTrayMenuClass() {
@@ -305,7 +377,7 @@ func registerTrayMenuClass() {
 }
 
 func showTrayMenu(trigger syscall.Handle) {
-	if trayMenuWindow != 0 {
+	if trayMenuHandle() != 0 {
 		closeTrayMenu()
 	}
 
@@ -354,7 +426,7 @@ func showTrayMenu(trigger syscall.Handle) {
 	if handle == 0 {
 		return
 	}
-	trayMenuWindow = syscall.Handle(handle)
+	setTrayMenuWindow(syscall.Handle(handle))
 
 	region, _, _ := procCreateRoundRectRgn.Call(
 		0, 0, uintptr(layout.width+1), uintptr(layout.height+1),
@@ -402,12 +474,13 @@ func clampMenu(x, y, width, height int32, area rect, scale float64) (int32, int3
 }
 
 func closeTrayMenu() {
-	if trayMenuWindow == 0 {
+	handle := trayMenuHandle()
+	if handle == 0 {
 		return
 	}
 	trayMenuClosing = true
 	procReleaseCapture.Call()
-	procDestroyWindow.Call(uintptr(trayMenuWindow))
+	procDestroyWindow.Call(uintptr(handle))
 }
 
 func trayMenuPoint(lParam uintptr) point {
@@ -440,7 +513,7 @@ func trayMenuMove(delta int) {
 		trayMenuSelected = (trayMenuSelected + delta + len(trayMenuCurrent.rows)) % len(trayMenuCurrent.rows)
 	}
 	trayMenuHover = trayMenuSelected
-	procInvalidateRect.Call(uintptr(trayMenuWindow), 0, 0)
+	refreshTrayMenu()
 }
 
 func trayMenuActivateSelected() {
@@ -533,8 +606,8 @@ func trayMenuProc(handle syscall.Handle, message uint32, wParam, lParam uintptr)
 		}
 	case menuWmDestroy:
 		procKillTimer.Call(uintptr(handle), menuAnimID)
-		if trayMenuWindow == handle {
-			trayMenuWindow = 0
+		if trayMenuHandle() == handle {
+			setTrayMenuWindow(0)
 		}
 		trayMenuClosing = false
 		trayMenuHover = -1
@@ -601,6 +674,14 @@ func paintTrayMenu(handle syscall.Handle) {
 		procDeleteDC.Call(mem)
 	}()
 
+	drawTrayMenu(mem)
+	procBitBlt.Call(hdc, 0, 0, uintptr(trayMenuCurrent.width), uintptr(trayMenuCurrent.height), mem, 0, 0, srccopy)
+}
+
+// drawTrayMenu paints the card into any DC. The test passes a memory DC so it
+// can inspect the real GDI text path without opening a popup.
+func drawTrayMenu(hdc uintptr) {
+	mem := hdc
 	full := rect{0, 0, trayMenuCurrent.width, trayMenuCurrent.height}
 	fillSolid(mem, full, trayMenuColors.paper)
 	accentBar := rect{0, 0, trayMenuCurrent.width, scaledMenu(trayMenuCurrent.fonts.scale, 3)}
@@ -624,15 +705,20 @@ func paintTrayMenu(handle syscall.Handle) {
 		if row.quiet {
 			color = trayMenuColors.muted
 		}
+		// The pause row is read at paint time, not at layout time: a card that
+		// is already open must flip to Resume even if the state changed under it.
+		label, icon := row.label, row.icon
+		if row.id == menuPauseID {
+			label, icon = trayPauseRow(transfersPaused.Load())
+		}
 		iconBox := rect{
 			row.box.left + scaledMenu(trayMenuCurrent.fonts.scale, menuIconLeft-menuRowLeft),
 			row.box.top + (row.box.bottom-row.box.top-scaledMenu(trayMenuCurrent.fonts.scale, 18))/2,
 			row.box.left + scaledMenu(trayMenuCurrent.fonts.scale, menuIconLeft-menuRowLeft) + scaledMenu(trayMenuCurrent.fonts.scale, 18),
 			row.box.top + (row.box.bottom-row.box.top-scaledMenu(trayMenuCurrent.fonts.scale, 18))/2 + scaledMenu(trayMenuCurrent.fonts.scale, 18),
 		}
-		drawTrayMenuIcon(mem, row.icon, iconBox, color, trayMenuCurrent.fonts.scale)
+		drawTrayMenuIcon(mem, icon, iconBox, color, trayMenuCurrent.fonts.scale)
 
-		label := row.label
 		font := trayMenuCurrent.fonts.item
 		if row.bold {
 			font = trayMenuCurrent.fonts.itemBold
@@ -654,6 +740,7 @@ func paintTrayMenu(handle syscall.Handle) {
 			labelRight,
 			row.box.bottom,
 		}
+		recordTrayMenuText(label)
 		drawTextLine(mem, label, labelBox, font, textColor, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 		if row.shortcut != "" {
 			drawTrayMenuKeycap(
@@ -666,7 +753,6 @@ func paintTrayMenu(handle syscall.Handle) {
 		}
 	}
 
-	procBitBlt.Call(hdc, 0, 0, uintptr(trayMenuCurrent.width), uintptr(trayMenuCurrent.height), mem, 0, 0, srccopy)
 }
 
 func drawMenuHeader(hdc uintptr) {
@@ -691,16 +777,22 @@ func drawMenuHeader(hdc uintptr) {
 		)
 	}
 
+	paused, draining, percent, drains := PauseStatus()
+	title := trayMenuTitle(paused, draining, percent, drains)
+	statusText := trayMenuStatus(paused)
+	recordTrayMenuText("HANDDROP")
+	recordTrayMenuText(title)
+	recordTrayMenuText(statusText)
 	drawTextLine(hdc, "HANDDROP", trayMenuCurrent.kicker, trayMenuCurrent.fonts.kicker,
 		trayMenuColors.accent, dtSingleLine|dtVCenter|dtNoPrefix)
-	drawTextLine(hdc, "Quick actions", trayMenuCurrent.title, trayMenuCurrent.fonts.title,
+	drawTextLine(hdc, title, trayMenuCurrent.title, trayMenuCurrent.fonts.title,
 		trayMenuColors.ink, dtSingleLine|dtVCenter|dtNoPrefix)
 
 	status := trayMenuCurrent.status
 	fillRound(hdc, status, scaledMenu(trayMenuCurrent.fonts.scale, 8), trayMenuColors.accentWash)
 	drawOutlineRound(hdc, status, scaledMenu(trayMenuCurrent.fonts.scale, 8), trayMenuColors.rule)
 	fillRound(hdc, trayMenuCurrent.statusDot, scaledMenu(trayMenuCurrent.fonts.scale, 2), trayMenuColors.accent)
-	drawTextLine(hdc, "READY", trayMenuCurrent.statusText, trayMenuCurrent.fonts.status,
+	drawTextLine(hdc, statusText, trayMenuCurrent.statusText, trayMenuCurrent.fonts.status,
 		trayMenuColors.soft, dtSingleLine|dtVCenter|dtNoPrefix)
 }
 
@@ -798,6 +890,13 @@ func drawTrayMenuIcon(hdc uintptr, kind string, box rect, color uintptr, scale f
 		line(left+1, bottom-1, right-1, bottom-1)
 		line(right-1, bottom-1, right-1, top+7)
 		line(right-1, top+7, left+6, top+7)
+	case "pause":
+		line(midX-3, top+2, midX-3, bottom-2)
+		line(midX+3, top+2, midX+3, bottom-2)
+	case "play":
+		line(left+3, top+2, left+3, bottom-2)
+		line(left+3, top+2, right-3, midY)
+		line(right-3, midY, left+3, bottom-2)
 	case "quit":
 		procEllipse.Call(hdc, uintptr(left+2), uintptr(top+2), uintptr(right-2), uintptr(bottom-2))
 		line(midX, top+2, midX, midY)

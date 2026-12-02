@@ -46,7 +46,7 @@ func (w *Window) masthead(hdc uintptr, width int32, state snapshot) {
 // two are quiet labels. The numbered index and the accent rule under the open
 // one read as a table of contents; a chip says "you are here" in one shape.
 
-func (w *Window) tabs(hdc uintptr, width, margin int32, view pane) {
+func (w *Window) tabs(hdc uintptr, width, margin int32, view pane, pause pauseState) {
 	x := margin
 	end := x
 	for _, item := range []pane{paneSend, paneReceive, paneSettings} {
@@ -78,17 +78,24 @@ func (w *Window) tabs(hdc uintptr, width, margin int32, view pane) {
 		paneReceive:  "Your phone → this PC",
 		paneSettings: "Only on this network",
 	}[view]
+	metaColor := muted
+	if pause.paused {
+		// The switch lives two tabs away; the state it causes is worth a
+		// line on every pane, where someone wondering why nothing arrives looks.
+		meta = pauseTabLine(pause)
+		metaColor = accent
+	}
 	if meta != "" {
 		metaWide := textWidth(hdc, meta, w.fonts.small)
 		if end+40+metaWide < width-margin {
-			drawText(hdc, meta, rect{width - margin - metaWide, 66, width - margin, 102}, w.fonts.small, muted,
+			drawText(hdc, meta, rect{width - margin - metaWide, 66, width - margin, 102}, w.fonts.small, metaColor,
 				dtSingleLine|dtVCenter|dtNoPrefix)
 		}
 	}
 	fill(hdc, rect{margin, 112, width - 32, 113}, rule)
 }
 
-func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, drop *drop, code *frame, busy string) {
+func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, pause pauseState, drop *drop, code *frame, busy string) {
 	total := box.right - box.left
 
 	if drop == nil {
@@ -104,8 +111,14 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, drop *drop, cod
 		cardLeft := box.left + (total-cardWidth)/2
 		// The sheet is the hero, but the received list below it has to keep a
 		// usable height: on a short window the sheet gives way, not the list.
+		// With nothing received the shelf needs a strip, not a card, so the
+		// space it would have wasted goes to the drop target instead.
 		room := box.bottom - box.top
-		cardHeight := room - 30 - 96 - 170
+		shelfReserve := int32(170)
+		if len(state.Received) == 0 {
+			shelfReserve = 144
+		}
+		cardHeight := room - 30 - 96 - shelfReserve
 		if cardHeight > 380 {
 			cardHeight = 380
 		}
@@ -178,11 +191,13 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, drop *drop, cod
 		view.label = "READY · DIRECT LINK"
 		view.detail = "Join " + state.Hotspot.SSID + ", then scan."
 	}
+	// Applied after the direct-link rewrite so a paused app can never show a
+	// ready label or a moving percentage.
+	view, hint := connectionStatus(view, dropConnectionHint(drop), pause)
 	// The code is what people want bigger; clicking it is the shortest path to
 	// a maximised window, and the same click brings the window back.
 	w.hit("win:max", code4)
 	w.connectionStrip(hdc, rect{card.left + pad, code4.bottom + 12, card.right - pad, code4.bottom + 60}, view)
-	hint := dropConnectionHint(drop)
 	drawText(hdc, hint, rect{card.left + pad, card.bottom - 30, card.right - pad, card.bottom - 10},
 		w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtEndEllipse|dtNoPrefix)
 
@@ -289,7 +304,7 @@ func (w *Window) dropCard(hdc uintptr, box rect) {
 
 // statusColumn shows the live side of an open drop.
 
-func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, request *request, code *frame, busy string) {
+func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, pause pauseState, request *request, code *frame, busy string) {
 	if request == nil {
 		total := box.right - box.left
 		w.mark("receive-art", 0)
@@ -309,10 +324,12 @@ func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, request *req
 		// sat under the masthead with the rest of the pane empty. Centring it
 		// keeps the page's weight in the window instead of at its top edge.
 		room := box.bottom - box.top
-		const emptyBlock int32 = 532
-		// Any spare room is split top and bottom. The 1280×900 window has 216
-		// of it, and leaving all of it under the shelf pinned the page to the
-		// top edge; only a pane shorter than the block itself stays flush.
+		// The block includes the short empty shelf, so centring it centres the
+		// whole page: a height that stopped at the folder line left the shelf
+		// floating with a band of paper under it.
+		const emptyBlock int32 = 460
+		// Any spare room is split top and bottom. The 1280×900 window has 176
+		// of it; only a pane shorter than the block itself stays flush.
 		shift := int32(0)
 		if code == nil && room > emptyBlock+8 {
 			shift = (room - emptyBlock) / 2
@@ -391,7 +408,7 @@ func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, request *req
 	}
 
 	if len(request.files) > 0 {
-		w.saveCard(hdc, box, state, request, busy)
+		w.saveCard(hdc, box, state, pause, request, busy)
 		return
 	}
 
@@ -433,8 +450,9 @@ func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, request *req
 		view.label = "READY · DIRECT LINK"
 		view.detail = "Join " + state.Hotspot.SSID + ", then scan."
 	}
+	view, hint := connectionStatus(view, receiveConnectionHint(request), pause)
 	w.connectionStrip(hdc, rect{card.left + 36, qr.bottom + 10, card.right - 36, qr.bottom + 58}, view)
-	drawText(hdc, receiveConnectionHint(request), rect{card.left + 36, qr.bottom + 64, card.right - 36, qr.bottom + 82},
+	drawText(hdc, hint, rect{card.left + 36, qr.bottom + 64, card.right - 36, qr.bottom + 82},
 		w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtEndEllipse|dtNoPrefix)
 	w.textButton(hdc, "receive:cancel", rect{card.left + 60, qr.bottom + 86, card.right - 60, qr.bottom + 110},
 		"Cancel this code")
@@ -457,7 +475,7 @@ func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, request *req
 // buttons in the same place; only the band under the thumbnails changes, from
 // the names that arrived to the folder they will go to.
 
-func (w *Window) saveCard(hdc uintptr, box rect, state snapshot, request *request, busy string) {
+func (w *Window) saveCard(hdc uintptr, box rect, state snapshot, pause pauseState, request *request, busy string) {
 	const cardWidth, cardHeight = 436, 460
 	left := box.left + (box.right-box.left-cardWidth)/2
 	if left+cardWidth > box.right-16 {
@@ -478,13 +496,23 @@ func (w *Window) saveCard(hdc uintptr, box rect, state snapshot, request *reques
 		total += file.Size
 	}
 	header := "READY TO SAVE"
+	subtitle := fmt.Sprintf("%d %s from your phone", len(request.files), plural(len(request.files), "photo", "photos"))
+	switch {
+	case pause.draining:
+		// The upload is still running under the pause: say both things at
+		// once, with the count that is actually on disk.
+		header = fmt.Sprintf("PAUSED · FINISHING · %d%%", pause.percent)
+		subtitle = fmt.Sprintf("%d of %d photos landed", len(request.files), request.count)
+	case pause.paused:
+		header = "PAUSED · READY TO SAVE"
+	}
 	if total > 0 {
 		header += " · " + humanSize(total)
 	}
 	fill(hdc, rect{card.left + 24, card.top + 21, card.left + 46, card.top + 23}, accent)
 	drawText(hdc, header, rect{card.left + 56, card.top + 12, card.right - 24, card.top + 32},
 		w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
-	drawText(hdc, fmt.Sprintf("%d %s from your phone", len(request.files), plural(len(request.files), "photo", "photos")),
+	drawText(hdc, subtitle,
 		rect{card.left + 24, card.top + 36, card.right - 24, card.top + 70}, w.fonts.lead, ink,
 		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 
@@ -603,10 +631,11 @@ func (w *Window) arrivals(hdc uintptr, box rect, state snapshot) {
 	w.arrivalsTotal = len(state.Received)
 	w.arrivalsVisible = 0
 	w.mu.Unlock()
-	// An empty shelf says one line. Letting it keep the full height of the
-	// pane turns that line into a large empty card.
-	if len(state.Received) == 0 && box.bottom-box.top > 216 {
-		box.bottom = box.top + 216
+	// An empty shelf is a strip: title, one line and the actions. Letting it
+	// keep the height of a populated list turns that line into a large empty
+	// card, which is the one shape this window should never show.
+	if len(state.Received) == 0 && box.bottom-box.top > 144 {
+		box.bottom = box.top + 144
 	}
 	w.mu.Lock()
 	w.arrivalsBox = box
@@ -623,7 +652,13 @@ func (w *Window) arrivals(hdc uintptr, box rect, state snapshot) {
 
 	count := ""
 	if len(state.Received) > 0 {
-		count = fmt.Sprintf("  ·  %d", len(state.Received))
+		var total int64
+		for _, file := range state.Received {
+			total += file.Size
+		}
+		// Count and weight answer the two questions the shelf gets: how many,
+		// and how much disk they took.
+		count = fmt.Sprintf("  ·  %d  ·  %s", len(state.Received), humanSize(total))
 	}
 	title := "Received photos" + count
 	titleWidth := textWidth(hdc, title, w.fonts.mid)
@@ -892,7 +927,7 @@ func (w *Window) arrivals(hdc uintptr, box rect, state snapshot) {
 // settingsPane is the page's Settings drawer, laid out in two columns. The
 // columns share whatever width the window has instead of assuming 1000px.
 
-func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot) {
+func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pauseState) {
 	total := box.right - box.left
 	colWidth := settingsColumnWidth(total)
 	pair := colWidth*2 + settingsGap
@@ -948,10 +983,7 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot) {
 	drawText(hdc, "Pause transfers", rect{left, y, pauseSwitch.left - 12, y + 30}, w.fonts.body, ink,
 		dtSingleLine|dtVCenter|dtNoPrefix)
 	w.switchButton(hdc, "settings:pause", pauseSwitch, state.Paused)
-	pauseHint := "Refuse new batches until you turn this off."
-	if state.Paused {
-		pauseHint = "New batches are refused. Codes already open keep working."
-	}
+	pauseHint := pauseSettingHint(pause)
 	drawText(hdc, pauseHint, rect{left, y + 32, right, y + 52}, w.fonts.small, muted,
 		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 	y += 66
@@ -1096,7 +1128,35 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot) {
 		y2 += 18
 		y2 = w.settingsSection(hdc, second, y2, secondRight, "Shortcuts")
 		y2 = w.shortcutRow(hdc, second, y2, secondRight, "Send shortcut", state.Hotkey, "send")
-		w.shortcutRow(hdc, second, y2, secondRight, "Receive shortcut", state.ReceiveHotkey, "receive")
+		y2 = w.shortcutRow(hdc, second, y2, secondRight, "Receive shortcut", state.ReceiveHotkey, "receive")
+
+		// The column closed well above the left one, which left a visible hole
+		// under the shortcuts. This block is what people ask the window next:
+		// the address to type on the phone and what has already arrived.
+		y2 += 10
+		y2 = w.settingsSection(hdc, second, y2, secondRight, "Session")
+		address := strings.TrimPrefix(strings.TrimSuffix(state.Address, "/"), "http://")
+		if address == "" {
+			address = "Listening on this network"
+		}
+		drawText(hdc, "Address", rect{second, y2, second + 110, y2 + 24}, w.fonts.body, ink,
+			dtSingleLine|dtVCenter|dtNoPrefix)
+		drawText(hdc, shortenMiddle(address, 36), rect{second + 110, y2, secondRight, y2 + 24}, w.fonts.small, muted,
+			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+		y2 += 30
+		received := "Nothing yet"
+		if len(state.Received) > 0 {
+			var total int64
+			for _, file := range state.Received {
+				total += file.Size
+			}
+			received = fmt.Sprintf("%d %s · %s", len(state.Received),
+				plural(len(state.Received), "photo", "photos"), humanSize(total))
+		}
+		drawText(hdc, "Received", rect{second, y2, second + 110, y2 + 24}, w.fonts.body, ink,
+			dtSingleLine|dtVCenter|dtNoPrefix)
+		drawText(hdc, received, rect{second + 110, y2, secondRight, y2 + 24}, w.fonts.small, muted,
+			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 	}
 
 	// One footer line across the pair: a version belongs at the bottom, not

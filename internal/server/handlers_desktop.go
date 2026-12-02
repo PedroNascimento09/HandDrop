@@ -34,6 +34,10 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		LastPane      *string `json:"last_pane"`
 		Paused        *bool   `json:"paused"`
 		Onboarded     *bool   `json:"onboarded"`
+		WindowWidth   *int    `json:"window_width"`
+		WindowHeight  *int    `json:"window_height"`
+		WindowX       *int    `json:"window_x"`
+		WindowY       *int    `json:"window_y"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid body"})
@@ -86,6 +90,20 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if body.WindowWidth != nil && (*body.WindowWidth < 0 || *body.WindowWidth > 10000) {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Unknown window width."})
+		return
+	}
+	if body.WindowHeight != nil && (*body.WindowHeight < 0 || *body.WindowHeight > 10000) {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Unknown window height."})
+		return
+	}
+	for _, position := range []*int{body.WindowX, body.WindowY} {
+		if position != nil && (*position < -32768 || *position > 32767) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Unknown window position."})
+			return
+		}
+	}
 
 	var pin string
 	var pinSalt, pinHash string
@@ -128,6 +146,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 
 	s.cfgMu.Lock()
 	next := s.cfg
+	pauseChanged := body.Paused != nil && next.Paused != *body.Paused
 	if body.SecurityMode != nil {
 		next.SecurityMode = *body.SecurityMode
 	}
@@ -151,6 +170,18 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	if body.Onboarded != nil {
 		next.Onboarded = *body.Onboarded
 	}
+	if body.WindowWidth != nil {
+		next.WindowWidth = *body.WindowWidth
+	}
+	if body.WindowHeight != nil {
+		next.WindowHeight = *body.WindowHeight
+	}
+	if body.WindowX != nil {
+		next.WindowX = *body.WindowX
+	}
+	if body.WindowY != nil {
+		next.WindowY = *body.WindowY
+	}
 	if hotkeysChanged {
 		next.Hotkey = send
 		next.ReceiveHotkey = receive
@@ -158,6 +189,13 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	saveErr := next.Save()
 	if saveErr == nil {
 		s.cfg = next
+		if pauseChanged {
+			// A report belongs to one pause episode. Do not let the previous
+			// episode's percentage survive into a new pause, or into READY.
+			s.pauseMu.Lock()
+			s.pauseReport = pauseReport{}
+			s.pauseMu.Unlock()
+		}
 		s.security.Store(next.SecurityMode)
 		s.receiveZip.Store(next.ReceiveZip)
 		if body.Pin != nil {

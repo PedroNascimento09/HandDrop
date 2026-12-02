@@ -6,6 +6,40 @@ import (
 	"testing"
 )
 
+// TestPauseChangesTheStateETag guards the desktop's cheap polling: a pause
+// that kept the old tag would leave the window painting READY indefinitely.
+func TestPauseChangesTheStateETag(t *testing.T) {
+	h := newHarness(t)
+
+	first := h.local(http.MethodGet, "/api/state", nil, nil)
+	etag := first.Header().Get("ETag")
+	if etag == "" {
+		t.Fatal("state has no ETag")
+	}
+	unchanged := h.local(http.MethodGet, "/api/state", nil, map[string]string{"If-None-Match": etag})
+	if unchanged.Code != http.StatusNotModified {
+		t.Fatalf("an unchanged state answered %d, want 304", unchanged.Code)
+	}
+
+	if rec := h.local(http.MethodPost, "/api/settings", []byte(`{"paused":true}`), jsonHeader()); rec.Code != http.StatusOK {
+		t.Fatalf("pausing answered %d: %s", rec.Code, rec.Body.String())
+	}
+
+	after := h.local(http.MethodGet, "/api/state", nil, map[string]string{"If-None-Match": etag})
+	if after.Code != http.StatusOK {
+		t.Fatalf("a pause kept the old ETag: answered %d", after.Code)
+	}
+	var payload struct {
+		Paused bool `json:"paused"`
+	}
+	if err := json.Unmarshal(after.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("state is not JSON: %v", err)
+	}
+	if !payload.Paused {
+		t.Fatal("the fresh state does not carry the pause")
+	}
+}
+
 func TestPausedTransfersAreRefusedUntilResumed(t *testing.T) {
 	h := newHarness(t)
 

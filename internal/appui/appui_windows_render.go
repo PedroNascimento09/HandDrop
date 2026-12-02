@@ -91,6 +91,11 @@ func (w *Window) renderOffscreen(width, height int32, forced float64) (*rendered
 		procDeleteDC.Call(dc)
 	}()
 
+	// An off-screen frame belongs to a proof window that is thrown away.
+	// Release the fonts it cut so a repeated suite cannot exhaust the
+	// process-wide GDI handle quota while the next window starts fresh.
+	defer w.releaseFonts()
+
 	frame := &renderedFrame{width: width, height: height, zoom: zoom}
 	frame.audit.flags = map[string]int32{}
 

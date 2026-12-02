@@ -164,3 +164,31 @@ func TestBeginAndLeaseProtectAnActiveTransferFromExpiry(t *testing.T) {
 		t.Fatal("lease failed")
 	}
 }
+
+func TestBeginExpectedReportsLiveUploadProgress(t *testing.T) {
+	store := New(time.Minute)
+	request, _ := store.Add()
+
+	if _, ok := store.BeginExpected(request.ID, 3); !ok {
+		t.Fatal("begin failed")
+	}
+	if !store.Progress(request.ID, 1) {
+		t.Fatal("progress failed")
+	}
+	live, ok := store.Get(request.ID)
+	if !ok || live.Count != 3 || live.Uploaded != 1 || len(live.Files) != 0 {
+		t.Fatalf("live request = %+v", live)
+	}
+	if !live.Sending {
+		t.Fatal("progress must not finish the upload")
+	}
+
+	files := []File{{Name: "one.png", Size: 4}}
+	finished, ok := store.Finish(request.ID, files, 2)
+	if !ok || finished.Count != 2 || finished.Uploaded != 2 || len(finished.Files) != 1 {
+		t.Fatalf("finished request = %+v", finished)
+	}
+	if store.Progress(request.ID, 3) {
+		t.Fatal("progress must not change a finished request")
+	}
+}

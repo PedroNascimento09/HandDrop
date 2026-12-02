@@ -13,6 +13,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -750,5 +751,217 @@ func TestZipReceivedLeavesOriginalsUntilCleanup(t *testing.T) {
 	}
 	for _, file := range placed {
 		_ = os.Remove(file.Path)
+	}
+}
+
+func TestReceiveUploadReportsEachStagedFile(t *testing.T) {
+	h := newHarness(t)
+	body, contentType := multipartSmallFiles(t, 2)
+	req := httptest.NewRequest(http.MethodPost, "/api/receive/test/send", bytes.NewReader(body))
+	req.Header.Set("Content-Type", contentType)
+	req.Header.Set("X-Device", "Test phone")
+	rec := httptest.NewRecorder()
+
+	var progress []int
+	saved, already, _, _, _, err := h.server.saveUploadsTo(rec, req, "Test phone", harnessDir(t), func(uploaded int) {
+		progress = append(progress, uploaded)
+	})
+	if err != nil || len(saved) != 2 || already != 0 {
+		t.Fatalf("upload saved %d (already %d), err %v, response %s", len(saved), already, err, rec.Body.String())
+	}
+	if len(progress) != 2 || progress[0] != 1 || progress[1] != 2 {
+		t.Fatalf("staged progress = %v, want [1 2]", progress)
+	}
+}
+
+func TestReceiveStateCarriesLiveProgress(t *testing.T) {
+	h := newHarness(t)
+	request, _ := h.server.inbox.Add()
+	if _, ok := h.server.inbox.BeginExpected(request.ID, 3); !ok {
+		t.Fatal("begin failed")
+	}
+	if !h.server.inbox.Progress(request.ID, 1) {
+		t.Fatal("progress failed")
+	}
+	live, ok := h.server.inbox.Get(request.ID)
+	if !ok {
+		t.Fatal("live request disappeared")
+	}
+	payload := h.server.receiveStatePayload(live)
+	if payload["count"] != 3 || payload["uploaded"] != 1 {
+		t.Fatalf("live payload = %#v, want count 3 and uploaded 1", payload)
+	}
+}
+
+// TestPhoneStateCarriesTheDesktopAggregate serves the real phone handler at
+// three distinct progress points, compares it with the loopback endpoint, and
+// proves an unchanged publish is a 304 without changing the body.
+func TestPhoneStateCarriesTheDesktopAggregate(t *testing.T) {
+	h := newHarness(t)
+
+	created := h.local(http.MethodPost, "/api/receive", nil, nil)
+	if created.Code != http.StatusOK {
+		t.Fatalf("create receive: %d %s", created.Code, created.Body.String())
+	}
+	var code struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(created.Body.Bytes(), &code); err != nil || code.ID == "" {
+		t.Fatalf("create receive body: %s", created.Body.String())
+	}
+	if scanned := h.request(http.MethodPost, "/r/"+code.ID+"/scan", nil, nil); scanned.Code != http.StatusOK {
+		t.Fatalf("scan: %d %s", scanned.Code, scanned.Body.String())
+	}
+	if _, ok := h.server.inbox.BeginExpected(code.ID, 5); !ok {
+		t.Fatal("begin failed")
+	}
+	if !h.server.inbox.Progress(code.ID, 1) {
+		t.Fatal("progress failed")
+	}
+	h.server.cfgMu.Lock()
+	h.server.cfg.Paused = true
+	h.server.cfgMu.Unlock()
+
+	postPause := func(seq, percent, drains int, line string) {
+		body, err := json.Marshal(map[string]any{
+			"paused": true, "draining": true, "percent": percent,
+			"drains": drains, "episode": 2, "line": line, "seq": seq,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := h.local(http.MethodPost, "/api/pause-report", body, map[string]string{"Content-Type": "application/json"})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("pause report: %d %s", rec.Code, rec.Body.String())
+		}
+	}
+
+	type phoneState struct {
+		State    string         `json:"state"`
+		Count    int            `json:"count"`
+		Pause    map[string]any `json:"pause"`
+		Uploaded int            `json:"uploaded"`
+	}
+	getPhone := func(ifNone string) *httptest.ResponseRecorder {
+		var headers map[string]string
+		if ifNone != "" {
+			headers = map[string]string{"If-None-Match": ifNone}
+		}
+		return h.request(http.MethodGet, "/r/"+code.ID+"/state", nil, headers)
+	}
+
+	page := h.request(http.MethodGet, "/r/"+code.ID, nil, nil)
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `id="pauseLine"`) {
+		t.Fatalf("the served phone page has no pause line: %d", page.Code)
+	}
+
+	steps := []struct {
+		seq, percent, drains int
+		line                 string
+	}{
+		{1, 28, 2, "Paused · finishing 2 hand-offs · 28%"},
+		{2, 43, 2, "Paused · finishing 2 hand-offs · 43%"},
+		{3, 50, 1, "Paused · finishing 1 hand-off · 50%"},
+		{4, 63, 1, "Paused · finishing 1 hand-off · 63%"},
+	}
+	previous := -1
+	for _, step := range steps {
+		postPause(step.seq, step.percent, step.drains, step.line)
+		rec := getPhone("")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%d%%: phone state = %d %s", step.percent, rec.Code, rec.Body.String())
+		}
+		var phone phoneState
+		if err := json.Unmarshal(rec.Body.Bytes(), &phone); err != nil {
+			t.Fatalf("%d%%: phone body: %v", step.percent, err)
+		}
+		if phone.State != "sending" || phone.Count != 5 || phone.Uploaded != 1 {
+			t.Fatalf("%d%%: phone state = %#v", step.percent, phone)
+		}
+		if phone.Pause["line"] != step.line || phone.Pause["percent"] != float64(step.percent) || phone.Pause["drains"] != float64(step.drains) {
+			t.Fatalf("%d%%: phone pause = %#v", step.percent, phone.Pause)
+		}
+		if step.percent < previous {
+			t.Fatalf("phone percentage fell from %d to %d", previous, step.percent)
+		}
+		previous = step.percent
+
+		desktop := h.local(http.MethodGet, "/api/receive/"+code.ID, nil, nil)
+		if desktop.Code != http.StatusOK {
+			t.Fatalf("%d%%: desktop state = %d", step.percent, desktop.Code)
+		}
+		var desktopBody struct {
+			Pause map[string]any `json:"pause"`
+		}
+		if err := json.Unmarshal(desktop.Body.Bytes(), &desktopBody); err != nil {
+			t.Fatalf("%d%%: desktop body: %v", step.percent, err)
+		}
+		if fmt.Sprint(desktopBody.Pause) != fmt.Sprint(phone.Pause) {
+			t.Fatalf("%d%%: phone and desktop disagree: %#v vs %#v", step.percent, phone.Pause, desktopBody.Pause)
+		}
+	}
+
+	// The same publish again is the same phone body, and the ETag turns it
+	// into a 304 instead of a visual change.
+	first := getPhone("")
+	if first.Code != http.StatusOK {
+		t.Fatalf("stable phone state = %d", first.Code)
+	}
+	etag := first.Header().Get("ETag")
+	if etag == "" {
+		t.Fatal("phone state has no ETag")
+	}
+	postPause(4, 63, 1, "Paused · finishing 1 hand-off · 63%")
+	unchanged := getPhone(etag)
+	if unchanged.Code != http.StatusNotModified || unchanged.Body.Len() != 0 {
+		t.Fatalf("unchanged phone state = %d, body %q", unchanged.Code, unchanged.Body.String())
+	}
+
+	// Both drains stop: the published line is pure PAUSED, with no percentage
+	// and no Finishing. Resuming clears it.
+	pure, err := json.Marshal(map[string]any{
+		"paused": true, "draining": false, "percent": 0, "drains": 0,
+		"episode": 0, "line": "Paused · new transfers refused", "seq": 5,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := h.local(http.MethodPost, "/api/pause-report", pure, map[string]string{"Content-Type": "application/json"}); rec.Code != http.StatusOK {
+		t.Fatalf("pure pause report: %d %s", rec.Code, rec.Body.String())
+	}
+	raw := getPhone("")
+	if raw.Code != http.StatusOK {
+		t.Fatalf("pure phone state = %d", raw.Code)
+	}
+	var pureBody phoneState
+	if err := json.Unmarshal(raw.Body.Bytes(), &pureBody); err != nil {
+		t.Fatal(err)
+	}
+	if line, _ := pureBody.Pause["line"].(string); line != "Paused · new transfers refused" ||
+		strings.Contains(line, "%") || strings.Contains(line, "Finishing") ||
+		pureBody.Pause["draining"] != false {
+		t.Fatalf("pure phone pause = %#v", pureBody.Pause)
+	}
+
+	h.server.cfgMu.Lock()
+	h.server.cfg.Paused = false
+	h.server.cfgMu.Unlock()
+	resume, err := json.Marshal(map[string]any{"paused": false, "seq": 6})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := h.local(http.MethodPost, "/api/pause-report", resume, map[string]string{"Content-Type": "application/json"}); rec.Code != http.StatusOK {
+		t.Fatalf("resume report: %d %s", rec.Code, rec.Body.String())
+	}
+	resumed := getPhone("")
+	if resumed.Code != http.StatusOK {
+		t.Fatalf("resumed phone state = %d", resumed.Code)
+	}
+	var resumedBody phoneState
+	if err := json.Unmarshal(resumed.Body.Bytes(), &resumedBody); err != nil {
+		t.Fatal(err)
+	}
+	if resumedBody.Pause["paused"] != false || resumedBody.Pause["line"] != "" {
+		t.Fatalf("resumed phone pause = %#v", resumedBody.Pause)
 	}
 }

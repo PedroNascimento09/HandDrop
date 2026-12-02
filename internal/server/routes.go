@@ -36,6 +36,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.local("POST /api/hotspot/stop", s.handleHotspotStop)
 	s.local("GET /api/hotspot/wifi.png", s.handleHotspotWiFiQR)
 	s.local("POST /api/keepalive", s.handleKeepAlive)
+	s.local("POST /api/pause-report", s.handlePauseReport)
 	s.local("GET /api/diagnostics", s.handleDiagnostics)
 	s.local("POST /api/settings", s.handleSettings)
 	s.local("POST /api/hotkeys/pause", s.handleHotkeysPause)

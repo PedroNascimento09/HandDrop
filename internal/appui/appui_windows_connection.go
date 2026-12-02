@@ -14,6 +14,7 @@ type connectionView struct {
 	label  string
 	detail string
 	live   bool
+	paused bool
 }
 
 func dropConnectionView(batch *drop) connectionView {
@@ -183,11 +184,21 @@ func receiveConnectionHint(request *request) string {
 // while the code is still waiting to be scanned.
 func (w *Window) connectionStrip(hdc uintptr, box rect, view connectionView) {
 	background, border, labelColor, dot := paper3, rule, muted, muted
-	if view.live {
+	if view.paused {
+		// Paused is a deliberate state, not a dead one: the brass treatment
+		// and the two bars keep it from reading as "still connecting".
+		background, border, labelColor, dot = accentWash, accentSoft, accent, accent
+	} else if view.live {
 		background, border, labelColor, dot = accentWash, accentSoft, accent, accent
 	}
 	panel(hdc, box, background, border, 10)
-	circle(hdc, box.left+16, box.centerY(), 4, dot)
+	if view.paused {
+		bar := max32(2, devicePixels(2, gdiZoom))
+		fill(hdc, rect{box.left + 13, box.centerY() - 5, box.left + 13 + bar, box.centerY() + 5}, dot)
+		fill(hdc, rect{box.left + 18, box.centerY() - 5, box.left + 18 + bar, box.centerY() + 5}, dot)
+	} else {
+		circle(hdc, box.left+16, box.centerY(), 4, dot)
+	}
 	textLeft := box.left + 28
 	drawText(hdc, view.label,
 		rect{textLeft, box.top + 5, box.right - 12, box.top + 22},
@@ -196,4 +207,5 @@ func (w *Window) connectionStrip(hdc uintptr, box rect, view connectionView) {
 		rect{textLeft, box.top + 22, box.right - 12, box.top + 41},
 		w.fonts.small, inkSoft, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 	w.mark("connection-live", boolValue(view.live))
+	w.mark("connection-paused", boolValue(view.paused))
 }
