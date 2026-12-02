@@ -1,8 +1,6 @@
 package storage
 
-import (
-	"testing"
-)
+import "testing"
 
 func TestSafeBaseHandlesUnicode(t *testing.T) {
 	cases := []struct {
