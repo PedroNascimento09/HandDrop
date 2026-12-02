@@ -50,13 +50,13 @@
       <p class="photoCount" id="photoCount" hidden></p>
 
       <div class="photoRow">
-        <button class="photoArrow" id="photoPrev" type="button" aria-label="Previous photo">
+        <button class="photoArrow" id="photoPrev" type="button" aria-label="Previous file">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6" /></svg>
         </button>
 
         <div class="photoFrame" id="photoFrame"></div>
 
-        <button class="photoArrow" id="photoNext" type="button" aria-label="Next photo">
+        <button class="photoArrow" id="photoNext" type="button" aria-label="Next file">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 6 6 6-6 6" /></svg>
         </button>
       </div>
@@ -151,6 +151,7 @@
         <button class="sheetClose" id="batchClose" type="button">Close</button>
       </div>
       <ul class="sheetList" id="batchList"></ul>
+      <button class="primary wide" id="batchShare" type="button" hidden>Save all at once…</button>
       <button class="ghost wide" id="batchZip" type="button">Download all as one ZIP</button>
       <p class="hint">Tap a file to bring it back on screen. A photo can be saved by pressing and holding it; a PDF or a video opens with Open, and Save puts any file in Files or Downloads.</p>
     </div>

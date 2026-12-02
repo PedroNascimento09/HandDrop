@@ -111,7 +111,7 @@ The same server and phone pages build from source and run on macOS and Linux. Th
 
 ## Private by construction
 
-- **The PC is the server.** There is no HandDrop cloud, no account and no telemetry. Photos move over your local network and stay there.
+- **The PC is the server.** There is no HandDrop cloud, no account and no telemetry. Files move over your local network and stay there.
 - **The link is unguessable.** Each batch uses a 128-bit random token. An optional six-digit Access PIN is stored as a salted scrypt hash and required only when you turn on Security mode.
 - **The originals are canonical.** Uploads are streamed to disk exactly as received. Previews are separate files in a temporary cache and never replace what you saved.
 - **Local routes stay local.** Creating codes, opening folders and reading window state are loopback-only and check `Host`, `Origin` and `Sec-Fetch-Site`.

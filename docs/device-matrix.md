@@ -26,15 +26,17 @@ machine that builds this project. The HTTP side of the phone flow is exercised b
 
 ## Known behaviours
 
-- A mixed batch keeps one file on the stage at a time and titles itself by
-  composition ("1 photo · 2 documents"). **See all** lists every file; a photo
-  is saved by pressing and holding it, a PDF or text opens in the phone's
-  viewer with **Open**, and **Save** puts any file in Files or Downloads.
+- A batch titles itself by composition ("3 videos", "1 photo · 2 documents").
+  A video or an audio file plays in the stage, a document shows a card with its
+  type and size, and a photo is shown at full size. **See all** lists every
+  file with a thumbnail for photos; **Open** reads a PDF or text in the phone's
+  viewer, and **Save** puts any file in Files or Downloads. Where the browser
+  allows it, **Save all at once** hands the whole batch to the share sheet.
 - A document keeps the name it was sent with; a photo keeps the time-ordered
   name the gallery flow has always produced. Both keep their extension.
 - On iPhone, a downloaded file goes to Files unless the page shows the image
-  inline. HandDrop serves the original inline for 1–4 photos so a long press
-  offers Save to Photos.
+  inline. The drop page shows one original at a time, so a long press always
+  offers Save to Photos for a photo.
 - Android 1 photo has a **Save to Gallery** button that downloads the original
   in one tap. For 2–4 there is a **Save to Gallery** link under each inline
   photo; **Download image** on a long press remains a fallback. The media index

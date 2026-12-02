@@ -23,7 +23,7 @@ can manage.
 | Someone on the same WiFi who guesses the address | Nothing | The root page has no listing; every file route needs the token |
 | Someone who tries tokens | Nothing practical | 128 bit random token, compared in constant time |
 | Someone who tries Access PINs | A few attempts | Five attempts per phone attempt-cookie (or source address when cookies are unavailable), then a two minute block for that identity only; the PIN itself does not change |
-| A linked phone | Upload photos into the destination folder | A revocable 32-byte cookie, upload-only, with a sliding expiry |
+| A linked phone | Upload files into the destination folder | A revocable 32-byte cookie, upload-only, with a sliding expiry |
 | A malicious website open on the PC | Nothing useful | State, sharing, folder and QR routes require a loopback peer, a loopback/known `Host`, a same-origin `Origin` when the browser sends one, and no proxy-forwarded headers |
 | Someone sniffing the WiFi | Read the traffic | Nothing on a normal LAN. On a direct link, WPA2 protects the radio between the phone and the PC; the HTTP traffic inside that private network is not additionally encrypted |
 | A nearby device without the direct-link password | Join the private network or read its traffic | WPA2 with a random 16-character password generated for that session. The password is shown only in the PC's loopback-only state/dialog |

@@ -211,7 +211,7 @@ func (w *Window) run(id string) {
 		w.fetch()
 		w.repaint()
 	case id == "send:choose":
-		w.choosePhotos()
+		w.chooseFiles()
 	case id == "send:reset":
 		w.mu.Lock()
 		drop := w.send
@@ -1163,7 +1163,7 @@ func (w *Window) discardReceive() {
 			w.recvQR = nil
 			w.recvID = ""
 			w.noticeBad = false
-			w.notice = "Those photos were discarded."
+			w.notice = "Those files were discarded."
 		}
 		w.mu.Unlock()
 		w.fetch()
@@ -1171,9 +1171,9 @@ func (w *Window) discardReceive() {
 	}()
 }
 
-// choosePhotos opens the Windows file dialog and sends what is chosen as one
+// chooseFiles opens the Windows file dialog and sends what is chosen as one
 // drop, the same thing the browser drop zone does.
-func (w *Window) choosePhotos() {
+func (w *Window) chooseFiles() {
 	paths, err := pickFiles()
 	if err != nil || len(paths) == 0 {
 		return
@@ -1188,7 +1188,7 @@ func (w *Window) deliver(paths []string) {
 	w.pane = paneSend
 	w.mu.Unlock()
 
-	w.setBusy(fmt.Sprintf("Sending %d %s…", len(paths), plural(len(paths), "photo", "photos")))
+	w.setBusy(fmt.Sprintf("Sending %d %s…", len(paths), plural(len(paths), "file", "files")))
 	id, err := w.upload(paths)
 	w.mu.Lock()
 	w.busy = ""
@@ -1247,14 +1247,18 @@ func pickFiles() ([]string, error) {
 	if err := procGetOpenFileNameW.Find(); err != nil {
 		return nil, err
 	}
+	// The dialog opens on Any file: a drop is a hand-off of whatever the person
+	// chose, and a filter that starts on photos would hide every document.
 	filter := strings.Join([]string{
-		"Photos and videos", "*.jpg;*.jpeg;*.png;*.gif;*.webp;*.heic;*.heif;*.mp4;*.mov",
-		"All files", "*.*",
+		"Any file", "*.*",
+		"Photos and videos", "*.jpg;*.jpeg;*.png;*.gif;*.webp;*.heic;*.heif;*.avif;*.mp4;*.mov;*.webm",
+		"Documents", "*.pdf;*.doc;*.docx;*.xls;*.xlsx;*.ppt;*.pptx;*.txt;*.csv;*.md;*.rtf;*.odt;*.ods;*.odp",
+		"Archives", "*.zip;*.rar;*.7z;*.tar;*.gz",
 	}, "\x00") + "\x00\x00"
 
 	buffer := make([]uint16, 64*1024)
 	filterPtr, _ := syscall.UTF16PtrFromString(filter)
-	title, _ := syscall.UTF16PtrFromString("Choose photos to send")
+	title, _ := syscall.UTF16PtrFromString("Choose files to send")
 
 	dialog := openFileName{
 		filter:      filterPtr,

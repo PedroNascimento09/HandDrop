@@ -63,6 +63,32 @@
     return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
   };
 
+  // The confirmation names what the phone is about to send: "1 photo ·
+  // 2 documents" reads better than a bare "3 files" and matches the PC.
+  const kindOf = (file) => {
+    const type = (file.type || '').toLowerCase();
+    if (type.startsWith('image/')) return 'photo';
+    if (type.startsWith('video/')) return 'video';
+    if (type.startsWith('audio/')) return 'audio';
+    if (type === 'application/pdf' || type.startsWith('text/')) return 'document';
+    if (/\.(zip|rar|7z|tar|gz)$/i.test(file.name || '')) return 'archive';
+    if (/\.(docx?|xlsx?|pptx?|odt|ods|odp|rtf|csv|json|md)$/i.test(file.name || '')) return 'document';
+    return 'file';
+  };
+  const KIND_PLURAL = { photo: 'photos', video: 'videos', audio: 'audio', document: 'documents', archive: 'archives', file: 'files' };
+  const KIND_ORDER = ['photo', 'video', 'audio', 'document', 'archive', 'file'];
+  const breakdown = (files) => {
+    const counts = new Map();
+    for (const file of files) {
+      const kind = kindOf(file);
+      counts.set(kind, (counts.get(kind) || 0) + 1);
+    }
+    return KIND_ORDER
+      .filter((kind) => counts.get(kind))
+      .map((kind) => `${counts.get(kind)} ${KIND_PLURAL[kind]}`)
+      .join(' · ');
+  };
+
   const clearThumbs = () => {
     for (const url of state.objects) URL.revokeObjectURL(url);
     state.objects = [];
@@ -127,9 +153,12 @@
     }
 
     const total = files.reduce((sum, file) => sum + (file.size || 0), 0);
-    el.confirmTitle.textContent = files.length === 1 ? '1 file' : `${files.length} files`;
-    el.confirmSub.textContent = `${formatSize(total)} · ready to send`;
-    el.send.textContent = files.length === 1 ? 'Send to PC' : `Send ${files.length} files`;
+    const kinds = new Set(files.map(kindOf));
+    const single = [...kinds][0] || 'file';
+    const noun = kinds.size === 1 ? KIND_PLURAL[single] : 'files';
+    el.confirmTitle.textContent = files.length === 1 ? `1 ${single}` : `${files.length} ${noun}`;
+    el.confirmSub.textContent = `${breakdown(files)} · ${formatSize(total)} · ready to send`;
+    el.send.textContent = files.length === 1 ? 'Send to PC' : `Send ${files.length} ${noun}`;
   };
 
   const markRetry = (reason = 'Check that both devices are on the same Wi-Fi.') => {

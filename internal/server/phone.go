@@ -335,7 +335,7 @@ func (s *Server) handlePhoneUpload(w http.ResponseWriter, r *http.Request) {
 	case already > 0:
 		writeJSON(w, http.StatusOK, payload)
 	default:
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "no photos"})
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "no files"})
 	}
 }
 

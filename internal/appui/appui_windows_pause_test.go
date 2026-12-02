@@ -135,7 +135,7 @@ func TestPausedReceiveFrameShowsFinishingThenPlainPause(t *testing.T) {
 	start := settingsTextSet(proofFrame(t, w, 1280, 900, 1))
 	for _, want := range []string{
 		pausedFinishing,
-		"Finishing the current hand-off · 0 of 3 photos landed.",
+		"Finishing the current hand-off · 0 of 3 files landed.",
 		pausedFinishingHint,
 		"Paused · finishing hand-off · 0%",
 	} {
@@ -148,7 +148,7 @@ func TestPausedReceiveFrameShowsFinishingThenPlainPause(t *testing.T) {
 	// same paused/finishing truth with the real count.
 	w.receive.files = []receiveFile{{Name: "one.jpg"}}
 	partial := settingsTextSet(proofFrame(t, w, 1280, 900, 1))
-	for _, want := range []string{"PAUSED · FINISHING · 33%", "1 of 3 photos landed", "Paused · finishing hand-off · 33%"} {
+	for _, want := range []string{"PAUSED · FINISHING · 33%", "1 of 3 files landed", "Paused · finishing hand-off · 33%"} {
 		if !partial[want] {
 			t.Fatalf("partial Receive pane never drew %q", want)
 		}

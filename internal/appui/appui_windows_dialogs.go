@@ -47,7 +47,7 @@ func (w *Window) updateDialog(hdc uintptr, width, height int32, info updateInfo,
 
 	brandMark(hdc, rect{card.right - 78, card.top + 22, card.right - 32, card.top + 60})
 
-	body := "A newer build is ready to install. Your photos, settings and shortcuts stay exactly where they are."
+	body := "A newer build is ready to install. Your files, settings and shortcuts stay exactly where they are."
 	switch {
 	case failed:
 		body = progress.Error
@@ -269,7 +269,7 @@ func (w *Window) hotspotDialog(hdc uintptr, width, height int32, state snapshot,
 		}
 		drawText(hdc, shortenMiddle(address, 26), rect{right, card.top + 298, card.right - 48, card.top + 326},
 			w.fonts.monoBold, ink, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-		drawText(hdc, "Now scan this one: the page opens and the photos go straight to this PC. If the phone warns the network has no internet, keep it joined.",
+		drawText(hdc, "Now scan this one: the page opens and the files go straight to this PC. If the phone warns the network has no internet, keep it joined.",
 			rect{right, card.top + 332, card.right - 48, card.top + 386}, w.fonts.small, inkSoft, dtWordBreak|dtNoPrefix)
 		if status.Clients > 0 {
 			drawText(hdc, fmt.Sprintf("%d %s on this network", status.Clients, plural(status.Clients, "phone", "phones")),

@@ -594,4 +594,4 @@ type piece struct {
 }
 
 // drawMixed centres a line made of differently styled pieces, which is how
-// "Drop photos here." keeps its italic word without HTML.
+// "Drop files here." keeps its italic word without HTML.

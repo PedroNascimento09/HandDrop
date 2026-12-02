@@ -322,7 +322,7 @@ func (s *Server) handleDropZip(w http.ResponseWriter, r *http.Request) {
 	defer s.drops.Release(dropID)
 
 	if len(drop.Files) == 0 {
-		writeJSON(w, http.StatusGone, map[string]any{"ok": false, "error": "no photos left"})
+		writeJSON(w, http.StatusGone, map[string]any{"ok": false, "error": "no files left"})
 		return
 	}
 
@@ -350,7 +350,7 @@ func (s *Server) handleDropZip(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	name := fmt.Sprintf("handdrop-%d-photos.zip", len(drop.Files))
+	name := fmt.Sprintf("handdrop-%d-files.zip", len(drop.Files))
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", "attachment; filename=\""+name+"\"")
 	w.Header().Set("Cache-Control", "private, max-age=300")
@@ -450,7 +450,7 @@ func (s *Server) handleDropPhoto(w http.ResponseWriter, r *http.Request) {
 	// default index below indexes an empty slice and the handler panics on a
 	// request the page can still make while it settles.
 	if len(drop.Files) == 0 {
-		writeJSON(w, http.StatusGone, map[string]any{"ok": false, "error": "no photos left"})
+		writeJSON(w, http.StatusGone, map[string]any{"ok": false, "error": "no files left"})
 		return
 	}
 
@@ -458,7 +458,7 @@ func (s *Server) handleDropPhoto(w http.ResponseWriter, r *http.Request) {
 	if raw := r.URL.Query().Get("i"); raw != "" {
 		parsed, err := strconv.Atoi(raw)
 		if err != nil || parsed < 0 || parsed >= len(drop.Files) {
-			writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "no such photo"})
+			writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "no such file"})
 			return
 		}
 		index = parsed
@@ -592,7 +592,7 @@ func (s *Server) handleDropDiscard(w http.ResponseWriter, r *http.Request) {
 	defer s.tempMu.RUnlock()
 	file, ok := s.drops.DiscardFile(id, *body.Index)
 	if !ok {
-		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "no such photo"})
+		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "no such file"})
 		return
 	}
 	removeDropFile(file)

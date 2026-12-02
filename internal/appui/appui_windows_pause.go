@@ -161,7 +161,7 @@ func dropDrain(batch *drop) (drainEntry, bool) {
 	} else if batch.total > 0 && batch.sent > 0 {
 		progress = fmt.Sprintf("%d%% transferred", clampPercent(int(math.Round(fraction*100))))
 	} else if batch.count > 0 && batch.claims > 0 {
-		progress = fmt.Sprintf("%d of %d photos saved", batch.claims, batch.count)
+		progress = fmt.Sprintf("%d of %d files saved", batch.claims, batch.count)
 	}
 	if fraction > 1 {
 		fraction = 1
@@ -200,9 +200,9 @@ func requestDrain(request *request) (drainEntry, bool) {
 		landed = 0
 	}
 	fraction := float64(landed) / float64(weight)
-	progress := fmt.Sprintf("%d of %d photos landed", landed, weight)
+	progress := fmt.Sprintf("%d of %d files landed", landed, weight)
 	if active && request.count <= 0 {
-		progress = "receiving photos"
+		progress = "receiving files"
 	}
 	if !active {
 		// The upload finished; its work is complete even if the files still

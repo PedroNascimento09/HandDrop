@@ -16,6 +16,13 @@ semantic versioning.
   gives each one the door it needs: press and hold a photo for the gallery,
   Open a PDF, text or video in the phone's viewer, Save anything into Files or
   Downloads, or take the whole batch as one ZIP.
+- **The stage changes shape with the file.** A video or an audio file plays in
+  place, a document shows a card with its type, name and size, and the sheet
+  gives every photo a thumbnail. A homogeneous batch names itself ("3 videos",
+  "2 documents") instead of calling everything a file.
+- **Save all at once.** Where the browser can share several files, one tap sends
+  the whole batch to the share sheet (Files, Photos, Drive) with the ZIP one row
+  below for everything else.
 - **The window opens where and how big you left it.** A drag writes the
   placement once; a monitor that is no longer attached cannot strand it,
   because a placement with no display falls back to the centre.
@@ -52,6 +59,10 @@ semantic versioning.
 
 ### Fixed
 
+- **The Windows Send button offered only photos and videos.** The dialog now
+  opens on Any file, with Photos, Documents and Archives one filter away.
+- **The desktop window still said photos.** The drop sheet, the receive copy,
+  the progress labels, the arrival card and every notification now say files.
 - **A paused PC is not a Wi-Fi failure on the phone.** Receive, the linked
   phone page and the mobile queue now read the server's pause refusal and keep
   the batch, saying to resume in Settings instead of retrying or blaming the

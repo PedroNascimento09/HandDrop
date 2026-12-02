@@ -42,9 +42,9 @@ func TestReceiveConnectionViewFollowsTheFiles(t *testing.T) {
 	}{
 		{"waiting", &request{}, "READY TO CONNECT", false},
 		{"picker open", &request{scanned: true}, "CONNECTED · LOCAL NETWORK", true},
-		{"uploading", &request{scanned: true, state: "sending"}, "RECEIVING PHOTOS", true},
-		{"landed", &request{scanned: true, state: "pending"}, "PHOTOS RECEIVED", true},
-		{"landed without a state field", &request{files: []receiveFile{{Name: "one.jpg"}}}, "PHOTOS RECEIVED", true},
+		{"uploading", &request{scanned: true, state: "sending"}, "RECEIVING FILES", true},
+		{"landed", &request{scanned: true, state: "pending"}, "FILES RECEIVED", true},
+		{"landed without a state field", &request{files: []receiveFile{{Name: "one.jpg"}}}, "FILES RECEIVED", true},
 		{"committed", &request{scanned: true, state: "done"}, "SAVED ON THIS PC", true},
 	}
 	for _, test := range cases {

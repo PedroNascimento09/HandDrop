@@ -234,10 +234,10 @@ func crossMark(hdc uintptr, box rect, color uintptr, width int32) {
 
 func (w *Window) pickHeader(hdc uintptr, box rect) {
 	fill(hdc, rect{box.left, box.top + 7, box.left + 22, box.top + 9}, accent)
-	drawText(hdc, "Photos for your phone", rect{box.left + 30, box.top, box.left + 250, box.top + 20},
+	drawText(hdc, "Files for your phone", rect{box.left + 30, box.top, box.left + 250, box.top + 20},
 		w.fonts.smallBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
 
-	meta := "JPG · PNG · HEIC · GIF · up to 2 GB"
+	meta := "Any file · up to 2 GB"
 	// A tracked label measures one step narrower than it paints.
 	wide := textWidth(hdc, meta, w.fonts.mono) + 2
 	if box.right-wide > box.left+270 {
@@ -289,7 +289,7 @@ func (w *Window) dropCard(hdc uintptr, box rect) {
 	// One statement, no italic tempero. The full stop is the only accent in
 	// the sentence, which is where the eye lands anyway.
 	drawMixed(hdc, title, w.fonts.display, []piece{
-		{"Drop photos here", w.fonts.display, ink},
+		{"Drop files here", w.fonts.display, ink},
 		{".", w.fonts.display, accent},
 	})
 
@@ -342,7 +342,7 @@ func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, pause pauseS
 			dtSingleLine|dtVCenter|dtNoPrefix)
 		drawText(hdc, "Receive", rect{left, top + 22, right, top + 68}, w.fonts.display, ink,
 			dtSingleLine|dtVCenter|dtNoPrefix)
-		drawText(hdc, "Photos land in a folder on this PC. No app on the phone,\nno account, nothing in the cloud.",
+		drawText(hdc, "Files land in a folder on this PC. No app on the phone,\nno account, nothing in the cloud.",
 			rect{left, top + 86, right, top + 136}, w.fonts.body, inkSoft, dtWordBreak|dtNoPrefix)
 
 		// The code block only exists when it can. On a short window the screen
@@ -463,7 +463,7 @@ func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, pause pauseS
 		dtSingleLine|dtVCenter|dtNoPrefix)
 	drawText(hdc, "The code is\nready.", rect{column.left, column.top + 30, column.right, column.top + 98}, w.fonts.lead, ink,
 		dtNoPrefix|dtWordBreak)
-	drawText(hdc, "Scan it with the phone camera, then choose the photos there.",
+	drawText(hdc, "Scan it with the phone camera, then choose the files there.",
 		rect{column.left, column.top + 110, column.right - 30, column.top + 148}, w.fonts.body, muted, dtWordBreak|dtNoPrefix)
 
 	w.arrivals(hdc, rect{column.left, column.top + 180, column.right, column.bottom}, state)
@@ -496,13 +496,13 @@ func (w *Window) saveCard(hdc uintptr, box rect, state snapshot, pause pauseStat
 		total += file.Size
 	}
 	header := "READY TO SAVE"
-	subtitle := fmt.Sprintf("%d %s from your phone", len(request.files), plural(len(request.files), "photo", "photos"))
+	subtitle := fmt.Sprintf("%d %s from your phone", len(request.files), plural(len(request.files), "file", "files"))
 	switch {
 	case pause.draining:
 		// The upload is still running under the pause: say both things at
 		// once, with the count that is actually on disk.
 		header = fmt.Sprintf("PAUSED · FINISHING · %d%%", pause.percent)
-		subtitle = fmt.Sprintf("%d of %d photos landed", len(request.files), request.count)
+		subtitle = fmt.Sprintf("%d of %d files landed", len(request.files), request.count)
 	case pause.paused:
 		header = "PAUSED · READY TO SAVE"
 	}
@@ -614,7 +614,7 @@ func (w *Window) saveCard(hdc uintptr, box rect, state snapshot, pause pauseStat
 
 	note := "Nothing is copied until you confirm the folder."
 	if request.reviewing {
-		note = "Confirm copies these photos into the folder above."
+		note = "Confirm copies these files into the folder above."
 	}
 
 	drawText(hdc, note, rect{card.left + 24, card.top + 420, card.right - 24, card.top + 440}, w.fonts.small, muted,
@@ -828,13 +828,13 @@ func (w *Window) arrivals(hdc uintptr, box rect, state snapshot) {
 				{".", w.fonts.mid, accent},
 			})
 			if withNote {
-				drawText(hdc, "Scan a code from Receive and the photos land here.",
+				drawText(hdc, "Scan a code from Receive and the files land here.",
 					rect{empty.left, top + 44, empty.right, top + 64}, w.fonts.small, muted,
 					dtSingleLine|dtVCenter|dtCenter|dtEndEllipse|dtNoPrefix)
 			}
 			return
 		}
-		drawText(hdc, "Nothing here yet — photos you save from your phone appear here.",
+		drawText(hdc, "Nothing here yet — files you save from your phone appear here.",
 			rect{box.left + 18, contentTop, box.right - 18, contentTop + 22}, w.fonts.small, muted,
 			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 		return
@@ -1151,7 +1151,7 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 				total += file.Size
 			}
 			received = fmt.Sprintf("%d %s · %s", len(state.Received),
-				plural(len(state.Received), "photo", "photos"), humanSize(total))
+				plural(len(state.Received), "file", "files"), humanSize(total))
 		}
 		drawText(hdc, "Received", rect{second, y2, second + 110, y2 + 24}, w.fonts.body, ink,
 			dtSingleLine|dtVCenter|dtNoPrefix)

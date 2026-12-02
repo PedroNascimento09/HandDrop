@@ -21,7 +21,7 @@ import (
 var (
 	errInvalidForm  = errors.New("invalid form")
 	errTooLarge     = errors.New("file too large")
-	errTooManyFiles = errors.New("too many photos")
+	errTooManyFiles = errors.New("too many files")
 	errEmptyFile    = storage.ErrEmpty
 	// errBusy means every upload slot was taken for longer than the caller is
 	// willing to wait. It is retryable: nothing was read and nothing was lost.

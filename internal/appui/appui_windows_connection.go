@@ -94,18 +94,18 @@ func connectionViewFor(phase, transport string) connectionView {
 	case "handoff":
 		return connectionView{
 			label:  "HANDING OFF",
-			detail: "Your phone is saving the photos.",
+			detail: "Your phone is saving the files.",
 			live:   true,
 		}
 	case "transferring":
 		return connectionView{
-			label:  "RECEIVING PHOTOS",
+			label:  "RECEIVING FILES",
 			detail: "Keep the phone page open.",
 			live:   true,
 		}
 	case "ready":
 		return connectionView{
-			label:  "PHOTOS RECEIVED",
+			label:  "FILES RECEIVED",
 			detail: "Ready to save on this PC.",
 			live:   true,
 		}

@@ -1091,3 +1091,16 @@ body.modal-open {
   line-height: 1.45;
   text-align: center;
 }
+
+/* A video or an audio file plays in place, so the phone checks the right file
+   arrived before it spends a tap on Save. */
+.photoMedia {
+  display: block;
+  width: 100%;
+  max-height: 62vh;
+  background: #000;
+}
+
+audio.photoMedia {
+  background: transparent;
+}

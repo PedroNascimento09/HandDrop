@@ -19,12 +19,14 @@ always used, so the folder stays in arrival order.
 
 **PC → phone.** Files dropped on the PC (or sent with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>)
 appear on `/d/{id}` one at a time. **Save** hands the current file to the
-phone; the arrows move through the batch. A mixed batch names its composition
-("1 photo · 2 documents") and lists every file behind **See all**, where a tap
-brings one back on screen. **Open** reads a PDF, plain text, image, video or
-audio in the phone's own viewer; **Save** puts a photo in the gallery and any
-other file in Files or Downloads. A batch above twelve files, or one the phone
-cannot hold in memory, becomes a single ZIP.
+phone; the arrows move through the batch. A batch titles itself by what it
+carries ("3 videos", "1 photo · 2 documents"): a video or an audio file plays
+in the stage, a document shows a card with its type and size, and **See all**
+lists the whole batch with a thumbnail for every photo. **Open** reads a PDF or
+plain text in the phone's own viewer; **Save** puts a photo in the gallery and
+any other file in Files or Downloads. Where the browser allows it, **Save all
+at once** hands every file to the share sheet in one tap. A batch above twelve
+files, or one the phone cannot hold in memory, becomes a single ZIP.
 
 ## What each kind of file does
 

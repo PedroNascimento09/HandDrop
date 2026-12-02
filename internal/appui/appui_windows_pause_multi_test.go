@@ -115,7 +115,7 @@ func TestReceiveDrainUsesTheLiveStagedCount(t *testing.T) {
 	var ledger drainLedger
 	receive := &request{id: "live", state: "sending", count: 5, uploaded: 2}
 	state := ledger.observe(true, nil, receive)
-	if !state.draining || state.percent != 40 || state.drains != 1 || state.progress != "2 of 5 photos landed" {
+	if !state.draining || state.percent != 40 || state.drains != 1 || state.progress != "2 of 5 files landed" {
 		t.Fatalf("live staged progress = %#v", state)
 	}
 
@@ -160,7 +160,7 @@ func TestParallelDrainsRenderOneMonotonicAggregate(t *testing.T) {
 	// Receive and Settings read the same 28%, not Receive's local 1 of 5.
 	w.pane = paneReceive
 	receiving := settingsTextSet(proofFrame(t, w, 1280, 900, 1))
-	for _, want := range []string{"PAUSED · FINISHING · 28%", "1 of 5 photos landed", "Paused · finishing 2 hand-offs · 28%"} {
+	for _, want := range []string{"PAUSED · FINISHING · 28%", "1 of 5 files landed", "Paused · finishing 2 hand-offs · 28%"} {
 		if !receiving[want] {
 			t.Fatalf("parallel Receive frame never drew %q: %v", want, receiving)
 		}
@@ -199,7 +199,7 @@ func TestParallelDrainsRenderOneMonotonicAggregate(t *testing.T) {
 	w.send = nil
 	w.pane = paneReceive
 	remaining := settingsTextSet(proofFrame(t, w, 1280, 900, 1))
-	for _, want := range []string{"PAUSED · FINISHING · 50%", "1 of 5 photos landed", "Paused · finishing 1 hand-off · 50%"} {
+	for _, want := range []string{"PAUSED · FINISHING · 50%", "1 of 5 files landed", "Paused · finishing 1 hand-off · 50%"} {
 		if !remaining[want] {
 			t.Fatalf("Receive after Send disappeared never drew %q: %v", want, remaining)
 		}
@@ -207,7 +207,7 @@ func TestParallelDrainsRenderOneMonotonicAggregate(t *testing.T) {
 
 	w.receive.files = append(w.receive.files, receiveFile{Name: "two.jpg"})
 	advanced := settingsTextSet(proofFrame(t, w, 1280, 900, 1))
-	for _, want := range []string{"PAUSED · FINISHING · 63%", "2 of 5 photos landed", "Paused · finishing 1 hand-off · 63%"} {
+	for _, want := range []string{"PAUSED · FINISHING · 63%", "2 of 5 files landed", "Paused · finishing 1 hand-off · 63%"} {
 		if !advanced[want] {
 			t.Fatalf("advanced Receive never drew %q: %v", want, advanced)
 		}

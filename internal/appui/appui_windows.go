@@ -1157,7 +1157,7 @@ func (w *Window) fetch() bool {
 		if hotkey == "" {
 			hotkey = "the hotkey"
 		}
-		welcome = "Pick photos with " + hotkey + " — the QR appears right here."
+		welcome = "Pick files with " + hotkey + " — the QR appears right here."
 	}
 	if w.noteBaseChange(next.URL) {
 		changed = true
@@ -1929,7 +1929,7 @@ func (w *Window) upload(paths []string) (string, error) {
 	}
 	if response.StatusCode >= 300 {
 		if reply.Error == "" {
-			reply.Error = "HandDrop could not take those photos."
+			reply.Error = "HandDrop could not take those files."
 		}
 		return "", errors.New(reply.Error)
 	}

@@ -78,6 +78,7 @@
     photoPrev: $('photoPrev'),
     photoNext: $('photoNext'),
     photoDiscard: $('photoDiscard'),
+    photoHintText: $('photoHintText'),
     finishOverlay: $('finishOverlay'),
   };
 
@@ -252,21 +253,39 @@
     if (!file) return;
 
     el.photoFrame.textContent = '';
-    if ((file.type || '').startsWith('image/')) {
+    const type = (file.type || '').toLowerCase();
+    if (type.startsWith('image/')) {
       const img = document.createElement('img');
       img.className = 'photoImage';
       img.src = file.preview || file.url;
       img.alt = file.name || 'File from the PC';
       img.decoding = 'async';
       el.photoFrame.append(img);
+    } else if (type.startsWith('video/') || type.startsWith('audio/')) {
+      // Playing it here is the clearest way to check the right file arrived.
+      const media = document.createElement(type.startsWith('video/') ? 'video' : 'audio');
+      media.className = 'photoMedia';
+      media.controls = true;
+      media.preload = 'metadata';
+      media.src = file.url;
+      if (media.tagName === 'VIDEO') media.playsInline = true;
+      el.photoFrame.append(media);
     } else {
       const placeholder = document.createElement('div');
       placeholder.className = 'photoPlaceholder';
       const match = /\.([a-z0-9]{1,5})$/i.exec(file.name || '');
-      placeholder.textContent = (file.type || '').startsWith('video/')
-        ? 'VIDEO'
-        : (match ? match[1].toUpperCase() : 'FILE');
+      placeholder.textContent = match ? match[1].toUpperCase() : 'FILE';
       el.photoFrame.append(placeholder);
+    }
+
+    if (el.photoHintText) {
+      el.photoHintText.textContent = type.startsWith('image/')
+        ? 'Press and hold the photo to save it to your gallery.'
+        : type.startsWith('video/')
+          ? 'Play it here, or save the original with Save.'
+          : type.startsWith('audio/')
+            ? 'Play it here, or save the original with Save.'
+            : 'Save keeps this file; other apps open it from Files or Downloads.';
     }
 
     el.photoPrev.classList.toggle('isOff', photoIndex === 0);

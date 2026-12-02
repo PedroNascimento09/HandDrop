@@ -655,7 +655,7 @@ func (s *Server) handleReceiveSend(w http.ResponseWriter, r *http.Request) {
 		case failed > 0:
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not save"})
 		default:
-			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "no photos"})
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "no files"})
 		}
 		return
 	}

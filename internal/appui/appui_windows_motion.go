@@ -96,7 +96,7 @@ func (w *Window) pulseSuccess(count int) {
 	// The paint path must never block on the shell, and a proof render has no
 	// business ringing the desktop either.
 	if Notify != nil && w.hwnd != 0 && audit == nil {
-		go Notify("HandDrop", "The photos landed in your folder.")
+		go Notify("HandDrop", "The files landed in your folder.")
 	}
 	w.startMotion()
 }

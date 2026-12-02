@@ -578,7 +578,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		"pairs":          s.pairsPayload(),
 		"security_mode":  s.security.Load(),
 		"receive_zip":    s.receiveZip.Load(),
-		"max_photos":     config.MaxBatchFiles,
+		"max_files":      config.MaxBatchFiles,
 		"max_bytes":      int64(maxUpload),
 		"log_file":       applog.Path(),
 		"discovery_note": s.discoveryStatus(),
