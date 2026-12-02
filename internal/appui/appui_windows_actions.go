@@ -5,6 +5,7 @@ package appui
 import (
 	"fmt"
 	"net/url"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -262,6 +263,8 @@ func (w *Window) run(id string) {
 		w.receivedAction(strings.TrimPrefix(id, "received:open:"), false)
 	case strings.HasPrefix(id, "received:reveal:"):
 		w.receivedAction(strings.TrimPrefix(id, "received:reveal:"), true)
+	case id == "received:history":
+		w.openHistory()
 	case id == "received:clear":
 		w.mu.Lock()
 		w.receivedThumbs = nil
@@ -408,6 +411,19 @@ func (w *Window) stopHotspot() {
 // receivedAction opens or reveals one received photo without blocking the
 // paint thread. The file ID is escaped as one path segment, so names with
 // spaces, accents or punctuation never turn into extra route segments.
+// openHistory opens the loopback page that lists what arrived and carries the
+// language selector. It is the one place the PC chooses the language a phone
+// receives, so the window must be able to reach it without typing a URL.
+func (w *Window) openHistory() {
+	target := w.base + "/history"
+	go func() {
+		if err := exec.Command("rundll32", "url.dll,FileProtocolHandler", target).Start(); err != nil {
+			w.setNotice(err.Error())
+			w.repaint()
+		}
+	}()
+}
+
 func (w *Window) receivedAction(id string, reveal bool) {
 	if id == "" {
 		return

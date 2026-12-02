@@ -34,6 +34,9 @@ var ThemeJS []byte
 //go:embed frontend/i18n.js
 var I18nJS []byte
 
+//go:embed frontend/i18n.langs.js
+var I18nLangsJS []byte
+
 //go:embed frontend/history/index.html frontend/history/history.css frontend/history/history.js
 var HistoryFS embed.FS
 

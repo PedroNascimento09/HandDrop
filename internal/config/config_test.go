@@ -190,3 +190,33 @@ func TestNormalizeBoundsDurations(t *testing.T) {
 		t.Fatalf("durations were not bounded: %+v", got)
 	}
 }
+
+func TestNormalizeKeepsOnlyShippedLanguages(t *testing.T) {
+	cfg := Default()
+	cfg.Language = "de"
+	if got := cfg.Normalize().Language; got != "de" {
+		t.Fatalf("language = %q, want de", got)
+	}
+	cfg.Language = "klingon"
+	if got := cfg.Normalize().Language; got != "" {
+		t.Fatalf("invalid language = %q, want empty", got)
+	}
+}
+
+func TestMatchLanguageReadsRegionsAndChinese(t *testing.T) {
+	cases := map[string]string{
+		"pt-BR":          "pt",
+		"es-419":         "es",
+		"zh-Hans-CN":     "zh-CN",
+		"de":             "de",
+		"fr-FR,en;q=0.8": "fr",
+		"en-US":          "en",
+		"":               "",
+		"xx-YY":          "",
+	}
+	for tag, want := range cases {
+		if got := MatchLanguage(tag); got != want {
+			t.Errorf("MatchLanguage(%q) = %q, want %q", tag, got, want)
+		}
+	}
+}

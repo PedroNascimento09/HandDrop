@@ -119,11 +119,14 @@ O histórico vive em `history.jsonl`, ao lado do `config.json`, e a página
 `/history` (só loopback) lê-o do disco, com hora, tamanho, origem e pasta. Os
 caminhos são copiáveis e só podem ser abertos se constarem do histórico.
 
-As páginas do telemóvel e a do histórico partilham um catálogo PT/EN
-(`frontend/i18n.js`), escolhido por `localStorage`, cookie `hd_lang`,
-`Accept-Language` do servidor e, por fim, inglês. `node --test
-frontend/i18n.test.js` falha se faltar uma chave, houver duas iguais ou sobrar
-uma sem uso.
+As páginas do telemóvel e a do histórico partilham quinze catálogos
+(`frontend/i18n.langs.js`) e um motor (`frontend/i18n.js`) que troca de língua
+sem recarregar: cada nó guarda o texto inglês de origem e é repintado no lugar.
+A escolha vive em `localStorage` e no cookie `hd_lang`; o PC grava a sua em
+`config.json` e o servidor semeia o cookie do próximo telemóvel com ela. Sem
+escolha, segue `Accept-Language` e, por fim, inglês. `node --test
+frontend/i18n.test.js` falha se faltar uma chave, houver duas iguais, sobrar uma
+sem uso ou faltar uma frase com contagem em qualquer língua.
 
 ## Text, links and the four-second undo
 

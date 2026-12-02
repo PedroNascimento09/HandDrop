@@ -62,8 +62,12 @@ func (s *Server) handleFont(name string) http.HandlerFunc {
 	}
 }
 
-// handleI18nJS serves the one English/Portuguese catalogue every phone page
-// loads. It is a separate route so the four pages share one copy.
+// handleI18nJS serves the small engine every page loads. The catalogues live
+// beside it so the engine stays readable as the language list grows.
 func (s *Server) handleI18nJS(w http.ResponseWriter, r *http.Request) {
 	writeStatic(w, r, handdrop.I18nJS, "text/javascript; charset=utf-8")
+}
+
+func (s *Server) handleI18nLangsJS(w http.ResponseWriter, r *http.Request) {
+	writeStatic(w, r, handdrop.I18nLangsJS, "text/javascript; charset=utf-8")
 }

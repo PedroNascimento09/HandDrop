@@ -1,12 +1,13 @@
-// HandDrop's phone pages are written in English. This file is the single
-// Portuguese catalogue: the English source text is the key, so a page never
-// carries a second copy of its copy and a missing string is obvious rather
-// than silently half-translated.
+// HandDrop's pages are written in English. This file is the engine and the
+// Portuguese catalogue; frontend/i18n.langs.js carries every other language,
+// generated once at build time. The English source text is the key, so a page
+// never carries a second copy of its copy and a missing string is obvious
+// rather than silently half-translated.
 //
-// The language is chosen from localStorage, then the hd_lang cookie (set from
-// Accept-Language by the server), then the browser, and English is the
-// fallback. Switching reloads the page: every page builds its strings from
-// this catalogue on load, so a reload is the honest way to re-render.
+// The language is chosen from localStorage, then the hd_lang cookie (the PC's
+// choice, or Accept-Language before the person picks one), then the browser.
+// Switching repaints the page in place: every node keeps the English source it
+// was born with, so no reload and no state is lost.
 (() => {
   'use strict';
 
@@ -237,66 +238,163 @@
     [/^A ZIP file with (\d+) (.+) downloads to your Downloads folder\. Open it in Files to (.+)\.$/, (m) => `Um ficheiro ZIP com ${m[1]} ${m[2]} é transferido para a pasta Transferências. Abre-o em Files para ${m[3]}.`],
   ];
 
+  const CATALOGS = (typeof window !== 'undefined' && window.HandDropLangs) || {};
+  const LANGS = [
+    { code: 'en', name: 'English', dir: 'ltr' },
+    { code: 'pt', name: 'Português', dir: 'ltr' },
+    ...Object.keys(CATALOGS).map((code) => ({
+      code,
+      name: CATALOGS[code].name || code,
+      dir: CATALOGS[code].dir || 'ltr',
+    })),
+  ];
+  const BY_CODE = Object.fromEntries(LANGS.map((item) => [item.code, item]));
   const COOKIE = 'hd_lang';
   const KEY = 'handdrop.lang';
+
+  const matchLanguage = (value) => {
+    if (!value) return '';
+    const lower = String(value).toLowerCase().replace(/_/g, '-');
+    const exact = LANGS.find((item) => item.code.toLowerCase() === lower);
+    if (exact) return exact.code;
+    const base = lower.split('-')[0];
+    if (base === 'zh') return BY_CODE['zh-CN'] ? 'zh-CN' : '';
+    return BY_CODE[base] ? base : '';
+  };
+
   const stored = (() => {
     try { return localStorage.getItem(KEY); } catch { return ''; }
   })();
-  const cookie = document.cookie.match(/(?:^|; )hd_lang=(en|pt)/);
-  const browser = (navigator.language || 'en').toLowerCase().startsWith('pt') ? 'pt' : 'en';
-  const lang = stored === 'pt' || stored === 'en' ? stored : (cookie ? cookie[1] : browser);
+  const cookie = (document.cookie.match(/(?:^|; )hd_lang=([^;]+)/) || [])[1] || '';
+  const preferred = (navigator.languages && navigator.languages.length)
+    ? navigator.languages
+    : [navigator.language || 'en'];
+  let lang = matchLanguage(stored)
+    || matchLanguage(decodeURIComponent(cookie))
+    || preferred.map(matchLanguage).find(Boolean)
+    || 'en';
+
+  const info = () => CATALOGS[lang] || {};
+  const dictFor = (code) => (code === 'pt' ? PT : (CATALOGS[code] && CATALOGS[code].dict) || {});
+
+  // Count and name rules carry values a fixed key cannot. The regexes are
+  // English (the source language); each catalogue supplies the sentence in its
+  // own word order, with {1}, {2}, {3} standing for the captured parts.
+  const fill = (template, match, catalogue) => template.replace(/\{(\d)\}/g, (whole, digit) => {
+    const index = Number(digit);
+    let value = match[index] == null ? '' : match[index];
+    if (index === 2 && catalogue.nouns) {
+      const noun = {
+        file: 'file', files: 'file', photo: 'photo', photos: 'photo',
+        video: 'video', videos: 'video', audio: 'audio',
+        document: 'document', documents: 'document',
+        archive: 'archive', archives: 'archive', try: 'try', tries: 'try',
+      }[value];
+      if (noun && catalogue.nouns[noun]) {
+        value = catalogue.nouns[noun][match[1] === '1' ? 'one' : 'other'];
+      }
+    }
+    if (index === 1 && catalogue.themes && catalogue.themes[value]) {
+      value = catalogue.themes[value];
+    }
+    return value;
+  });
 
   const translate = (value) => {
-    if (lang !== 'pt' || typeof value !== 'string') return value;
+    if (typeof value !== 'string' || lang === 'en') return value;
     const key = value.trim();
     if (!key) return value;
-    if (Object.prototype.hasOwnProperty.call(PT, key)) {
-      return value.replace(key, PT[key]);
+    const dict = dictFor(lang);
+    if (Object.prototype.hasOwnProperty.call(dict, key)) {
+      return value.replace(key, dict[key]);
     }
-    for (const [pattern, build] of RULES) {
-      const match = key.match(pattern);
-      if (match) {
-        const out = build(match);
-        return value.replace(key, out);
+    if (lang === 'pt') {
+      for (const [pattern, build] of RULES) {
+        const match = key.match(pattern);
+        if (match) return value.replace(key, build(match));
       }
+      return value;
+    }
+    for (let i = 0; i < RULES.length; i++) {
+      const match = key.match(RULES[i][0]);
+      if (!match) continue;
+      const out = info().rules && info().rules[i] ? fill(info().rules[i], match, info()) : '';
+      if (out) return value.replace(key, out);
     }
     return value;
   };
 
   const ATTRS = ['placeholder', 'aria-label', 'title', 'alt', 'value'];
   const SKIP = /^(HandDrop|Hand|Drop|PDF|HEIC|iPhone|Android|ZIP|Wi-Fi|QR|\d.*)$/;
-
   const checkMode = () => new URLSearchParams(location.search).has('i18n');
+  const titleSource = document.title;
+
+  // Every node keeps the English source it was born with, so switching
+  // language restores that source and translates it again in place. Pages that
+  // rewrite a line (a countdown, an error) simply hand us a new source.
+  const rememberText = (node) => {
+    if (node.__hdSrc === undefined) {
+      node.__hdSrc = node.nodeValue;
+    } else if (node.nodeValue !== node.__hdOut && node.nodeValue !== node.__hdSrc) {
+      node.__hdSrc = node.nodeValue;
+    }
+  };
 
   const translateAttrs = (node) => {
     if (!node || node.nodeType !== 1) return;
+    const source = node.__hdSrcAttrs || (node.__hdSrcAttrs = {});
+    const out = node.__hdOutAttrs || (node.__hdOutAttrs = {});
     for (const attr of ATTRS) {
-      if (node.hasAttribute && node.hasAttribute(attr)) {
-        const out = translate(node.getAttribute(attr));
-        if (out !== node.getAttribute(attr)) node.setAttribute(attr, out);
+      if (!node.hasAttribute(attr)) continue;
+      const current = node.getAttribute(attr);
+      if (source[attr] === undefined || (current !== out[attr] && current !== source[attr])) {
+        source[attr] = current;
       }
+      const next = translate(source[attr]);
+      out[attr] = next;
+      if (current !== next) node.setAttribute(attr, next);
     }
   };
 
   const translateNode = (node, mark) => {
     if (node.nodeType === 3) {
-      const out = translate(node.nodeValue);
-      if (out !== node.nodeValue) node.nodeValue = out;
-      else if (mark && lang === 'pt' && /\p{L}{3,}/u.test(node.nodeValue.trim()) && !SKIP.test(node.nodeValue.trim())) {
+      if (node.__hdOut !== undefined && node.nodeValue === node.__hdOut) return;
+      rememberText(node);
+      const out = translate(node.__hdSrc);
+      node.__hdOut = out;
+      if (node.nodeValue !== out) node.nodeValue = out;
+      if (mark && out === node.__hdSrc && lang !== 'en'
+        && /\p{L}{3,}/u.test(node.nodeValue.trim()) && !SKIP.test(node.nodeValue.trim())) {
         node.parentElement?.setAttribute('data-i18n-missing', '1');
       }
       return;
     }
     if (node.nodeType !== 1) return;
+    if (node.hasAttribute && node.hasAttribute('data-i18n-skip')) return;
     translateAttrs(node);
     for (const child of node.childNodes) translateNode(child, mark);
   };
 
   const apply = (mark) => translateNode(document.body, mark);
 
-  // Pages build their text after load (counts, names, errors). Watch the DOM
-  // so those strings pass through the same catalogue instead of every script
-  // needing its own copy of the translation.
+  const restore = (node) => {
+    if (node.nodeType === 3) {
+      if (node.__hdSrc !== undefined) {
+        node.nodeValue = node.__hdSrc;
+        node.__hdOut = undefined;
+      }
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    if (node.__hdSrcAttrs) {
+      for (const attr of ATTRS) {
+        if (node.__hdSrcAttrs[attr] !== undefined) node.setAttribute(attr, node.__hdSrcAttrs[attr]);
+      }
+    }
+    node.__hdOutAttrs = {};
+    for (const child of node.childNodes) restore(child);
+  };
+
   const observer = new MutationObserver((records) => {
     for (const record of records) {
       if (record.type === 'characterData') translateNode(record.target, checkMode());
@@ -305,33 +403,66 @@
     }
   });
 
-  const toggle = () => {
-    const next = lang === 'pt' ? 'en' : 'pt';
-    try { localStorage.setItem(KEY, next); } catch { /* private mode */ }
-    document.cookie = `${COOKIE}=${next}; path=/; max-age=31536000; samesite=lax`;
-    location.reload();
+  const paint = (mark) => {
+    document.documentElement.lang = lang === 'pt' ? 'pt-PT' : lang;
+    document.documentElement.dir = (BY_CODE[lang] && BY_CODE[lang].dir) || 'ltr';
+    document.title = translate(titleSource);
+    apply(mark);
+  };
+
+  const rememberChoice = (code) => {
+    try { localStorage.setItem(KEY, code); } catch { /* private mode */ }
+    document.cookie = `${COOKIE}=${code}; path=/; max-age=31536000; samesite=lax`;
+  };
+
+  // The PC's own page also remembers the choice on the server, which is what
+  // the next scanned phone receives before it has a cookie of its own.
+  const tellPC = (code) => {
+    if (!document.body || !document.body.hasAttribute('data-pc-language')) return;
+    fetch('/api/language', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ language: code }),
+    }).catch(() => { /* the page still switched; the PC preference can retry */ });
+  };
+
+  const setLanguage = (code) => {
+    if (!BY_CODE[code] || code === lang) return;
+    lang = code;
+    rememberChoice(code);
+    restore(document.body);
+    paint(checkMode());
+    tellPC(code);
+    const select = document.querySelector('.langSelect');
+    if (select && select.value !== code) select.value = code;
+    window.dispatchEvent(new CustomEvent('hd:lang', { detail: { lang: code } }));
+  };
+
+  const mountSelect = () => {
+    const brand = document.querySelector('.brand');
+    if (!brand || brand.querySelector('.langSelect')) return;
+    const select = document.createElement('select');
+    select.className = 'langSelect';
+    select.setAttribute('aria-label', 'Language');
+    for (const item of LANGS) {
+      const option = document.createElement('option');
+      option.value = item.code;
+      option.textContent = item.name;
+      option.lang = item.code === 'pt' ? 'pt-PT' : item.code;
+      select.append(option);
+    }
+    select.value = lang;
+    select.addEventListener('change', () => setLanguage(select.value));
+    brand.append(select);
   };
 
   const mount = () => {
-    document.documentElement.lang = lang === 'pt' ? 'pt-PT' : 'en';
-    document.title = translate(document.title);
-    apply(checkMode());
+    paint(checkMode());
     observer.observe(document.body, {
       childList: true, subtree: true, characterData: true,
       attributes: true, attributeFilter: ATTRS,
     });
-
-    const brand = document.querySelector('.brand');
-    if (brand && !brand.querySelector('.langToggle')) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'langToggle';
-      button.textContent = lang === 'pt' ? 'EN' : 'PT';
-      button.title = lang === 'pt' ? 'Switch to English' : 'Mudar para português';
-      button.setAttribute('aria-label', button.title);
-      button.addEventListener('click', toggle);
-      brand.append(button);
-    }
+    mountSelect();
   };
 
   if (document.readyState === 'loading') {
@@ -340,5 +471,13 @@
     mount();
   }
 
-  window.HandDropI18n = { lang, t: translate, apply, toggle, PT, RULES };
+  window.HandDropI18n = {
+    get lang() { return lang; },
+    t: translate,
+    apply,
+    setLanguage,
+    languages: LANGS,
+    PT,
+    RULES,
+  };
 })();

@@ -20,6 +20,8 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /theme.css", s.handleThemeCSS)
 	mux.HandleFunc("GET /theme.js", s.handleThemeJS)
 	mux.HandleFunc("GET /i18n.js", s.handleI18nJS)
+	mux.HandleFunc("GET /i18n.langs.js", s.handleI18nLangsJS)
+	s.local("POST /api/language", s.handleLanguage)
 	s.local("GET /history", s.handleHistoryPage)
 	s.local("GET /api/history", s.handleHistoryAPI)
 	s.local("POST /api/history/open", s.handleHistoryOpen)

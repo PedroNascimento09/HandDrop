@@ -276,11 +276,11 @@ kbd {
 }
 
 /* Language switch: the same control on every phone page, appended by i18n.js. */
-.langToggle {
+.langSelect {
   margin-left: 8px;
-  min-width: 40px;
+  max-width: 9.5rem;
   min-height: 32px;
-  padding: 0 10px;
+  padding: 0 8px;
   border: 1px solid var(--control-border);
   border-radius: 999px;
   background: transparent;
@@ -289,4 +289,8 @@ kbd {
   letter-spacing: .02em;
   cursor: pointer;
 }
-.langToggle:hover { color: var(--accent); border-color: var(--accent); }
+.langSelect:hover { color: var(--accent); border-color: var(--accent); }
+.langSelect option { color: #111; background: #fff; }
+@media (max-width: 380px) {
+  .langSelect { max-width: 5.5rem; font-size: 11px; }
+}

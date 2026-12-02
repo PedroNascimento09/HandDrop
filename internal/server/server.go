@@ -239,10 +239,18 @@ func (s *Server) Handler() http.Handler {
 // server never guesses again after the person has chosen.
 func (s *Server) languageCookie(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, err := r.Cookie("hd_lang"); err != nil {
-			lang := "en"
-			if strings.HasPrefix(strings.ToLower(strings.TrimSpace(r.Header.Get("Accept-Language"))), "pt") {
-				lang = "pt"
+		// The language endpoint sets the new value itself; seeding here too
+		// would send two Set-Cookie headers for the same name.
+		if _, err := r.Cookie("hd_lang"); err != nil && r.URL.Path != "/api/language" {
+			s.cfgMu.RLock()
+			configured := s.cfg.Language
+			s.cfgMu.RUnlock()
+			lang := configured
+			if lang == "" {
+				lang = config.MatchLanguage(r.Header.Get("Accept-Language"))
+			}
+			if lang == "" {
+				lang = "en"
 			}
 			http.SetCookie(w, &http.Cookie{
 				Name: "hd_lang", Value: lang, Path: "/", MaxAge: 60 * 60 * 24 * 365,

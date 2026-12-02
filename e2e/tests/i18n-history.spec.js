@@ -5,18 +5,21 @@ const fs = require('fs');
 const baseURL = 'http://127.0.0.1:8799';
 const received = path.join(__dirname, '..', '.tmp', 'received');
 
-test('the phone and PC pages speak Portuguese, and the toggle goes back to English', async ({ page, context, request }) => {
-  await context.addCookies([{ name: 'hd_lang', value: 'pt', url: baseURL }]);
+test('the pages switch language in place, with no reload', async ({ page, context, request }) => {
+  await context.addCookies([
+    { name: 'hd_lang', value: 'pt', url: baseURL },
+    { name: 'handdrop.lang', value: 'pt', url: baseURL },
+  ]);
   const created = await request.post('/api/receive', { data: { folder: received } });
   expect(created.ok()).toBeTruthy();
   const { id } = await created.json();
 
   await page.goto(`/r/${id}`);
   await expect(page.locator('#pick h1')).toHaveText('Enviar ficheiros');
+  await expect(page.locator('.brand .name')).toHaveText('HandDrop');
   await expect(page.locator('#choose')).toHaveText('Escolher ficheiros');
   await expect(page.locator('#limits')).toContainText('Até 2 GB por envio');
 
-  // Choosing a file is translated too, including the countdown sentence.
   await page.setInputFiles('#picker', {
     name: 'nota.txt',
     mimeType: 'text/plain',
@@ -25,13 +28,45 @@ test('the phone and PC pages speak Portuguese, and the toggle goes back to Engli
   await expect(page.locator('#confirm h1')).toHaveText('1 documento');
   await expect(page.locator('#autoNote')).toContainText('A enviar em 4');
 
-  // The switch stores the choice and reloads in English.
-  await page.locator('.langToggle').click();
+  // A marker that survives only if the page did not reload.
+  await page.evaluate(() => { window.__handdropStay = 1; });
+  await page.selectOption('.langSelect', 'en');
   await expect(page.locator('#pick h1')).toHaveText('Send files');
   await expect(page.locator('#choose')).toHaveText('Choose files');
+  expect(await page.evaluate(() => window.__handdropStay)).toBe(1);
+
+  await page.selectOption('.langSelect', 'de');
+  await expect(page.locator('#pick h1')).toHaveText('Dateien senden');
+  expect(await page.evaluate(() => window.__handdropStay)).toBe(1);
+
+  await page.selectOption('.langSelect', 'pt');
+  await expect(page.locator('#pick h1')).toHaveText('Enviar ficheiros');
+  await expect(page.locator('#choose')).toHaveText('Escolher ficheiros');
+});
+
+test('the language chosen on the PC is the one a scanned phone opens in', async ({ page, browser, request }) => {
+  const reset = await request.post('/api/language', { data: { language: 'en' } });
+  expect(reset.ok()).toBeTruthy();
 
   await page.goto('/history');
   await expect(page.locator('h1')).toHaveText('Received files');
+  await page.evaluate(() => { window.__handdropStay = 1; });
+  const stored = page.waitForResponse((response) => response.url().includes('/api/language'));
+  await page.selectOption('.langSelect', 'es');
+  await expect(page.locator('h1')).toHaveText('Archivos recibidos');
+  await expect(page.locator('.brand .name')).toHaveText('HandDrop');
+  expect((await stored).ok()).toBeTruthy();
+  expect(await page.evaluate(() => window.__handdropStay)).toBe(1);
+
+  // A phone that never visited HandDrop has no language cookie of its own.
+  const phoneContext = await browser.newContext();
+  const phone = await phoneContext.newPage();
+  const created = await request.post('/api/receive', { data: { folder: received } });
+  const { id } = await created.json();
+  await phone.goto(`/r/${id}`);
+  await expect(phone.locator('html')).toHaveAttribute('lang', 'es');
+  await expect(phone.locator('#pick h1')).toHaveText('Enviar archivos');
+  await phoneContext.close();
 });
 
 test('a folder upload keeps its tree and reaches the on-disk history', async ({ request }) => {

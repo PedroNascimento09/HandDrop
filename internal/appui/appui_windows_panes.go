@@ -668,7 +668,7 @@ func (w *Window) arrivals(hdc uintptr, box rect, state snapshot) {
 	// live code; when the band cannot hold both, the title is what the shelf
 	// has to say and the actions stand down for this shelf.
 	type shelfAction struct{ id, label string }
-	actions := []shelfAction{{"received:open", "Open folder"}}
+	actions := []shelfAction{{"received:open", "Open folder"}, {"received:history", "History"}}
 	if len(state.Received) > 0 {
 		// An empty shelf has nothing to clear; a control that cannot do
 		// anything is worse than a missing one.

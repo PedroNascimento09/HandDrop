@@ -151,9 +151,11 @@ The best way to shape the roadmap is to [open an issue](https://github.com/Pedro
 - **Up to 1,000 files and 2 GiB per batch.** Both limits are enforced by the server, not hidden in the page.
 - **QR codes last five minutes.** An opened page keeps its two-hour grace period; after that the temporary files are removed.
 - **Originals are byte-for-byte.** No resize, no recompression, no metadata rewrite: an animated GIF stays animated, a video is not transcoded, and the ZIP stores its entries. HEIC is the one exception — the phone shows and saves a full-resolution JPEG because galleries cannot open HEIC, and the untouched HEIC stays on the PC (with a **Keep the original HEIC** action).
-- **Português ou inglês.** Every phone page and the PC history page switch
-  language with one button, remember the choice, and start in the language the
-  browser asks for; English is the fallback.
+- **Fifteen languages, switched in place.** Every phone page and the PC's
+  history page carry the same selector — English, Português, Español, Français,
+  Deutsch, Italiano, Nederlands, Polski, Русский, Türkçe, العربية, हिन्दी, 日本語,
+  한국어, 中文. Changing it repaints the page without a reload, and the language
+  chosen at the PC is what the next scanned phone opens in.
 - **Folders keep their shape.** A phone can send a whole folder; the PC rebuilds
   the subfolders under the destination and refuses paths that try to escape it.
 - **A history that survives a restart.** `http://127.0.0.1:8778/history` lists

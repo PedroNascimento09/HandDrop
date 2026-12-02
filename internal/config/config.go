@@ -52,6 +52,10 @@ type Config struct {
 	// Theme is the desktop window's palette, mirrored by the phone pages so
 	// the hand-off opens in the same light or dark room as the PC.
 	Theme string `json:"theme"`
+	// Language is the PC's chosen interface language. Empty means "follow
+	// the phone": the server seeds hd_lang from Accept-Language instead.
+	// A chosen code is handed to every phone that scans a fresh code.
+	Language string `json:"language,omitempty"`
 	// SecurityMode makes every remote hand-off ask for the current six-digit
 	// Access PIN, in both directions, even when a phone has a remembered
 	// device cookie. It is opt-in and off by default.
@@ -120,6 +124,39 @@ func Default() Config {
 		SecurityMode:   false,
 		ReceiveZip:     false,
 	}
+}
+
+// languages are the interface languages the phone pages ship. The web
+// catalogue is the source of the list; this one guards the local endpoint and
+// keeps a corrupted config from handing the phone a code it cannot render.
+var languages = map[string]bool{
+	"en": true, "pt": true, "es": true, "fr": true, "de": true, "it": true,
+	"nl": true, "pl": true, "ru": true, "tr": true, "ar": true, "hi": true,
+	"ja": true, "ko": true, "zh-CN": true,
+}
+
+// ValidLanguage reports whether code names a shipped phone language.
+func ValidLanguage(code string) bool { return languages[code] }
+
+// MatchLanguage maps an Accept-Language tag (pt-BR, es-419, zh-Hans, ...) to
+// one of the shipped codes. Unknown tags return the empty string so the
+// caller can fall back to English.
+func MatchLanguage(tag string) string {
+	tag = strings.ToLower(strings.TrimSpace(strings.Split(tag, ",")[0]))
+	if tag == "" {
+		return ""
+	}
+	if languages[tag] {
+		return tag
+	}
+	base := strings.SplitN(tag, "-", 2)[0]
+	if base == "zh" {
+		return "zh-CN"
+	}
+	if languages[base] {
+		return base
+	}
+	return ""
 }
 
 func Path() (string, error) {
@@ -279,6 +316,9 @@ func (c Config) Normalize() Config {
 	}
 	if c.Theme != "dark" {
 		c.Theme = d.Theme
+	}
+	if c.Language != "" && !ValidLanguage(c.Language) {
+		c.Language = ""
 	}
 	switch c.LastPane {
 	case "send", "receive", "settings":

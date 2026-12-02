@@ -10,10 +10,11 @@
     pcName: $('pcName'),
   };
 
-  const lang = (window.HandDropI18n && window.HandDropI18n.lang) || 'en';
-  const dateFormat = new Intl.DateTimeFormat(lang === 'pt' ? 'pt-PT' : 'en-GB', {
+  const locale = () => (window.HandDropI18n && window.HandDropI18n.lang) || 'en';
+  const dateFormat = () => new Intl.DateTimeFormat(locale() === 'pt' ? 'pt-PT' : locale(), {
     day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit',
   });
+  let latest = [];
 
   const size = (bytes) => {
     if (!bytes) return '0 B';
@@ -48,6 +49,7 @@
   };
 
   const render = (entries) => {
+    latest = entries;
     el.list.textContent = '';
     el.empty.hidden = entries.length > 0;
     for (const entry of entries) {
@@ -62,7 +64,7 @@
       const meta = document.createElement('p');
       meta.className = 'meta';
       const parts = [
-        dateFormat.format(new Date(entry.at)),
+        dateFormat().format(new Date(entry.at)),
         size(entry.size),
         entry.source || '',
         entry.rel || '',
@@ -118,6 +120,10 @@
       el.list.append(row);
     }
   };
+
+  window.addEventListener('hd:lang', () => {
+    if (latest.length) render(latest);
+  });
 
   const load = async () => {
     el.error.hidden = true;
