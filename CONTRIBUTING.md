@@ -5,7 +5,10 @@ quantity.
 
 ## Setup
 
-You need Go 1.26 or newer. Nothing else.
+You need Go 1.26 or newer. Nothing else. CI builds and tests on 1.26 for
+Windows, macOS and Linux — the minimum `go.mod` promises — and runs the full
+suite again on 1.27, so a standard-library change shows up before the minimum
+moves.
 
 ```bash
 git clone https://github.com/PedroNascimento09/HandDrop
@@ -74,7 +77,7 @@ QR, and the log path. It starts nothing and changes nothing.
 
 ## Driving the live window
 
-`tools/hdprobe -pin-demo docs/proofs/pin-dialog` asks the running window to describe the frame it painted (`WM_COPYDATA` with the `HDPL` tag and a file path), then posts real mouse messages at the centres of those hotspots: no coordinate is copied into the probe, so a layout change moves the proof with it. It writes four PNGs of the running window and fails unless the dialog card is painted, the footer stays untouched, a click on the pane behind the card is swallowed, and Cancel restores the settings pane pixel for pixel. Run it against the installed build after changing the window; the frames in `docs/proofs/pin-dialog` are its output.
+`tools/hdprobe -pin-demo docs/proofs/pin-dialog` asks the running window to describe the frame it painted (`WM_COPYDATA` with the `HDPL` tag and a file path), then posts real mouse messages at the centres of those hotspots: no coordinate is copied into the probe, so a layout change moves the proof with it. It writes four PNGs of the running window and fails unless the dialog card is painted, the footer stays untouched, a click on the pane behind the card is swallowed, and Cancel restores the settings pane pixel for pixel. Run it against the installed build after changing the window; the frames it writes to `docs/proofs/pin-dialog` are its output, and that folder is generated locally rather than committed.
 
 ## Before you open a pull request
 

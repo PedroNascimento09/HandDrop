@@ -31,3 +31,10 @@ scripts/watch-screenshots.ps1
 
 # Local screenshots used while checking the window
 .shot-tmp/
+
+# Rendered by `make proofs` and `tools/hdprobe`, never committed: they are
+# evidence produced from the current build, not source.
+docs/proofs/
+
+# Written by the release workflow from CHANGELOG.md.
+release-notes.md

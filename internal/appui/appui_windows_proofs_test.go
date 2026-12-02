@@ -18,6 +18,7 @@ package appui
 // rasterise the same string a pixel apart.
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -25,6 +26,11 @@ import (
 
 func TestLookProofs(t *testing.T) {
 	dir := filepath.Join("..", "..", "docs", "proofs", "redesign")
+	// The folder is generated output, not source: it is not in the repository,
+	// so the run creates it.
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("create proof folder: %v", err)
+	}
 	cases := []struct {
 		name string
 		pane pane
