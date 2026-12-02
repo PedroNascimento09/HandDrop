@@ -1,0 +1,11 @@
+{
+  "name": "handdrop-e2e",
+  "private": true,
+  "description": "Browser checks for the pages a phone and the PC actually load.",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0"
+  }
+}
