@@ -246,6 +246,7 @@ func (s *Server) handlePhoneInfo(w http.ResponseWriter, r *http.Request) {
 		"pc":       s.session.Name(),
 		"version":  Version,
 		"security": s.security.Load(),
+		"limits":   map[string]any{"files": config.MaxBatchFiles, "bytes": config.MaxUploadBytes},
 		// locked is true only when the optional security mode is on and this
 		// browser has not proved itself with the Access PIN yet.
 		"locked": s.security.Load() && !s.isLocal(r) && !s.trusted(r),

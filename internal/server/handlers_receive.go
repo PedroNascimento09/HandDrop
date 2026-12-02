@@ -176,6 +176,7 @@ func (s *Server) receiveStatePayload(request inbox.Request) map[string]any {
 		"opened":     request.Opened,
 		"expiresAt":  request.ExpiresAt,
 		"security":   s.security.Load(),
+		"limits":     map[string]any{"files": config.MaxBatchFiles, "bytes": config.MaxUploadBytes},
 		"connection": connection.ReceiveWith(connection.Transport(request.Transport), request.Scanned, request.Sending, request.Used, request.Committed),
 	}
 	for key, value := range s.receiveGatePayload(request) {
@@ -581,6 +582,7 @@ func (s *Server) handleReceivePageState(w http.ResponseWriter, r *http.Request) 
 		"uploaded":   request.Uploaded,
 		"pause":      s.pausePayload(),
 		"expiresAt":  request.ExpiresAt,
+		"limits":     map[string]any{"files": config.MaxBatchFiles, "bytes": config.MaxUploadBytes},
 		"connection": connection.ReceiveWith(connection.Transport(request.Transport), request.Scanned, request.Sending, request.Used, request.Committed),
 	})
 }

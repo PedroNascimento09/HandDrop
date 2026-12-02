@@ -1222,3 +1222,41 @@ h1 {
   line-height: 1.5;
   text-transform: none;
 }
+
+/* Text and links: a note travels as a .txt, so the picker stays one door. */
+.textBox {
+  margin: 14px 0 2px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+}
+.textBox summary {
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-2);
+  list-style: none;
+}
+.textBox summary::-webkit-details-marker { display: none; }
+.textBox summary::after { content: " +"; color: var(--accent); }
+.textBox[open] summary::after { content: " −"; }
+.textBox textarea {
+  width: 100%;
+  margin: 10px 0 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--control-border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+}
+.textBox textarea:focus {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.autoNote {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}

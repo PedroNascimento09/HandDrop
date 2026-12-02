@@ -55,6 +55,7 @@
     batchZip: $('batchZip'),
     batchShare: $('batchShare'),
     openFile: $('openFile'),
+    copyFile: $('copyFile'),
     saveAll: $('saveAll'),
     originalFile: $('originalFile'),
   };
@@ -149,6 +150,7 @@
   };
 
   const isImage = (file) => (file.type || '').startsWith('image/');
+  const isText = (file) => /^text\//i.test(file.type || '') || /\.(txt|md|csv|json|log|srt)$/i.test(file.name || '');
   const extensionOf = (file) => {
     const match = /\.([a-z0-9]{1,5})$/i.exec(file.name || '');
     return match ? match[1].toUpperCase() : 'FILE';
@@ -232,6 +234,11 @@
   // display or reliably save HEIC, and an embedded thumbnail is what made
   // gallery copies look soft. Other formats keep their original URL.
   const imageUrl = (file) => file.jpeg || file.url;
+  // An iPhone gallery opens HEIC natively, so there the untouched original is
+  // the better save; Android gets the full-resolution JPEG the stage shows.
+  const preferOriginal = (file) => isIOS && Boolean(file.original);
+  const urlFor = (file) => (preferOriginal(file) ? file.original : imageUrl(file));
+  const sourceFor = (file) => (preferOriginal(file) ? { ...file, jpeg: '' } : file);
 
   const canUseShareApi = () => window.isSecureContext &&
     typeof navigator.share === 'function' &&
@@ -244,11 +251,12 @@
   const fetchDropFiles = async () => {
     const used = new Set();
     const files = await Promise.all(state.files.map(async (file, index) => {
-      const response = await fetch(imageUrl(file), { cache: 'default' });
+      const source = sourceFor(file);
+      const response = await fetch(urlFor(file), { cache: 'default' });
       if (!response.ok) throw new Error('fetch failed');
       const blob = await response.blob();
-      return new File([blob], saveName(file, index, used), {
-        type: blob.type || file.type || 'application/octet-stream',
+      return new File([blob], saveName(source, index, used), {
+        type: blob.type || source.type || 'application/octet-stream',
       });
     }));
     if (files.length !== state.files.length) throw new Error('incomplete batch');
@@ -350,6 +358,7 @@
     // choosing the right file is the whole problem.
     const file = state.files[state.galleryIndex];
     el.openFile.hidden = mode === 'zip' || !file || !previewable(file);
+    el.copyFile.hidden = mode === 'zip' || !file || !isText(file) || Number(file.size) > 2 * 1024 * 1024;
     // One tap for the whole batch: the share sheet when the browser can take
     // it, the ZIP otherwise. Saying which one it will be is the honest label.
     const multi = state.files.length > 1 && mode !== 'zip';
@@ -361,7 +370,7 @@
     }
     // HEIC arrives as a JPEG so galleries can open it; the untouched original
     // is one tap away for anyone who wants the exact bytes.
-    el.originalFile.hidden = mode === 'zip' || !file || !file.original;
+    el.originalFile.hidden = mode === 'zip' || !file || !file.original || preferOriginal(file);
     el.batchBar.hidden = state.files.length < 2;
     if (state.files.length > 1) {
       const kinds = new Set(state.files.map(kindOf));
@@ -476,7 +485,7 @@
   };
 
   const downloadUrlFor = (file) => {
-    const url = imageUrl(file);
+    const url = urlFor(file);
     return `${url}${url.includes('?') ? '&' : '?'}download=1`;
   };
 
@@ -485,8 +494,9 @@
 
     if (count === 1 && !state.zip) {
       const file = state.files[0];
-      const name = saveName(file, 0, new Set());
-      const url = downloadUrlFor(file);
+      const source = sourceFor(file);
+      const name = saveName(source, 0, new Set());
+      const url = downloadUrlFor(source);
       const started = triggerDownload(url, name);
       finishDownload({ url, name, kind: 'single', autoStarted: started, note });
       return;
@@ -715,14 +725,15 @@
   const saveCurrent = async () => {
     const file = state.files[state.galleryIndex];
     if (!file) return false;
+    const source = sourceFor(file);
 
     if (canUseShareApi()) {
       try {
-        const response = await fetch(imageUrl(file), { cache: 'default' });
+        const response = await fetch(urlFor(file), { cache: 'default' });
         if (response.ok) {
           const blob = await response.blob();
-          const name = saveName(file, state.galleryIndex, new Set());
-          const entry = new File([blob], name, { type: blob.type || file.type || 'application/octet-stream' });
+          const name = saveName(source, state.galleryIndex, new Set());
+          const entry = new File([blob], name, { type: blob.type || source.type || 'application/octet-stream' });
           if (navigator.canShare({ files: [entry] }) === true) {
             await navigator.share({ files: [entry], title: 'HandDrop' });
             return true;
@@ -742,7 +753,7 @@
       el.saveHint.textContent = 'Press and hold the photo, then choose “Save to Photos”.';
       return false;
     }
-    triggerDownload(downloadUrlFor(file), saveName(file, state.galleryIndex, new Set()));
+    triggerDownload(downloadUrlFor(source), saveName(source, state.galleryIndex, new Set()));
     return true;
   };
 
@@ -1063,6 +1074,33 @@
     if (!file || !file.original) return;
     const url = file.original;
     triggerDownload(`${url}${url.includes('?') ? '&' : '?'}download=1`, file.name || 'original.heic');
+  });
+  el.copyFile.addEventListener('click', async () => {
+    const file = state.files[state.galleryIndex];
+    if (!file) return;
+    try {
+      const response = await fetch(file.url, { cache: 'default' });
+      const text = await response.text();
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        // Plain http has no async clipboard; the old selection copy still works.
+        const area = document.createElement('textarea');
+        area.value = text;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.append(area);
+        area.select();
+        document.execCommand('copy');
+        area.remove();
+      }
+      el.saveHint.textContent = 'Text copied — paste it wherever you need.';
+      el.saveHint.hidden = false;
+    } catch {
+      el.saveHint.textContent = 'Could not copy the text. Open it instead.';
+      el.saveHint.hidden = false;
+    }
   });
   el.batchShare.addEventListener('click', shareAll);
   el.batchZip.addEventListener('click', async () => {

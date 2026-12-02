@@ -106,6 +106,18 @@ The rule is "carry the file, decide only how to hand it back":
   renaming inside an archive. The one exception is a HEIC preview, which is an
   extra file in the cache, never a replacement.
 
+## Text, links and the four-second undo
+
+Both phone pages accept a note or a URL in their **Send text or a link** box.
+It travels as a `note-<time>.txt` through the same door as every other file, so
+the PC's arrivals card, folder and history stay the single source of truth.
+
+On the receive code and the linked phone page, picking files is the decision:
+a four-second countdown starts the upload, and **Choose different files** stops
+it. A batch over 20 files or 100 MB keeps the explicit Send button. The phone
+also shows the ceiling (2 GB and 1,000 files) before the upload and refuses an
+oversized selection locally, instead of spending the Wi-Fi to earn a 413.
+
 ## Quality: what is guaranteed, and the one exception
 
 - **Every original is byte-for-byte.** An upload is streamed to disk, never
@@ -120,11 +132,11 @@ The rule is "carry the file, decide only how to hand it back":
   inside is the same JPEG.
 - **Previews are separate files.** A thumbnail never overwrites an original; it
   lives in the app cache.
-- **HEIC is the one exception.** The original is stored untouched, but a phone
-  gallery cannot open HEIC, so the page shows and saves a full-resolution JPEG
-  (one lossy re-encode, no downscale) and the archive carries that JPEG named
-  `.jpg`. The untouched HEIC stays on the PC, and the page offers **Keep the
-  original HEIC** for anyone who wants the exact bytes.
+- **HEIC is the one exception.** The original is stored untouched. Android's
+  gallery cannot open HEIC, so there the page shows and saves a full-resolution
+  JPEG (one lossy re-encode, no downscale) and the archive carries that JPEG
+  named `.jpg`. On iOS, Save and the archive use the untouched HEIC, and the
+  page still offers **Keep the original HEIC** where the browser needs the JPEG.
 
 ## Limits and honest edges
 

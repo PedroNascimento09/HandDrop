@@ -43,6 +43,11 @@
     picker: $('picker'),
     camera: $('camera'),
     cameraInput: $('cameraInput'),
+    autoNote: $('autoNote'),
+    limits: $('limits'),
+    limitError: $('limitError'),
+    textInput: $('textInput'),
+    textSend: $('textSend'),
   };
 
   const state = {
@@ -53,6 +58,8 @@
     over: false,
     sending: false,
     objects: [],
+    maxFiles: MAX_FILES,
+    maxBytes: 0,
   };
 
   const show = (name) => {
@@ -309,7 +316,74 @@
     el.send.textContent = files.length === 1 ? 'Send to PC' : `Send ${files.length} ${noun}`;
 
     const total = files.reduce((sum, file) => sum + (file.size || 0), 0);
-    el.confirm.querySelector('.sub').textContent = `${breakdown(files)} · ${formatSize(total)} · ready to send`;
+    el.confirm.querySelector('.sub').textContent = `${breakdown(files)} · ${formatSize(total)} · ready`;
+  };
+
+  // Once the files are picked the page sends by itself after a short countdown:
+  // picking *is* the decision. The countdown is the undo, not a second screen
+  // that asks the person to confirm what they just chose.
+  let autoTimer = null;
+  const disarmAutoSend = () => {
+    if (autoTimer) clearInterval(autoTimer);
+    autoTimer = null;
+    el.autoNote.hidden = true;
+  };
+  const armAutoSend = () => {
+    disarmAutoSend();
+    const files = state.files;
+    const total = files.reduce((sum, file) => sum + (Number(file.size) || 0), 0);
+    // A huge batch is the one case where reading the screen matters more than
+    // one tap; it keeps the explicit Send button.
+    if (!files.length || files.length > 20 || total > 100 * 1024 * 1024) return;
+    let left = 4;
+    el.autoNote.hidden = false;
+    el.autoNote.textContent = `Sending in ${left}… tap Send now, or choose different files to stop.`;
+    autoTimer = setInterval(() => {
+      left -= 1;
+      if (left <= 0) {
+        disarmAutoSend();
+        send();
+        return;
+      }
+      el.autoNote.textContent = `Sending in ${left}… tap Send now, or choose different files to stop.`;
+    }, 1000);
+  };
+
+  // A note travels as a .txt file through the same door as everything else, so
+  // the PC's arrivals card and folder stay the single source of truth.
+  const noteFile = () => {
+    const text = (el.textInput.value || '').trim();
+    if (!text) {
+      el.textInput.focus();
+      return null;
+    }
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '').replace('T', '-');
+    return new File([text], `note-${stamp}.txt`, { type: 'text/plain' });
+  };
+
+  // The screen stays awake through the upload when the browser allows it; a
+  // locked phone pauses the page and the transfer with it.
+  let wakeLock = null;
+  const holdScreen = async () => {
+    try {
+      if (navigator.wakeLock && !wakeLock) wakeLock = await navigator.wakeLock.request('screen');
+    } catch { /* not available on plain http or when the battery is low */ }
+  };
+  const releaseScreen = () => {
+    try { if (wakeLock) wakeLock.release(); } catch { /* already released */ }
+    wakeLock = null;
+  };
+
+  const formatLimit = (bytes) => bytes >= 1024 * 1024 * 1024
+    ? `${(bytes / (1024 * 1024 * 1024)).toFixed(0)} GB`
+    : formatSize(bytes);
+  const applyLimits = (limits) => {
+    if (!limits) return;
+    state.maxFiles = Number(limits.files) || state.maxFiles;
+    state.maxBytes = Number(limits.bytes) || 0;
+    if (el.limits && state.maxBytes) {
+      el.limits.textContent = `Up to ${formatLimit(state.maxBytes)} per send · ${state.maxFiles.toLocaleString()} files`;
+    }
   };
 
   const choose = (fileList) => {
@@ -328,18 +402,29 @@
     // The 1,000-file limit belongs to the whole batch, so trim before the
     // FormData is built instead of uploading files the PC will never keep.
     let clipped = 0;
-    if (files.length > MAX_FILES) {
-      clipped = files.length - MAX_FILES;
-      files = files.slice(0, MAX_FILES);
+    if (files.length > state.maxFiles) {
+      clipped = files.length - state.maxFiles;
+      files = files.slice(0, state.maxFiles);
     }
+
+    // Say the byte limit before the upload, not after a 413 that already
+    // carried most of the batch across the Wi-Fi.
+    const total = files.reduce((sum, file) => sum + (Number(file.size) || 0), 0);
+    if (state.maxBytes && total > state.maxBytes) {
+      el.limitError.textContent = `That selection is ${formatLimit(total)}. One send carries up to ${formatLimit(state.maxBytes)}; choose fewer files.`;
+      el.limitError.hidden = false;
+      return;
+    }
+    el.limitError.hidden = true;
 
     state.files = files;
     renderThumbs();
     if (clipped) {
-      el.confirm.querySelector('.sub').textContent += ` · only the first ${MAX_FILES} fit`;
+      el.confirm.querySelector('.sub').textContent += ` · only the first ${state.maxFiles} fit`;
     }
     el.error.hidden = true;
     show('confirm');
+    armAutoSend();
   };
 
   const markRetry = (reason = 'Check that both devices are on the same Wi-Fi.') => {
@@ -352,9 +437,11 @@
     el.confirm.querySelector('.sub').textContent = 'The files are still selected. Resume transfers in HandDrop Settings, then tap Send.';
   };
 
-  const send = () => {
+  const send = (attempt = 0) => {
     if (state.sending || state.over || !state.files.length) return;
 
+    disarmAutoSend();
+    holdScreen();
     state.sending = true;
     el.error.hidden = true;
     el.progress.style.width = '0%';
@@ -386,6 +473,7 @@
     xhr.addEventListener('load', () => {
       state.sending = false;
       stopPauseWatch();
+      releaseScreen();
 
       if (xhr.status === 200) {
         let body = null;
@@ -513,6 +601,14 @@
     xhr.addEventListener('error', () => {
       state.sending = false;
       stopPauseWatch();
+      releaseScreen();
+      // One silent retry absorbs the common Wi-Fi hiccup. The server reports
+      // files it already has as duplicates, so the retry is safe.
+      if (attempt < 1 && !state.over) {
+        el.sendingSub.textContent = 'Connection lost — retrying once…';
+        setTimeout(() => { if (!state.over) send(attempt + 1); }, 1200);
+        return;
+      }
       el.error.textContent = 'Could not reach the PC. Check that both devices are on the same Wi-Fi.';
       el.error.hidden = false;
       markRetry();
@@ -522,6 +618,7 @@
     xhr.addEventListener('abort', () => {
       state.sending = false;
       stopPauseWatch();
+      releaseScreen();
       el.error.textContent = 'The upload was canceled. Try again.';
       el.error.hidden = false;
       markRetry();
@@ -587,6 +684,7 @@
     state.pc = data.pc || 'the PC';
     el.pcName.textContent = state.pc;
     el.toPc.textContent = state.pc;
+    applyLimits(data.limits);
 
     show('pick');
 
@@ -596,10 +694,29 @@
     setTimeout(openPicker, 350);
   };
 
-  el.choose.addEventListener('click', openPicker);
+  const chooseAgain = () => {
+    disarmAutoSend();
+    openPicker();
+  };
+  el.choose.addEventListener('click', chooseAgain);
   if (el.camera) el.camera.addEventListener('click', () => el.cameraInput.click());
-  el.more.addEventListener('click', openPicker);
-  el.send.addEventListener('click', send);
+  el.more.addEventListener('click', chooseAgain);
+  el.send.addEventListener('click', () => {
+    disarmAutoSend();
+    send();
+  });
+  if (el.textSend) {
+    el.textSend.addEventListener('click', () => {
+      const file = noteFile();
+      if (!file) return;
+      state.files = [file];
+      el.textInput.value = '';
+      el.error.hidden = true;
+      renderThumbs();
+      show('confirm');
+      armAutoSend();
+    });
+  }
 
   el.pinForm.addEventListener('submit', async (event) => {
     event.preventDefault();

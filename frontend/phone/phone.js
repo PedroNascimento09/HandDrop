@@ -36,6 +36,11 @@
     picker: $('picker'),
     camera: $('camera'),
     cameraInput: $('cameraInput'),
+    autoNote: $('autoNote'),
+    limits: $('limits'),
+    limitError: $('limitError'),
+    textInput: $('textInput'),
+    textSend: $('textSend'),
   };
 
   const state = {
@@ -45,6 +50,8 @@
     sending: false,
     objects: [],
     unlinkArmed: false,
+    maxFiles: MAX_FILES,
+    maxBytes: 0,
   };
 
   let unlinkTimer = null;
@@ -176,6 +183,64 @@
     el.picker.click();
   };
 
+  let autoTimer = null;
+  const disarmAutoSend = () => {
+    if (autoTimer) clearInterval(autoTimer);
+    autoTimer = null;
+    el.autoNote.hidden = true;
+  };
+  const armAutoSend = () => {
+    disarmAutoSend();
+    const files = state.files;
+    const total = files.reduce((sum, file) => sum + (Number(file.size) || 0), 0);
+    if (!files.length || files.length > 20 || total > 100 * 1024 * 1024) return;
+    let left = 4;
+    el.autoNote.hidden = false;
+    el.autoNote.textContent = `Sending in ${left}… tap Send now, or choose different files to stop.`;
+    autoTimer = setInterval(() => {
+      left -= 1;
+      if (left <= 0) {
+        disarmAutoSend();
+        send();
+        return;
+      }
+      el.autoNote.textContent = `Sending in ${left}… tap Send now, or choose different files to stop.`;
+    }, 1000);
+  };
+
+  const noteFile = () => {
+    const text = (el.textInput.value || '').trim();
+    if (!text) {
+      el.textInput.focus();
+      return null;
+    }
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '').replace('T', '-');
+    return new File([text], `note-${stamp}.txt`, { type: 'text/plain' });
+  };
+
+  let wakeLock = null;
+  const holdScreen = async () => {
+    try {
+      if (navigator.wakeLock && !wakeLock) wakeLock = await navigator.wakeLock.request('screen');
+    } catch { /* unavailable on plain http or when the battery is low */ }
+  };
+  const releaseScreen = () => {
+    try { if (wakeLock) wakeLock.release(); } catch { /* already released */ }
+    wakeLock = null;
+  };
+
+  const formatLimit = (bytes) => bytes >= 1024 * 1024 * 1024
+    ? `${(bytes / (1024 * 1024 * 1024)).toFixed(0)} GB`
+    : formatSize(bytes);
+  const applyLimits = (limits) => {
+    if (!limits) return;
+    state.maxFiles = Number(limits.files) || state.maxFiles;
+    state.maxBytes = Number(limits.bytes) || 0;
+    if (el.limits && state.maxBytes) {
+      el.limits.textContent = `Up to ${formatLimit(state.maxBytes)} per send · ${state.maxFiles.toLocaleString()} files`;
+    }
+  };
+
   const choose = (fileList) => {
     let files = Array.from(fileList || []);
     if (!files.length) return;
@@ -184,18 +249,27 @@
     // selection does not travel the Wi-Fi just to be discarded, and say so
     // before the upload starts.
     let clipped = 0;
-    if (files.length > MAX_FILES) {
-      clipped = files.length - MAX_FILES;
-      files = files.slice(0, MAX_FILES);
+    if (files.length > state.maxFiles) {
+      clipped = files.length - state.maxFiles;
+      files = files.slice(0, state.maxFiles);
     }
+
+    const total = files.reduce((sum, file) => sum + (Number(file.size) || 0), 0);
+    if (state.maxBytes && total > state.maxBytes) {
+      el.limitError.textContent = `That selection is ${formatLimit(total)}. One send carries up to ${formatLimit(state.maxBytes)}; choose fewer files.`;
+      el.limitError.hidden = false;
+      return;
+    }
+    el.limitError.hidden = true;
 
     state.files = files;
     el.error.hidden = true;
     renderThumbs();
     if (clipped) {
-      el.confirmSub.textContent += ` · only the first ${MAX_FILES} fit`;
+      el.confirmSub.textContent += ` · only the first ${state.maxFiles} fit`;
     }
     show('confirm');
+    armAutoSend();
   };
 
   const unlinked = (title, sub) => {
@@ -206,9 +280,11 @@
     show('unpaired');
   };
 
-  const send = () => {
+  const send = (attempt = 0) => {
     if (state.sending || !state.paired || !state.files.length) return;
 
+    disarmAutoSend();
+    holdScreen();
     state.sending = true;
     el.error.hidden = true;
     el.progress.style.width = '0%';
@@ -231,6 +307,7 @@
 
     xhr.addEventListener('load', () => {
       state.sending = false;
+      releaseScreen();
 
       if (xhr.status === 200) {
         let body = null;
@@ -346,6 +423,12 @@
 
     xhr.addEventListener('error', () => {
       state.sending = false;
+      releaseScreen();
+      if (attempt < 1) {
+        el.sendingSub.textContent = 'Connection lost — retrying once…';
+        setTimeout(() => { if (!state.sending) send(attempt + 1); }, 1200);
+        return;
+      }
       el.error.textContent = 'Could not reach the PC. Check that both devices are on the same Wi-Fi.';
       el.error.hidden = false;
       markRetry();
@@ -398,6 +481,7 @@
       const days = Math.max(1, Math.round((new Date(data.expiresAt).getTime() - Date.now()) / 86400000));
       el.days.textContent = String(days);
     }
+    applyLimits(data.limits);
 
     el.disconnect.hidden = false;
     show('pick');
@@ -447,10 +531,29 @@
     }
   };
 
-  el.choose.addEventListener('click', openPicker);
+  const chooseAgain = () => {
+    disarmAutoSend();
+    openPicker();
+  };
+  el.choose.addEventListener('click', chooseAgain);
   if (el.camera) el.camera.addEventListener('click', () => el.cameraInput.click());
-  el.more.addEventListener('click', openPicker);
-  el.send.addEventListener('click', send);
+  el.more.addEventListener('click', chooseAgain);
+  el.send.addEventListener('click', () => {
+    disarmAutoSend();
+    send();
+  });
+  if (el.textSend) {
+    el.textSend.addEventListener('click', () => {
+      const file = noteFile();
+      if (!file) return;
+      state.files = [file];
+      el.textInput.value = '';
+      el.error.hidden = true;
+      renderThumbs();
+      show('confirm');
+      armAutoSend();
+    });
+  }
   el.retry.addEventListener('click', load);
   el.disconnect.addEventListener('click', unlink);
 

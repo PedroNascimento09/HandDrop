@@ -47,13 +47,23 @@
 
     <button class="primary" id="choose" type="button">Choose files</button>
     <button class="ghost" id="camera" type="button">Take a photo</button>
+
+    <details class="textBox">
+      <summary>Send text or a link</summary>
+      <textarea id="textInput" rows="3" maxlength="32000" placeholder="Paste a link or type a note for the PC"></textarea>
+      <button class="ghost" id="textSend" type="button">Send text</button>
+    </details>
+
+    <p class="hint" id="limits">Up to 2 GB per send · 1,000 files</p>
+    <p class="error" id="limitError" role="alert" hidden></p>
     <p class="hint">Sent over your Wi-Fi. Nothing goes to the cloud.</p>
   </section>
 
   <section class="card" id="confirm" hidden>
     <p class="eyebrow">Ready to send</p>
     <h1 id="confirmTitle">1 file</h1>
-    <p class="sub">The PC is waiting. Tap Send.</p>
+    <p class="sub">The PC is waiting. Sending starts in a moment.</p>
+    <p class="hint autoNote" id="autoNote" role="status" aria-live="polite" hidden></p>
 
     <div class="thumbs" id="thumbs"></div>
 

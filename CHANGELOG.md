@@ -23,6 +23,18 @@ semantic versioning.
 - **Save all at once.** Where the browser can share several files, one tap sends
   the whole batch to the share sheet (Files, Photos, Drive) with the ZIP one row
   below for everything else.
+- **Picking is sending.** The receive page and the linked phone page count down
+  from four and upload without another tap; **Choose different files** stops
+  it. A batch over 20 files or 100 MB keeps the explicit Send button, and one
+  silent retry absorbs a Wi-Fi hiccup before the error appears.
+- **Text and links.** Both phone pages can send a note or a URL as a `.txt`,
+  which lands in the arrivals card like any other file.
+- **Limits before the upload.** The phone shows the 2 GB / 1,000-file ceiling
+  and refuses an oversized selection before it crosses the Wi-Fi.
+- **The iPhone keeps HEIC.** On iOS, Save and the archive use the untouched
+  original; Android still gets the full-resolution JPEG.
+- **Copy text on the drop page.** A `.txt`, `.md` or `.json` goes to the
+  clipboard with one tap, with a textarea fallback on plain http.
 - **The window opens where and how big you left it.** A drag writes the
   placement once; a monitor that is no longer attached cannot strand it,
   because a placement with no display falls back to the centre.

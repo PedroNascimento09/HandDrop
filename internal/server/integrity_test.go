@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/PedroNascimento09/handdrop/internal/config"
 )
 
 // The promise in the README is that an original arrives byte for byte. These
@@ -193,6 +195,50 @@ func TestPCToPhoneOriginsAndArchiveAreByteForByte(t *testing.T) {
 			t.Fatalf("the archive rewrote a file: %s missing", digest[:12])
 		}
 	}
+}
+
+// The phone has to know the ceiling before it starts, not after a 413.
+func TestPhonePagesPublishBatchLimits(t *testing.T) {
+	h := newHarness(t)
+	body, _ := json.Marshal(map[string]any{"folder": filepath.Join(harnessDir(t), "limites")})
+	created := h.local(http.MethodPost, "/api/receive", body, jsonHeader())
+	if created.Code != http.StatusOK {
+		t.Fatalf("create receive: %d %s", created.Code, created.Body.String())
+	}
+	var request map[string]any
+	json.Unmarshal(created.Body.Bytes(), &request)
+	id, _ := request["id"].(string)
+	if id == "" {
+		t.Fatal("receive code missing")
+	}
+
+	type limits struct {
+		Files int   `json:"files"`
+		Bytes int64 `json:"bytes"`
+	}
+	check := func(body []byte, where string) {
+		var payload struct {
+			Limits limits `json:"limits"`
+		}
+		if err := json.Unmarshal(body, &payload); err != nil {
+			t.Fatalf("%s: %v", where, err)
+		}
+		if payload.Limits.Files != config.MaxBatchFiles || payload.Limits.Bytes != int64(config.MaxUploadBytes) {
+			t.Fatalf("%s limits = %+v", where, payload.Limits)
+		}
+	}
+
+	state := h.local(http.MethodGet, "/r/"+id+"/state", nil, nil)
+	if state.Code != http.StatusOK {
+		t.Fatalf("state: %d %s", state.Code, state.Body.String())
+	}
+	check(state.Body.Bytes(), "receive")
+
+	info := h.local(http.MethodGet, "/api/phone", nil, nil)
+	if info.Code != http.StatusOK {
+		t.Fatalf("phone info: %d %s", info.Code, info.Body.String())
+	}
+	check(info.Body.Bytes(), "phone")
 }
 
 func itoa(value int) string {
