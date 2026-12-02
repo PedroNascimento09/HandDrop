@@ -274,3 +274,19 @@ kbd {
     scroll-behavior: auto !important;
   }
 }
+
+/* Language switch: the same control on every phone page, appended by i18n.js. */
+.langToggle {
+  margin-left: 8px;
+  min-width: 40px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--control-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-2);
+  font: 600 12px/1 var(--font-sans);
+  letter-spacing: .02em;
+  cursor: pointer;
+}
+.langToggle:hover { color: var(--accent); border-color: var(--accent); }

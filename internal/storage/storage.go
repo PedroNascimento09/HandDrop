@@ -48,6 +48,10 @@ type Saved struct {
 	ContentType string
 	Duplicate   bool
 	Converted   bool
+	// Rel is the relative path a folder upload arrived with, "" when the
+	// file was picked on its own. It is only a description of the staged
+	// path; the server re-validates it before writing into a destination.
+	Rel string
 }
 
 type Store struct {
@@ -216,7 +220,7 @@ func (s *Store) prunePreviews(dir string, maxAge time.Duration, maxEntries int) 
 }
 
 func (s *Store) Save(r io.Reader, device, original string) (Saved, error) {
-	return s.save(s.root, r, device, original, true)
+	return s.save(s.root, r, device, original, true, "")
 }
 
 // SaveInto stages an upload under a caller-owned directory while keeping the
@@ -228,10 +232,21 @@ func (s *Store) SaveInto(root string, r io.Reader, device, original string) (Sav
 	}
 	// Staged files may later be discarded, so they must not poison the
 	// duplicate set for a future genuine upload of the same photo.
-	return s.save(root, r, device, original, false)
+	return s.save(root, r, device, original, false, "")
 }
 
-func (s *Store) save(root string, r io.Reader, device, original string, trackDuplicate bool) (Saved, error) {
+// SaveIntoRel stages a file under a folder-upload's relative path, keeping
+// every subdirectory below the caller-owned root. SafeRel must have accepted
+// the path first; the segment is sanitised again here so a caller cannot
+// smuggle a separator through.
+func (s *Store) SaveIntoRel(root, rel string, r io.Reader, device, original string) (Saved, error) {
+	if root == "" {
+		root = s.root
+	}
+	return s.save(root, r, device, original, false, rel)
+}
+
+func (s *Store) save(root string, r io.Reader, device, original string, trackDuplicate bool, rel string) (Saved, error) {
 	now := time.Now()
 	dir := filepath.Join(root, now.Format("2006-01-02"))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -318,14 +333,34 @@ func (s *Store) save(root string, r io.Reader, device, original string, trackDup
 	}
 
 	ext := sniff(head, original)
-	name := fmt.Sprintf("%s_%s_%03d%s", now.Format("15-04-05"), slug(device), index, ext)
-	if !mediaExtension(ext) {
-		// A document keeps the name it was sent with: "Quarterly report.pdf"
-		// is what the person will look for on the PC, and a timestamp in front
-		// of it helps nobody. Photos and videos keep the time-ordered name the
-		// gallery flow has always produced, and an unnamed upload keeps it too.
-		if base := documentBase(original); base != "" {
-			name = base + ext
+	name := ""
+	if rel != "" {
+		// A folder keeps its own structure and names; only the last segment is
+		// sanitised, and the relative directory is created below the root.
+		if dirRel := filepath.Dir(rel); dirRel != "." {
+			dir = filepath.Join(dir, dirRel)
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				os.Remove(tmpName)
+				return Saved{}, err
+			}
+		}
+		name = safeSegment(filepath.Base(rel))
+		if name == "" {
+			name = "file"
+		}
+		if filepath.Ext(name) == "" {
+			name += ext
+		}
+	} else {
+		name = fmt.Sprintf("%s_%s_%03d%s", now.Format("15-04-05"), slug(device), index, ext)
+		if !mediaExtension(ext) {
+			// A document keeps the name it was sent with: "Quarterly report.pdf"
+			// is what the person will look for on the PC, and a timestamp in front
+			// of it helps nobody. Photos and videos keep the time-ordered name the
+			// gallery flow has always produced, and an unnamed upload keeps it too.
+			if base := documentBase(original); base != "" {
+				name = base + ext
+			}
 		}
 	}
 	base := strings.TrimSuffix(name, ext)
@@ -349,12 +384,17 @@ func (s *Store) save(root string, r io.Reader, device, original string, trackDup
 		s.mu.Unlock()
 	}
 
+	relOut := ""
+	if rel != "" {
+		relOut = filepath.ToSlash(filepath.Join(filepath.Dir(rel), filepath.Base(final)))
+	}
 	saved := Saved{
-		Name:        name,
+		Name:        filepath.Base(final),
 		Path:        final,
 		Original:    final,
 		Size:        size,
 		ContentType: contentType(ext),
+		Rel:         relOut,
 	}
 
 	return saved, nil
@@ -945,4 +985,71 @@ func contentType(ext string) string {
 		// browser is told to download it rather than guess a type for it.
 		return "application/octet-stream"
 	}
+}
+
+// ErrUnsafePath rejects a relative path that could leave the destination:
+// absolute roots, drive letters, "..", or an empty result. The server treats
+// it as a failed part, never as a reason to write somewhere else.
+var ErrUnsafePath = errors.New("unsafe path")
+
+// SafeRel turns a browser's relative folder path into a clean relative path.
+// It preserves the structure, drops empty and "." segments, and refuses any
+// "..", absolute path or drive letter instead of trying to repair it.
+func SafeRel(name string) (string, error) {
+	name = strings.TrimSpace(strings.ReplaceAll(name, `\`, "/"))
+	if name == "" || strings.HasPrefix(name, "/") || filepath.IsAbs(name) || strings.Contains(name, ":") {
+		return "", ErrUnsafePath
+	}
+	parts := strings.Split(name, "/")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if part == "" || part == "." {
+			continue
+		}
+		if part == ".." {
+			return "", ErrUnsafePath
+		}
+		clean := safeSegment(part)
+		if clean == "" {
+			return "", ErrUnsafePath
+		}
+		out = append(out, clean)
+	}
+	if len(out) == 0 || len(out) > 32 {
+		return "", ErrUnsafePath
+	}
+	return filepath.Join(out...), nil
+}
+
+// safeSegment keeps a folder or file name readable while removing the
+// characters Windows cannot create and the separators that would let a name
+// become a path.
+func safeSegment(value string) string {
+	cleaned := strings.Map(func(r rune) rune {
+		switch {
+		case r < 0x20 || r == 0x7f:
+			return -1
+		case strings.ContainsRune(`<>:"/\|?*`, r):
+			return '-'
+		default:
+			return r
+		}
+	}, value)
+	cleaned = strings.Trim(cleaned, ". ")
+	if cleaned == "" || cleaned == "." || cleaned == ".." {
+		return ""
+	}
+	if reservedDevice(cleaned) {
+		cleaned = "file-" + cleaned
+	}
+	if len(cleaned) > 120 {
+		ext := filepath.Ext(cleaned)
+		if len(ext) >= 120 {
+			cleaned = cleaned[:120]
+		} else {
+			cleaned = cleaned[:120-len(ext)] + ext
+		}
+		cleaned = strings.TrimRight(cleaned, ". ")
+	}
+	return cleaned
 }

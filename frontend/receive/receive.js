@@ -41,6 +41,8 @@
     lockedSub: $('lockedSub'),
     pinAttempts: $('pinAttempts'),
     picker: $('picker'),
+    folder: $('folder'),
+    folderPicker: $('folderPicker'),
     camera: $('camera'),
     cameraInput: $('cameraInput'),
     autoNote: $('autoNote'),
@@ -386,6 +388,9 @@
     }
   };
 
+  // A folder upload uses the same endpoint and the same File objects; the
+  // only extra is the relative path the browser reports for each file.
+  const folderPaths = new WeakMap();
   const choose = (fileList) => {
     let files = Array.from(fileList || []);
     if (!files.length) return;
@@ -451,6 +456,8 @@
 
     const form = new FormData();
     for (const file of state.files) {
+      const rel = folderPaths.get(file);
+      if (rel) form.append('path', rel);
       form.append('file', file, file.name || 'file.bin');
     }
 
@@ -699,6 +706,24 @@
     openPicker();
   };
   el.choose.addEventListener('click', chooseAgain);
+  // Folder picking is a progressive enhancement: where the browser cannot do
+  // it the button stays hidden instead of pretending.
+  const folderSupported = 'webkitdirectory' in document.createElement('input');
+  if (el.folder) {
+    el.folder.hidden = !folderSupported;
+    el.folder.addEventListener('click', () => el.folderPicker.click());
+  }
+  if (el.folderPicker) {
+    el.folderPicker.addEventListener('change', () => {
+      const files = Array.from(el.folderPicker.files || []);
+      for (const file of files) {
+        const rel = file.webkitRelativePath || '';
+        if (rel) folderPaths.set(file, rel);
+      }
+      el.folderPicker.value = '';
+      choose(files);
+    });
+  }
   if (el.camera) el.camera.addEventListener('click', () => el.cameraInput.click());
   el.more.addEventListener('click', chooseAgain);
   el.send.addEventListener('click', () => {

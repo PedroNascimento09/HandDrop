@@ -106,6 +106,25 @@ The rule is "carry the file, decide only how to hand it back":
   renaming inside an archive. The one exception is a HEIC preview, which is an
   extra file in the cache, never a replacement.
 
+## Pastas, histórico e idioma
+
+O botão **Choose a folder** usa `webkitdirectory` e envia cada ficheiro com o
+seu `path` relativo no mesmo multipart de sempre — não há um segundo caminho de
+upload. O PC valida outra vez (`SafeRel`), recusa `..`, caminhos absolutos,
+letras de unidade e symlinks, preserva subpastas e acrescenta `-1` quando um
+nome já existe. Onde o browser não suporta pastas, o botão fica escondido em
+vez de prometer o que não faz.
+
+O histórico vive em `history.jsonl`, ao lado do `config.json`, e a página
+`/history` (só loopback) lê-o do disco, com hora, tamanho, origem e pasta. Os
+caminhos são copiáveis e só podem ser abertos se constarem do histórico.
+
+As páginas do telemóvel e a do histórico partilham um catálogo PT/EN
+(`frontend/i18n.js`), escolhido por `localStorage`, cookie `hd_lang`,
+`Accept-Language` do servidor e, por fim, inglês. `node --test
+frontend/i18n.test.js` falha se faltar uma chave, houver duas iguais ou sobrar
+uma sem uso.
+
 ## Text, links and the four-second undo
 
 Both phone pages accept a note or a URL in their **Send text or a link** box.

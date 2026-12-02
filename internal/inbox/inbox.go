@@ -22,6 +22,7 @@ type File struct {
 	Path        string
 	PreviewPath string
 	PreviewType string
+	Rel         string
 	// Permanent marks bytes that already moved into the user's destination.
 	// Discarding or expiring the pending request must never delete those.
 	Permanent bool

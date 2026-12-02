@@ -23,6 +23,16 @@ semantic versioning.
 - **Save all at once.** Where the browser can share several files, one tap sends
   the whole batch to the share sheet (Files, Photos, Drive) with the ZIP one row
   below for everything else.
+- **Português e inglês em todas as páginas.** As quatro páginas do telemóvel
+  e a página de histórico do PC têm um catálogo único, um botão PT/EN,
+  deteção por `Accept-Language` e a escolha guardada no browser. Um teste
+  falha se faltar uma tradução ou sobrar uma chave sem uso.
+- **Pastas inteiras do telemóvel.** O seletor de pasta envia a árvore com
+  caminhos relativos; o PC reconstrói as subpastas sob o destino, recusa
+  `..`, caminhos absolutos e symlinks, e resolve colisões sem substituir.
+- **Histórico no disco.** A página `/history` no PC lista o que chegou (hora,
+  tamanho, origem, pasta) a partir de `history.jsonl`, sobrevive a reinícios e
+  abre ou copia o caminho.
 - **Picking is sending.** The receive page and the linked phone page count down
   from four and upload without another tap; **Choose different files** stops
   it. A batch over 20 files or 100 MB keeps the explicit Send button, and one

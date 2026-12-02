@@ -15,6 +15,7 @@
 <link rel="manifest" href="/phone.webmanifest" />
 <link rel="preload" href="/fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin />
 <script src="/theme.js"></script>
+<script src="/i18n.js"></script>
 <link rel="stylesheet" href="/tokens.css" />
 <link rel="stylesheet" href="/receive.css" />
 <link rel="stylesheet" href="/phone.css" />
@@ -74,6 +75,7 @@
 
     <button class="primary" id="choose" type="button">Choose files</button>
     <button class="ghost" id="camera" type="button">Take a photo</button>
+    <button class="ghost" id="folder" type="button" hidden>Choose a folder</button>
 
     <details class="textBox">
       <summary>Send text or a link</summary>
@@ -128,6 +130,7 @@
 </main>
 
 <input type="file" id="picker" multiple hidden />
+<input type="file" id="folderPicker" webkitdirectory multiple hidden />
 <input type="file" id="cameraInput" accept="image/*" capture="environment" hidden />
 <script src="/phone.js"></script>
 </body>

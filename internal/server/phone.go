@@ -9,6 +9,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"path"
+	"strings"
 	"time"
 
 	"github.com/PedroNascimento09/handdrop"
@@ -110,6 +111,8 @@ func (s *Server) saveUploadsTo(w http.ResponseWriter, r *http.Request, device, d
 	tooLarge := false
 	tooMany := false
 	seen := 0
+	var pendingPath string
+	havePath := false
 	var readFailure error
 	var firstSaveFailure error
 
@@ -130,6 +133,21 @@ func (s *Server) saveUploadsTo(w http.ResponseWriter, r *http.Request, device, d
 			break
 		}
 
+		// A folder upload names each file's relative path in a `path` field
+		// before its bytes. The value is validated below; a rejected path
+		// fails only that file, never the whole batch.
+		if part.FormName() == "path" {
+			raw, pathErr := io.ReadAll(io.LimitReader(part, 4096))
+			part.Close()
+			if pathErr != nil {
+				readFailure = pathErr
+				break
+			}
+			pendingPath = string(raw)
+			havePath = true
+			continue
+		}
+
 		name := part.FileName()
 		if name == "" {
 			part.Close()
@@ -142,8 +160,29 @@ func (s *Server) saveUploadsTo(w http.ResponseWriter, r *http.Request, device, d
 		}
 		seen++
 
+		rel := ""
+		if havePath {
+			havePath = false
+			candidate := pendingPath
+			pendingPath = ""
+			if strings.TrimSpace(candidate) != "" {
+				rel, err = storage.SafeRel(candidate)
+				if err != nil {
+					part.Close()
+					failed++
+					continue
+				}
+			}
+		}
+
 		var saved storage.Saved
-		if dir == "" {
+		if rel != "" {
+			root := dir
+			if root == "" {
+				root = s.store.Root()
+			}
+			saved, err = s.store.SaveIntoRel(root, rel, part, device, name)
+		} else if dir == "" {
 			saved, err = s.store.Save(part, device, name)
 		} else {
 			saved, err = s.store.SaveInto(dir, part, device, name)
@@ -182,6 +221,7 @@ func (s *Server) saveUploadsTo(w http.ResponseWriter, r *http.Request, device, d
 			PreviewType: saved.PreviewType,
 			Size:        saved.Size,
 			Type:        saved.ContentType,
+			Rel:         saved.Rel,
 			At:          time.Now(),
 		})
 		if onSaved != nil {
@@ -304,6 +344,7 @@ func (s *Server) handlePhoneUpload(w http.ResponseWriter, r *http.Request) {
 		s.session.AddReceived(added...)
 		s.warmReceived(added)
 		s.enqueuePhone(added)
+		s.recordHistory(added, s.store.Root(), device.Label)
 	}
 
 	payload := map[string]any{

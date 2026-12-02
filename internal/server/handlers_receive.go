@@ -246,7 +246,7 @@ func inboxFiles(files []session.File) []inbox.File {
 	for _, file := range files {
 		out = append(out, inbox.File{
 			Name: file.Name, Size: file.Size, Type: file.Type, Path: file.Path,
-			PreviewPath: file.PreviewPath, PreviewType: file.PreviewType,
+			PreviewPath: file.PreviewPath, PreviewType: file.PreviewType, Rel: file.Rel,
 		})
 	}
 	return out
@@ -386,6 +386,7 @@ func (s *Server) handleReceiveSave(w http.ResponseWriter, r *http.Request) {
 	if len(placed) > 0 {
 		s.session.AddReceived(placed...)
 		s.warmReceived(placed)
+		s.recordHistory(placed, abs, "Phone")
 	}
 	for _, source := range cleanup {
 		_ = os.Remove(source)
@@ -408,7 +409,7 @@ func sessionFiles(files []inbox.File) []session.File {
 		out = append(out, session.File{
 			ID: file.Name, Name: file.Name, Path: file.Path, Size: file.Size,
 			Type: file.Type, PreviewPath: file.PreviewPath, PreviewType: file.PreviewType,
-			At: time.Now(),
+			Rel: file.Rel, At: time.Now(),
 		})
 	}
 	return out

@@ -30,12 +30,14 @@ type File struct {
 	// Path is the untouched original. PreviewPath, when set, is a convenience
 	// JPEG for the desktop thumbnail only; downloads and the clipboard always
 	// use Path.
-	Path        string    `json:"-"`
-	PreviewPath string    `json:"-"`
-	PreviewType string    `json:"-"`
-	Size        int64     `json:"size"`
-	Type        string    `json:"type"`
-	At          time.Time `json:"at"`
+	Path        string `json:"-"`
+	PreviewPath string `json:"-"`
+	PreviewType string `json:"-"`
+	Size        int64  `json:"size"`
+	Type        string `json:"type"`
+	// Rel is the folder-relative path a folder upload arrived with.
+	Rel string    `json:"-"`
+	At  time.Time `json:"at"`
 }
 
 type Session struct {

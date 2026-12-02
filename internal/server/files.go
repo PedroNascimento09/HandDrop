@@ -88,7 +88,14 @@ func (s *Server) placeReceived(files []session.File, folder string, asZip bool, 
 		file := &working[at]
 		target := file.Path
 		if filepath.Dir(file.Path) != abs {
-			target = uniquePath(abs, storage.SafeBase(file.Name))
+			if file.Rel != "" {
+				target, err = s.folderTarget(abs, file.Rel)
+				if err != nil {
+					return placed, nil, skipped, fmt.Errorf("folder path %s: %w", file.Rel, err)
+				}
+			} else {
+				target = uniquePath(abs, storage.SafeBase(file.Name))
+			}
 			if err := moveFile(file.Path, target); err != nil {
 				// Leave this original in staging and report the failure. The
 				// request stays pending with the successful files already
@@ -214,6 +221,11 @@ func zipReceived(files []session.File, folder string) ([]session.File, bool) {
 	used := make(map[string]bool, len(files))
 	for index, file := range files {
 		entryName := storage.SafeBase(file.Name)
+		if file.Rel != "" {
+			if clean, relErr := storage.SafeRel(file.Rel); relErr == nil {
+				entryName = filepath.ToSlash(clean)
+			}
+		}
 		if used[entryName] {
 			ext := filepath.Ext(entryName)
 			entryName = strings.TrimSuffix(entryName, ext) + "-" + strconv.Itoa(index) + ext
@@ -565,4 +577,64 @@ func (s *Server) receivedPayload() []map[string]any {
 		out = append(out, entry)
 	}
 	return out
+}
+
+// folderTarget rebuilds a folder upload below the destination. The relative
+// path is validated again here (never trusted from the phone), no component
+// may be a symlink, and a name that already exists gets a suffix instead of
+// overwriting what the person already has.
+func (s *Server) folderTarget(root, rel string) (string, error) {
+	clean, err := storage.SafeRel(rel)
+	if err != nil {
+		return "", err
+	}
+	rootAbs, err := filepath.Abs(root)
+	if err != nil {
+		return "", err
+	}
+	target := filepath.Join(rootAbs, clean)
+	inside, err := filepath.Rel(rootAbs, target)
+	if err != nil || inside == ".." || strings.HasPrefix(inside, ".."+string(os.PathSeparator)) {
+		return "", storage.ErrUnsafePath
+	}
+	// A destination that already contains a symlinked directory must not be
+	// followed: writeFile would otherwise create the file wherever the link
+	// points, outside the folder the person chose.
+	current := rootAbs
+	for _, part := range strings.Split(inside, string(os.PathSeparator)) {
+		current = filepath.Join(current, part)
+		info, statErr := os.Lstat(current)
+		if errors.Is(statErr, os.ErrNotExist) {
+			break
+		}
+		if statErr != nil {
+			return "", statErr
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return "", storage.ErrUnsafePath
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+		return "", err
+	}
+	return uniqueRawPath(filepath.Dir(target), filepath.Base(target)), nil
+}
+
+// uniqueRawPath is uniquePath for a name that storage already sanitised: it
+// keeps spaces and other readable characters instead of running SafeBase on a
+// folder segment a second time.
+func uniqueRawPath(folder, name string) string {
+	candidate := filepath.Join(folder, name)
+	if nameSettled(candidate) {
+		return candidate
+	}
+	ext := filepath.Ext(candidate)
+	base := strings.TrimSuffix(candidate, ext)
+	for index := 1; index <= maxUniqueAttempts; index++ {
+		candidate = fmt.Sprintf("%s-%d%s", base, index, ext)
+		if nameSettled(candidate) {
+			return candidate
+		}
+	}
+	return fmt.Sprintf("%s-%s%s", base, strconv.FormatInt(time.Now().UnixNano(), 36), ext)
 }

@@ -14,6 +14,7 @@ import (
 
 	"github.com/PedroNascimento09/handdrop/internal/config"
 	"github.com/PedroNascimento09/handdrop/internal/drops"
+	"github.com/PedroNascimento09/handdrop/internal/history"
 	"github.com/PedroNascimento09/handdrop/internal/hotspot"
 	"github.com/PedroNascimento09/handdrop/internal/inbox"
 	"github.com/PedroNascimento09/handdrop/internal/pair"
@@ -62,6 +63,7 @@ type Server struct {
 	drops   *drops.Store
 	inbox   *inbox.Store
 	pairs   *pair.Store
+	history *history.Store
 	baseURL string
 	baseMu  sync.RWMutex
 	lanBase string
@@ -172,6 +174,7 @@ func New(cfg config.Config, sess *session.Session, store *storage.Store, trusted
 		store:        store,
 		trust:        trusted,
 		drops:        drops.New(cfg.DropTTL()),
+		history:      history.New(historyPath(tempDir)),
 		inbox:        inbox.New(cfg.DropTTL()),
 		pairs:        pairs,
 		baseURL:      strings.TrimRight(baseURL, "/"),
@@ -228,7 +231,26 @@ func New(cfg config.Config, sess *session.Session, store *storage.Store, trusted
 }
 
 func (s *Server) Handler() http.Handler {
-	return withHeaders(withCompression(s.mux))
+	return withHeaders(withCompression(s.languageCookie(s.mux)))
+}
+
+// languageCookie seeds the phone's language from Accept-Language once; the
+// page's own switch then owns it in localStorage and in this cookie. The
+// server never guesses again after the person has chosen.
+func (s *Server) languageCookie(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := r.Cookie("hd_lang"); err != nil {
+			lang := "en"
+			if strings.HasPrefix(strings.ToLower(strings.TrimSpace(r.Header.Get("Accept-Language"))), "pt") {
+				lang = "pt"
+			}
+			http.SetCookie(w, &http.Cookie{
+				Name: "hd_lang", Value: lang, Path: "/", MaxAge: 60 * 60 * 24 * 365,
+				SameSite: http.SameSiteLaxMode,
+			})
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) Close() error {
