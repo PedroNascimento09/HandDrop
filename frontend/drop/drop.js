@@ -55,6 +55,8 @@
     batchZip: $('batchZip'),
     batchShare: $('batchShare'),
     openFile: $('openFile'),
+    saveAll: $('saveAll'),
+    originalFile: $('originalFile'),
   };
 
   const state = {
@@ -348,6 +350,18 @@
     // choosing the right file is the whole problem.
     const file = state.files[state.galleryIndex];
     el.openFile.hidden = mode === 'zip' || !file || !previewable(file);
+    // One tap for the whole batch: the share sheet when the browser can take
+    // it, the ZIP otherwise. Saying which one it will be is the honest label.
+    const multi = state.files.length > 1 && mode !== 'zip';
+    el.saveAll.hidden = !multi;
+    if (multi) {
+      el.saveAll.textContent = shareAllAvailable()
+        ? `Save all ${state.files.length} at once…`
+        : `Download all ${state.files.length} as one ZIP`;
+    }
+    // HEIC arrives as a JPEG so galleries can open it; the untouched original
+    // is one tap away for anyone who wants the exact bytes.
+    el.originalFile.hidden = mode === 'zip' || !file || !file.original;
     el.batchBar.hidden = state.files.length < 2;
     if (state.files.length > 1) {
       const kinds = new Set(state.files.map(kindOf));
@@ -1034,6 +1048,21 @@
   });
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && !el.batchSheet.hidden) closeBatch();
+  });
+  el.saveAll.addEventListener('click', async () => {
+    if (shareAllAvailable()) {
+      await shareAll();
+      return;
+    }
+    state.zip = true;
+    syncFormat();
+    await save();
+  });
+  el.originalFile.addEventListener('click', () => {
+    const file = state.files[state.galleryIndex];
+    if (!file || !file.original) return;
+    const url = file.original;
+    triggerDownload(`${url}${url.includes('?') ? '&' : '?'}download=1`, file.name || 'original.heic');
   });
   el.batchShare.addEventListener('click', shareAll);
   el.batchZip.addEventListener('click', async () => {

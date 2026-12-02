@@ -106,6 +106,26 @@ The rule is "carry the file, decide only how to hand it back":
   renaming inside an archive. The one exception is a HEIC preview, which is an
   extra file in the cache, never a replacement.
 
+## Quality: what is guaranteed, and the one exception
+
+- **Every original is byte-for-byte.** An upload is streamed to disk, never
+  decoded, resized or re-encoded, and the download is that same file. The tests
+  hash a PNG, an animated GIF, an MP4, a ZIP, a PDF and a text file in both
+  directions and inside the archive, and fail on a single changed byte.
+- **A GIF keeps its animation.** Only the tile preview is a still frame; Save
+  and the archive carry the original GIF.
+- **Video and audio are not transcoded.** They stream with Range requests, so a
+  large video plays and resumes without being copied through memory.
+- **The ZIP stores, it does not deflate.** Entries are copied as-is; a JPEG
+  inside is the same JPEG.
+- **Previews are separate files.** A thumbnail never overwrites an original; it
+  lives in the app cache.
+- **HEIC is the one exception.** The original is stored untouched, but a phone
+  gallery cannot open HEIC, so the page shows and saves a full-resolution JPEG
+  (one lossy re-encode, no downscale) and the archive carries that JPEG named
+  `.jpg`. The untouched HEIC stays on the PC, and the page offers **Keep the
+  original HEIC** for anyone who wants the exact bytes.
+
 ## Limits and honest edges
 
 - A batch is capped by the configured size limit and by 1,000 files; the phone

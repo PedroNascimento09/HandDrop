@@ -150,6 +150,7 @@ The best way to shape the roadmap is to [open an issue](https://github.com/Pedro
 
 - **Up to 1,000 files and 2 GiB per batch.** Both limits are enforced by the server, not hidden in the page.
 - **QR codes last five minutes.** An opened page keeps its two-hour grace period; after that the temporary files are removed.
+- **Originals are byte-for-byte.** No resize, no recompression, no metadata rewrite: an animated GIF stays animated, a video is not transcoded, and the ZIP stores its entries. HEIC is the one exception — the phone shows and saves a full-resolution JPEG because galleries cannot open HEIC, and the untouched HEIC stays on the PC (with a **Keep the original HEIC** action).
 - **HEIC stays HEIC.** The original is always stored unchanged. A JPEG preview is generated when one of `heif-convert`, `magick`, `ffmpeg`, `sips` or `convert` is available; without one, the HEIC still downloads and a placeholder is shown.
 - **Phones still have browser limits.** iOS and Android can block automatic downloads or a share sheet on a very large selection; HandDrop falls back to a ZIP or a button. See [docs/device-matrix.md](docs/device-matrix.md).
 - **Windows is the app; macOS and Linux are the server.** The direct hotspot is Windows-only today.
