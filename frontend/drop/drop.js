@@ -45,6 +45,15 @@
     lockedTitle: $('lockedTitle'),
     lockedSub: $('lockedSub'),
     pinAttempts: $('pinAttempts'),
+    batchBar: $('batchBar'),
+    batchBarText: $('batchBarText'),
+    batchSheet: $('batchSheet'),
+    batchTitle: $('batchTitle'),
+    batchSub: $('batchSub'),
+    batchList: $('batchList'),
+    batchClose: $('batchClose'),
+    batchZip: $('batchZip'),
+    openFile: $('openFile'),
   };
 
   const state = {
@@ -137,6 +146,54 @@
   };
 
   const isImage = (file) => (file.type || '').startsWith('image/');
+  const extensionOf = (file) => {
+    const match = /\.([a-z0-9]{1,5})$/i.exec(file.name || '');
+    return match ? match[1].toUpperCase() : 'FILE';
+  };
+
+  // A mixed batch has no single noun. "1 photo · 2 documents" tells the phone
+  // what it is carrying and where each one will go, which "4 files" does not.
+  const kindOf = (file) => {
+    const type = (file.type || '').toLowerCase();
+    if (type.startsWith('image/')) return 'photo';
+    if (type.startsWith('video/')) return 'video';
+    if (type.startsWith('audio/')) return 'audio';
+    if (type === 'application/pdf') return 'document';
+    if (/\.(zip|rar|7z|tar|gz)$/i.test(file.name || '')) return 'archive';
+    if (type.startsWith('text/') || /\.(docx?|xlsx?|pptx?|odt|ods|odp|rtf|csv|json|md)$/i.test(file.name || '')) return 'document';
+    return 'file';
+  };
+  const KIND_LABEL = { photo: 'Photo', video: 'Video', audio: 'Audio', document: 'Document', archive: 'Archive', file: 'File' };
+  const KIND_PLURAL = { photo: 'photos', video: 'videos', audio: 'audio', document: 'documents', archive: 'archives', file: 'files' };
+  const KIND_ORDER = ['photo', 'video', 'audio', 'document', 'archive', 'file'];
+
+  const breakdown = () => {
+    const counts = new Map();
+    for (const file of state.files) {
+      const kind = kindOf(file);
+      counts.set(kind, (counts.get(kind) || 0) + 1);
+    }
+    return KIND_ORDER
+      .filter((kind) => counts.get(kind))
+      .map((kind) => `${counts.get(kind)} ${KIND_PLURAL[kind]}`)
+      .join(' · ');
+  };
+
+  // What the phone can show without leaving HandDrop. Everything else is one
+  // Save away, which is still the honest answer for a ZIP or a DOCX.
+  const previewable = (file) => {
+    const type = (file.type || '').toLowerCase();
+    if (type.startsWith('image/')) return type !== 'image/svg+xml';
+    if (type.startsWith('video/') || type.startsWith('audio/')) return true;
+    return type === 'application/pdf' || type.startsWith('text/');
+  };
+
+  const badgeFor = (file) => {
+    const kind = kindOf(file);
+    if (kind === 'photo') return 'IMG';
+    if (kind === 'video') return 'VID';
+    return extensionOf(file);
+  };
   const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const isAndroid = /Android/i.test(navigator.userAgent);
@@ -193,17 +250,36 @@
     return state.files.length > 1 ? 'multi' : 'single';
   };
 
+  // In a mixed batch the label follows the file on screen, not the batch: the
+  // photo says "Save this photo" even when three documents travel with it.
   const saveLabel = (mode) => {
     if (mode === 'zip') return 'Download all (ZIP)';
-    return state.files.length > 1 ? 'Save this photo' : 'Save photo';
+    const file = state.files[state.galleryIndex];
+    const photos = file ? isImage(file) : imagesOnly();
+    if (state.files.length > 1) return photos ? 'Save this photo' : 'Save this file';
+    return photos ? 'Save photo' : 'Save file';
   };
 
   const hintFor = (mode) => {
     const count = state.files.length;
+    const current = state.files[state.galleryIndex];
+    const photos = current ? isImage(current) : imagesOnly();
     if (mode === 'zip') {
-      const thing = imagesOnly() ? 'photos' : 'files';
-      const next = imagesOnly() ? 'add the photos to your gallery' : 'use the files';
+      const thing = photos ? 'photos' : 'files';
+      const next = photos ? 'add the photos to your gallery' : 'open them';
       return `A ZIP file with ${count} ${thing} downloads to your Downloads folder. Open it in Files to ${next}.`;
+    }
+    if (!photos) {
+      // The share sheet is the only door to Files on iOS; Android can also
+      // take a plain download, so both paths are named rather than one forced.
+      if (canUseShareApi()) {
+        return isIOS
+          ? 'Tap Save, then choose “Save to Files” to keep this file in iCloud Drive or On My iPhone.'
+          : 'Tap Save to choose where this file goes: Downloads, Drive or another app.';
+      }
+      return isIOS
+        ? 'Tap Save to download it, then keep it from the Downloads list in Files.'
+        : 'Tap Save to download the file, then the next one appears.';
     }
     if (isIOS) {
       return 'Tap Save to open your share sheet, or press and hold the photo and choose “Save to Photos”.';
@@ -223,6 +299,16 @@
     // way back to saving the photos one at a time, which some phones and some
     // galleries prefer even when the batch is large.
     if (el.oneByOneRow) el.oneByOneRow.hidden = !(mode === 'zip' && state.files.length > 1);
+
+    // A file the phone can render gets its own door: Open reads it in the
+    // browser, Save puts it in Files. The bar only appears for a batch, where
+    // choosing the right file is the whole problem.
+    const file = state.files[state.galleryIndex];
+    el.openFile.hidden = mode === 'zip' || !file || !previewable(file);
+    el.batchBar.hidden = state.files.length < 2;
+    if (state.files.length > 1) {
+      el.batchBarText.textContent = `See all ${state.files.length} files`;
+    }
   };
 
   const clearDownload = () => {
@@ -324,7 +410,7 @@
     clearDownload();
     clearGuide();
     el.savedTitle.textContent = 'Nothing left to save';
-    el.savedSub.textContent = 'You discarded every photo in this transfer.';
+    el.savedSub.textContent = 'You discarded every file in this transfer.';
     el.savedHint.textContent = 'Tap Finish and this tab closes. The code on your PC stops waiting.';
     el.savedError.hidden = true;
     show('saved');
@@ -420,8 +506,12 @@
     } else {
       const tag = document.createElement('span');
       tag.className = 'fileTag';
-      tag.textContent = (file.type || '').startsWith('video/') ? 'VID' : 'FILE';
+      tag.textContent = (file.type || '').startsWith('video/') ? 'VID' : extensionOf(file);
       stage.append(tag);
+      const name = document.createElement('p');
+      name.className = 'fileName';
+      name.textContent = `${file.name || 'File'} · ${formatSize(file.size)}`;
+      stage.append(name);
     }
     el.photoFrame.append(stage);
 
@@ -436,11 +526,15 @@
     el.photoPrev.classList.toggle('isOff', state.galleryIndex <= 0);
     el.photoNext.classList.toggle('isOff', state.galleryIndex >= count - 1);
     if (el.photoHint) {
-      el.photoHint.textContent = isIOS
-        ? 'Press and hold the photo, then choose “Save to Photos”.'
-        : (isAndroid
-          ? 'Tap Save to keep this photo in your gallery; the next one appears after it.'
-          : 'Save downloads this photo; the next one appears after it.');
+      el.photoHint.textContent = isImage(file)
+        ? (isIOS
+          ? 'Press and hold the photo, then choose “Save to Photos”.'
+          : (isAndroid
+            ? 'Tap Save to keep this photo in your gallery; the next one appears after it.'
+            : 'Save downloads this photo; the next one appears after it.'))
+        : (canUseShareApi()
+          ? 'Tap Save to send this file to Files, Drive or another app.'
+          : 'Tap Save to download this file; the next one appears after it.');
     }
   };
 
@@ -503,10 +597,9 @@
 
     el.pcName.textContent = pc;
     el.fromPc.textContent = pc;
-    el.title.textContent = count === 1 ? '1 photo' : `${count} photos`;
-    el.sub.textContent = count === 1
-      ? 'Save it on this phone.'
-      : 'Save them on this phone.';
+    const noun = imagesOnly() ? 'photo' : 'file';
+    el.title.textContent = count === 1 ? `1 ${noun}` : `${count} ${noun}s`;
+    el.sub.textContent = count === 1 ? 'Save it on this phone.' : breakdown();
     el.meta.textContent = formatSize(total);
 
     renderSource();
@@ -524,13 +617,13 @@
     const file = state.files[state.galleryIndex];
     if (!file) return false;
 
-    if (canUseShareApi() && isImage(file)) {
+    if (canUseShareApi()) {
       try {
         const response = await fetch(imageUrl(file), { cache: 'default' });
         if (response.ok) {
           const blob = await response.blob();
           const name = saveName(file, state.galleryIndex, new Set());
-          const entry = new File([blob], name, { type: blob.type || file.type || 'image/jpeg' });
+          const entry = new File([blob], name, { type: blob.type || file.type || 'application/octet-stream' });
           if (navigator.canShare({ files: [entry] }) === true) {
             await navigator.share({ files: [entry], title: 'HandDrop' });
             return true;
@@ -538,7 +631,7 @@
         }
       } catch (error) {
         if (error && error.name === 'AbortError') {
-          el.saveHint.textContent = 'Share cancelled. This photo is still here.';
+          el.saveHint.textContent = `Share cancelled. This ${isImage(file) ? 'photo' : 'file'} is still here.`;
           return false;
         }
       }
@@ -557,14 +650,17 @@
   // One tap saves one photo and moves the stage to the next, so a batch is a
   // rhythm of save, next, save instead of a page that ends on the first tap.
   const noteSaved = () => {
+    const savedFile = state.files[state.galleryIndex];
     const count = state.files.length;
     const next = state.galleryIndex + 1;
     if (next < count) state.galleryIndex = next;
     renderSource();
     syncFormat();
+    const thing = isImage(savedFile) ? 'Photo' : 'File';
+    const last = isImage(savedFile) ? 'photo' : 'file';
     el.saveHint.textContent = next < count
-      ? `Saved. Photo ${next + 1} of ${count} is on screen now.`
-      : `Saved.${count > 1 ? ' That was the last photo.' : ''} Tap Finish to go back to your browser.`;
+      ? `Saved. ${thing} ${next + 1} of ${count} is on screen now.`
+      : `Saved.${count > 1 ? ` That was the last ${last}.` : ''} Tap Finish to go back to your browser.`;
     if (navigator.vibrate) navigator.vibrate(14);
   };
 
@@ -667,16 +763,80 @@
     }
     if (state.galleryIndex >= state.files.length) state.galleryIndex = state.files.length - 1;
     const left = state.files.length;
-    el.title.textContent = left === 1 ? '1 photo' : `${left} photos`;
-    el.sub.textContent = left === 1 ? 'Save it on this phone.' : 'Save them on this phone.';
+    const noun = imagesOnly() ? 'photo' : 'file';
+    el.title.textContent = left === 1 ? `1 ${noun}` : `${left} ${noun}s`;
+    el.sub.textContent = left === 1 ? 'Save it on this phone.' : breakdown();
     el.meta.textContent = formatSize(totalBytes());
     renderSource();
     syncFormat();
-    el.saveHint.textContent = state.files.length === 1
-      ? 'Photo discarded. One photo is still here.'
-      : `Photo discarded. ${state.files.length} photos are still here.`;
+    el.saveHint.textContent = left === 1
+      ? `Discarded. One ${noun} is still here.`
+      : `Discarded. ${left} files are still here.`;
   };
 
+
+  // A batch of 1,000 is possible and a list of 1,000 rows is not worth
+  // building on a phone; the first slice is enough to choose from.
+  const BATCH_ROWS = 200;
+
+  const renderBatch = () => {
+    el.batchList.textContent = '';
+    const shown = state.files.slice(0, BATCH_ROWS);
+    shown.forEach((file, index) => {
+      const row = document.createElement('li');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'sheetRow';
+      button.classList.toggle('isCurrent', index === state.galleryIndex);
+
+      const badge = document.createElement('span');
+      badge.className = 'sheetBadge';
+      badge.textContent = badgeFor(file);
+
+      const text = document.createElement('span');
+      text.className = 'sheetText';
+      const name = document.createElement('span');
+      name.className = 'sheetName';
+      name.textContent = file.name || 'File';
+      const meta = document.createElement('span');
+      meta.className = 'sheetMeta';
+      meta.textContent = `${KIND_LABEL[kindOf(file)]} · ${formatSize(file.size)}`;
+      text.append(name, meta);
+
+      button.append(badge, text);
+      button.addEventListener('click', () => {
+        state.galleryIndex = index;
+        closeBatch();
+        renderSource();
+        syncFormat();
+      });
+      row.append(button);
+      el.batchList.append(row);
+    });
+    if (state.files.length > shown.length) {
+      const more = document.createElement('li');
+      more.className = 'sheetMore';
+      more.textContent = `+${state.files.length - shown.length} more in this transfer`;
+      el.batchList.append(more);
+    }
+
+    const count = state.files.length;
+    el.batchTitle.textContent = count === 1 ? '1 file' : `${count} files`;
+    el.batchSub.textContent = breakdown();
+  };
+
+  const openBatch = () => {
+    if (state.files.length < 2) return;
+    renderBatch();
+    el.batchSheet.hidden = false;
+    document.body.classList.add('sheetOpen');
+    el.batchClose.focus();
+  };
+
+  const closeBatch = () => {
+    el.batchSheet.hidden = true;
+    document.body.classList.remove('sheetOpen');
+  };
 
   const load = async () => {
     let response;
@@ -736,6 +896,27 @@
 
   el.save.addEventListener('click', save);
   el.discard.addEventListener('click', discard);
+  el.batchBar.addEventListener('click', openBatch);
+  el.batchClose.addEventListener('click', closeBatch);
+  el.batchSheet.addEventListener('click', (event) => {
+    // The backdrop closes; the card itself must keep its taps.
+    if (event.target === el.batchSheet) closeBatch();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !el.batchSheet.hidden) closeBatch();
+  });
+  el.batchZip.addEventListener('click', async () => {
+    closeBatch();
+    state.zip = true;
+    syncFormat();
+    await save();
+  });
+  el.openFile.addEventListener('click', () => {
+    const file = state.files[state.galleryIndex];
+    if (!file) return;
+    const url = imageUrl(file);
+    window.open(`${url}${url.includes('?') ? '&' : '?'}view=1`, '_blank', 'noopener');
+  });
   if (el.oneByOne) {
     el.oneByOne.addEventListener('click', () => {
       state.zip = false;

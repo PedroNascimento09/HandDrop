@@ -58,20 +58,19 @@ func FuzzSniff(f *testing.F) {
 	f.Add([]byte("<html><script>alert(1)</script>"), "evil.html")
 	f.Add([]byte(nil), "no-extension")
 
-	known := map[string]bool{
-		".jpg": true, ".png": true, ".gif": true, ".webp": true, ".heic": true,
-		".mp4": true, ".pdf": true, ".bin": true, ".jpeg": true, ".heif": true,
-		".avif": true, ".mov": true, ".webm": true, ".mp3": true, ".m4a": true,
-		".wav": true, ".zip": true,
-	}
-
+	// The property is the shape of the answer, not a fixed list: any file type
+	// has to survive the trip, but only as a plain extension, and never as one
+	// a browser would execute.
 	f.Fuzz(func(t *testing.T, head []byte, name string) {
 		ext := sniff(head, name)
 		if ext == "" {
 			t.Fatalf("sniff(%q, %q) returned no extension", head, name)
 		}
-		if !known[ext] {
-			t.Fatalf("sniff(%q, %q) = %q, which is not a type this build knows", head, name, ext)
+		if !saneExtension(ext) {
+			t.Fatalf("sniff(%q, %q) = %q, which is not a safe extension", head, name, ext)
+		}
+		if activeDocument[ext] {
+			t.Fatalf("sniff(%q, %q) = %q, an active document type", head, name, ext)
 		}
 	})
 }

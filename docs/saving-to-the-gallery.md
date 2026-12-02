@@ -154,6 +154,14 @@ For 5+ photos, always show both exits, with different weights:
 - Never hide the ZIP, and never force Files when the carousel solves the
   problem in seconds.
 
+## 3b. Everything that is not a photo
+
+The same stage serves a document: the file's extension stands in for the
+picture, **Open** reads a PDF or plain text in the browser, and **Save** goes
+through the share sheet to Files (iOS) or Downloads (Android). A mixed batch
+titles itself by composition and lists every file behind **See all**; the
+choice rule above still applies, so a batch above twelve is one ZIP.
+
 ## 4. Copy and honesty
 
 - The system menu on iPhone says **Save to Photos**; do not promise "Save to

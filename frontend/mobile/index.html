@@ -23,7 +23,7 @@
 
 <main id="app">
 
-  <noscript class="noscript">HandDrop needs JavaScript enabled to send photos.</noscript>
+  <noscript class="noscript">HandDrop needs JavaScript enabled to send files.</noscript>
 
   <header class="topbar">
     <div class="wordmark">
@@ -59,7 +59,7 @@
 
   <section class="view" id="viewSend">
     <h1>Send to the PC</h1>
-    <p class="sub">Take a photo or choose from your library. Sending starts right away.</p>
+    <p class="sub">Take a photo or choose any file. Sending starts right away.</p>
 
     <button class="button primary" id="cameraButton" type="button">
       <span class="icon" aria-hidden="true">
@@ -80,7 +80,7 @@
           <path d="m6 16.4 3-3 2 1.8 2.2-1.8 2.6 2.2" />
         </svg>
       </span>
-      <span>Choose photos</span>
+      <span>Choose files</span>
     </button>
 
     <div class="links">
@@ -103,7 +103,7 @@
     <!-- Nothing to save yet: the PC has not sent anything to this phone -->
     <div class="receiveEmpty" id="receiveEmpty">
 <p class="receiveEmptyTitle" id="receiveEmptyTitle">Nothing from the PC yet</p>
-      <p class="receiveEmptySub" id="receiveEmptySub">Photos the PC sends to this phone appear here, ready to save.</p>
+      <p class="receiveEmptySub" id="receiveEmptySub">Files the PC sends to this phone appear here, ready to save.</p>
     </div>
 
     <!-- One photo at a time, already at the size it will be saved at -->
@@ -124,13 +124,13 @@
 
       <p class="photoHint">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg>
-        <span>Press and hold the photo to save it to your gallery.</span>
+        <span>Press and hold a photo to save it to your gallery; other files download.</span>
       </p>
     </div>
 
     <!-- Discard the photo on screen, then leave the page when done -->
     <div class="receiveActions" id="receiveActions" hidden>
-      <button class="button secondary" id="photoDiscard" type="button">Discard this photo</button>
+      <button class="button secondary" id="photoDiscard" type="button">Discard this file</button>
     </div>
 
     <button class="button primary" id="finishButton" type="button">Finish</button>
@@ -227,7 +227,7 @@
       </div>
       <button class="iconButton" id="nameClose" type="button" aria-label="Cancel renaming">×</button>
     </div>
-    <p class="dialogLead">The PC sees this name when you send photos.</p>
+    <p class="dialogLead">The PC sees this name when you send files.</p>
     <form id="nameForm" class="nameForm" autocomplete="off">
       <label class="fieldLabel" for="nameInput">Phone name</label>
       <input class="textInput" id="nameInput" type="text" maxlength="32" autocomplete="off" />
@@ -240,7 +240,7 @@
 </div>
 
 <input type="file" id="fileCamera" accept="image/*" capture="environment" hidden />
-<input type="file" id="fileLibrary" accept="image/*" multiple hidden />
+<input type="file" id="fileLibrary" multiple hidden />
 
 <script src="app.js"></script>
 </body>

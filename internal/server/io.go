@@ -90,6 +90,17 @@ func (s *Server) saveInto(dir string, source io.Reader, original string) (sessio
 }
 
 func serveInline(w http.ResponseWriter, r *http.Request, filePath, name, contentType string) {
+	serveFile(w, r, filePath, name, contentType, inlineSafe(contentType))
+}
+
+// serveView opens a file in the phone's own viewer instead of downloading it.
+// The allowlist is narrower than "anything the server stores": a document the
+// browser can render without gaining a page on this origin, and nothing else.
+func serveView(w http.ResponseWriter, r *http.Request, filePath, name, contentType string) {
+	serveFile(w, r, filePath, name, contentType, viewSafe(contentType))
+}
+
+func serveFile(w http.ResponseWriter, r *http.Request, filePath, name, contentType string, inline bool) {
 	handle, err := os.Open(filePath)
 	if err != nil {
 		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "not found"})
@@ -104,8 +115,11 @@ func serveInline(w http.ResponseWriter, r *http.Request, filePath, name, content
 	}
 
 	w.Header().Set("Content-Type", contentType)
+	// A browser must never second-guess the type this server chose: an
+	// uploaded .txt containing markup stays a download, not a page.
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	disposition := "inline"
-	if !inlineSafe(contentType) {
+	if !inline {
 		disposition = "attachment"
 	}
 	// A raw non-ASCII name in a header value is not decodable: browsers either
@@ -124,11 +138,37 @@ func serveInline(w http.ResponseWriter, r *http.Request, filePath, name, content
 	http.ServeContent(w, r, name, info.ModTime(), handle)
 }
 
-// Only media the browser can display safely stays inline. PDFs, archives and
-// unknown bytes are downloads; this prevents an uploaded document from
-// becoming an active same-origin page.
+// Only media the browser can display safely stays inline. PDFs, archives,
+// documents and unknown bytes are downloads; this prevents an uploaded file
+// from becoming an active same-origin page.
+//
+// The image family is listed one by one on purpose: `image/svg+xml` is an
+// image to a MIME parser and a script host to a browser, so it must travel as
+// an attachment like any other document.
 func inlineSafe(contentType string) bool {
-	return strings.HasPrefix(contentType, "image/") ||
-		strings.HasPrefix(contentType, "video/") ||
-		strings.HasPrefix(contentType, "audio/")
+	base := baseType(contentType)
+	switch base {
+	case "image/jpeg", "image/png", "image/gif", "image/webp", "image/avif",
+		"image/heic", "image/heif", "image/bmp", "image/tiff":
+		return true
+	}
+	return strings.HasPrefix(base, "video/") || strings.HasPrefix(base, "audio/")
+}
+
+// viewSafe adds the documents a phone viewer renders on its own. PDF and plain
+// text are shown; HTML, SVG and everything executable stay downloads.
+func viewSafe(contentType string) bool {
+	base := baseType(contentType)
+	switch base {
+	case "application/pdf", "text/plain", "text/csv", "text/markdown":
+		return true
+	}
+	return inlineSafe(base)
+}
+
+func baseType(contentType string) string {
+	if index := strings.IndexByte(contentType, ';'); index >= 0 {
+		return strings.TrimSpace(contentType[:index])
+	}
+	return contentType
 }

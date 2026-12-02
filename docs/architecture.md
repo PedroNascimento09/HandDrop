@@ -34,8 +34,8 @@ pane itself. The browser is only the phone's side of the hand-off.
 | `internal/appui` | The native Windows window: layout, GDI painting, hotspots, drag and drop, dialogs |
 | `internal/server` | Routes, headers, authorization, rate limiting, multipart streaming |
 | `internal/session` | Token, salted Access PIN hash, sliding expiry, shared and received file lists |
-| `internal/drops` | One 128-bit link per photo batch, five minute TTL, claim, delivery acknowledgement and byte progress |
-| `internal/inbox` | One-use receive codes the PC shows to ask a phone for photos |
+| `internal/drops` | One 128-bit link per file batch, five minute TTL, claim, delivery acknowledgement and byte progress |
+| `internal/inbox` | One-use receive codes the PC shows to ask a phone for files |
 | `internal/pair` | Linked phones: hashed 32-byte tokens, sliding expiry, revocation |
 | `internal/storage` | Streaming writes, preview thumbnails, magic byte detection, duplicate hashing |
 | `internal/netif` | Chooses a private IPv4 address and ignores virtual adapters |
@@ -70,12 +70,16 @@ first sixteen bytes to decide the real extension, then renames it into place.
 
 **Phone downloads.** `GET /api/files` returns the shared list with ready-made
 URLs. `GET /f/{id}?preview=1` serves a generated JPEG thumbnail and
-`GET /f/{id}` serves the original. A batch QR opens one photo at a time: the
-page shows the original on screen, Save hands that photo to the phone and the
-arrows move on. Above twelve photos it is one ZIP instead — built in the page
-up to 96 MB, served by `/d/{id}/zip` above that — and the page keeps a link
-back to the one-at-a-time flow. The ZIP carries the full-resolution JPEG for
-HEIC, because a phone gallery cannot open HEIC.
+`GET /f/{id}` serves the original. A batch QR opens one file at a time: the
+page shows the original on screen, Save hands that file to the phone and the
+arrows move on. A mixed batch names its composition ("1 photo · 2 documents")
+and lists every file in one sheet, so a photo goes to the gallery and a PDF to
+Files without guessing. Above twelve files it is one ZIP instead — built in the
+page up to 96 MB, served by `/d/{id}/zip` above that — and the page keeps a
+link back to the one-at-a-time flow. `?view=1` renders a PDF, text, image,
+video or audio inline for reading; everything else stays an attachment. The ZIP
+carries the full-resolution JPEG for HEIC, because a phone gallery cannot open
+HEIC.
 
 **The desktop window.** It has two tabs and talks to loopback-only routes. Those
 routes also validate `Host`/`Origin`/`Sec-Fetch-Site` and reject proxy-forwarded
@@ -137,14 +141,15 @@ and `Ctrl+Shift+R` post to `POST /api/receive` over loopback. The server
 registers an `inbox.Request` with a 128-bit id and a five minute deadline, and
 the tray draws `http://<ip>:<port>/r/<id>` as a paper card. The phone opens
 `/r/<id>` (a single page that tries the gallery picker immediately) and posts
-the chosen photos to `POST /r/<id>/send`. Each one is streamed into the
+the chosen files to `POST /r/<id>/send`. Each one is streamed into the
 request's staging folder with `storage.SaveInto`; the request becomes `pending`,
 not saved. The card listens to `GET /api/receive/<id>/events` (Server-Sent
 Events with changed-payload suppression) and falls back to polling
 `GET /api/receive/<id>` (with a conditional ETag) until it sees `done`. Save
 first compares each staged file with the destination by size and SHA-256 and
 drops the ones whose bytes are already there (that is what stopped
-`photo (1).jpg` from appearing on the second send), then applies the folder and
+`photo (1).jpg` or a second `report.pdf` from appearing on the second send),
+then applies the folder and
 ZIP choice, moves the originals into place, updates the request after every
 successful move, and only marks it committed after the destination write
 succeeded. Only then does the
@@ -170,7 +175,7 @@ removed with its entry, and a download that is still reading them pins the
 entry so the sweep cannot pull the directory out from under it. A receive
 request owns a staging folder until Save: `inbox.File.Permanent` marks bytes
 that already moved into the user's destination, so a later discard or expiry
-never deletes those. A dead link never leaves a readable photo behind.
+never deletes those. A dead link never leaves a readable file behind.
 
 ## State
 

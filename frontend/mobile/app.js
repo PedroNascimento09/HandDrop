@@ -256,13 +256,16 @@
       const img = document.createElement('img');
       img.className = 'photoImage';
       img.src = file.preview || file.url;
-      img.alt = file.name || 'Photo from the PC';
+      img.alt = file.name || 'File from the PC';
       img.decoding = 'async';
       el.photoFrame.append(img);
     } else {
       const placeholder = document.createElement('div');
       placeholder.className = 'photoPlaceholder';
-      placeholder.textContent = (file.type || '').startsWith('video/') ? 'VIDEO' : 'FILE';
+      const match = /\.([a-z0-9]{1,5})$/i.exec(file.name || '');
+      placeholder.textContent = (file.type || '').startsWith('video/')
+        ? 'VIDEO'
+        : (match ? match[1].toUpperCase() : 'FILE');
       el.photoFrame.append(placeholder);
     }
 
@@ -286,8 +289,8 @@
       const cleared = discarded.size > 0;
       el.receiveEmptyTitle.textContent = cleared ? 'All caught up' : 'Nothing from the PC yet';
       el.receiveEmptySub.textContent = cleared
-        ? 'Every photo from this drop has been handled.'
-        : 'Photos the PC sends to this phone appear here, ready to save.';
+        ? 'Every file from this drop has been handled.'
+        : 'Files the PC sends to this phone appear here, ready to save.';
       return;
     }
 
@@ -326,7 +329,7 @@
 
     const name = document.createElement('div');
     name.className = 'fname';
-    name.textContent = item.file.name || 'photo.jpg';
+    name.textContent = item.file.name || 'file.bin';
 
     const line = document.createElement('div');
     line.className = 'fstate';
@@ -448,7 +451,7 @@
     item.xhr = xhr;
     xhr.open('POST', '/api/upload');
     xhr.setRequestHeader('X-Device', encodeURIComponent(deviceName()));
-    xhr.setRequestHeader('X-Filename', encodeURIComponent(item.file.name || 'photo.jpg'));
+    xhr.setRequestHeader('X-Filename', encodeURIComponent(item.file.name || 'file.bin'));
     xhr.setRequestHeader('Content-Type', item.file.type || 'application/octet-stream');
 
     xhr.upload.addEventListener('progress', (event) => {
@@ -528,7 +531,7 @@
       return;
     }
 
-    el.doneTitle.textContent = done === 1 ? 'Sent to the PC' : `${done} photos sent`;
+    el.doneTitle.textContent = done === 1 ? 'Sent to the PC' : `${done} files sent`;
     el.doneSub.textContent = failed
       ? `Saved on the PC. ${failed} did not go through.`
       : 'Saved on the PC.';

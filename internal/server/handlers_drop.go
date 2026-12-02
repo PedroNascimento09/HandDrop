@@ -478,6 +478,13 @@ func (s *Server) handleDropPhoto(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// "Open on this phone" reads the file in the browser's own viewer instead
+	// of downloading it. It is display-only, so it never counts as progress,
+	// and serveView still refuses anything that could become a page.
+	if r.URL.Query().Get("view") == "1" {
+		serveView(w, r, file.Path, file.Name, file.Type)
+		return
+	}
 	// Only the original counts towards progress. The preview and HEIC fallback
 	// are display-only requests and must not make the PC look nearly finished
 	// before the phone has asked for the real bytes.

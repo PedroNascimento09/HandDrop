@@ -7,7 +7,7 @@
   const base = `/r/${encodeURIComponent(id)}`;
 
   const $ = (name) => document.getElementById(name);
-  const MAX_PHOTOS = 1000;
+  const MAX_FILES = 1000;
   const el = {
     loading: $('loading'),
     pick: $('pick'),
@@ -41,6 +41,8 @@
     lockedSub: $('lockedSub'),
     pinAttempts: $('pinAttempts'),
     picker: $('picker'),
+    camera: $('camera'),
+    cameraInput: $('cameraInput'),
   };
 
   const state = {
@@ -192,8 +194,37 @@
   // which is what makes a fifty-photo selection feel instant instead of heavy.
   const TILE = 256;
 
+  // Every kind of file gets a tile. A picture is decoded at tile size; a video
+  // and a document get their label instead, so a PDF, a ZIP and a MOV are told
+  // apart before anything is sent.
+  const fileKind = (file) => {
+    const type = (file.type || '').toLowerCase();
+    if (type.startsWith('image/') && type !== 'image/svg+xml') return 'image';
+    if (type.startsWith('video/')) return 'video';
+    return 'file';
+  };
+
+  const extensionOf = (file) => {
+    const match = /\.([a-z0-9]{1,5})$/i.exec(file.name || '');
+    return match ? match[1].toUpperCase() : 'FILE';
+  };
+
+  const paintBadge = (figure, file) => {
+    const badge = document.createElement('span');
+    badge.className = 'fileBadge';
+    badge.textContent = fileKind(file) === 'video' ? 'VID' : extensionOf(file);
+    figure.classList.add('file');
+    figure.title = file.name || 'File';
+    figure.setAttribute('aria-label', file.name || 'File');
+    figure.append(badge);
+  };
+
   const paintTile = async (figure, file) => {
-    const label = file.name || 'Photo';
+    const label = file.name || 'File';
+    if (fileKind(file) !== 'image') {
+      paintBadge(figure, file);
+      return;
+    }
     if (typeof createImageBitmap === 'function') {
       try {
         const bitmap = await createImageBitmap(file, { resizeWidth: TILE, resizeQuality: 'high' });
@@ -245,8 +276,8 @@
       el.thumbs.append(more);
     }
 
-    el.confirmTitle.textContent = files.length === 1 ? '1 photo' : `${files.length} photos`;
-    el.send.textContent = files.length === 1 ? 'Send to PC' : `Send ${files.length} photos`;
+    el.confirmTitle.textContent = files.length === 1 ? '1 file' : `${files.length} files`;
+    el.send.textContent = files.length === 1 ? 'Send to PC' : `Send ${files.length} files`;
 
     const total = files.reduce((sum, file) => sum + (file.size || 0), 0);
     el.confirm.querySelector('.sub').textContent = `${formatSize(total)} · ready to send`;
@@ -268,15 +299,15 @@
     // The 1,000-file limit belongs to the whole batch, so trim before the
     // FormData is built instead of uploading files the PC will never keep.
     let clipped = 0;
-    if (files.length > MAX_PHOTOS) {
-      clipped = files.length - MAX_PHOTOS;
-      files = files.slice(0, MAX_PHOTOS);
+    if (files.length > MAX_FILES) {
+      clipped = files.length - MAX_FILES;
+      files = files.slice(0, MAX_FILES);
     }
 
     state.files = files;
     renderThumbs();
     if (clipped) {
-      el.confirm.querySelector('.sub').textContent += ` · only the first ${MAX_PHOTOS} fit`;
+      el.confirm.querySelector('.sub').textContent += ` · only the first ${MAX_FILES} fit`;
     }
     el.error.hidden = true;
     show('confirm');
@@ -284,12 +315,12 @@
 
   const markRetry = (reason = 'Check that both devices are on the same Wi-Fi.') => {
     el.confirmTitle.textContent = 'Try again.';
-    el.confirm.querySelector('.sub').textContent = `The photos are still selected. ${reason}`;
+    el.confirm.querySelector('.sub').textContent = `The files are still selected. ${reason}`;
   };
 
   const markPaused = () => {
     el.confirmTitle.textContent = 'Transfers paused on the PC.';
-    el.confirm.querySelector('.sub').textContent = 'The photos are still selected. Resume transfers in HandDrop Settings, then tap Send.';
+    el.confirm.querySelector('.sub').textContent = 'The files are still selected. Resume transfers in HandDrop Settings, then tap Send.';
   };
 
   const send = () => {
@@ -304,7 +335,7 @@
 
     const form = new FormData();
     for (const file of state.files) {
-      form.append('file', file, file.name || 'photo.jpg');
+      form.append('file', file, file.name || 'file.bin');
     }
 
     const xhr = new XMLHttpRequest();
@@ -338,7 +369,7 @@
         const failed = body && body.failed ? Number(body.failed) : 0;
         el.doneSub.textContent = (count === 1
           ? 'On the PC, choose where to save it.'
-          : `On the PC, choose where to save these ${count} photos.`) +
+          : `On the PC, choose where to save these ${count} files.`) +
           (failed ? ` ${failed} did not go through.` : '') +
           (body && body.too_many ? ' Only the first 1,000 were sent.' : '');
 
@@ -414,8 +445,8 @@
         if (body && Number(body.count) > 0) {
           const count = Number(body.count) || 0;
           el.doneSub.textContent = count === 1
-            ? 'The photo reached the PC. The rest of the batch was too large.'
-            : `${count} photos reached the PC. The rest of the batch was too large.`;
+            ? 'The file reached the PC. The rest of the batch was too large.'
+            : `${count} files reached the PC. The rest of the batch was too large.`;
           show('done');
           return;
         }
@@ -434,7 +465,7 @@
         if (xhr.status === 507) {
           el.error.textContent = 'The PC is out of disk space. Free some space and try again.';
         } else {
-          el.error.textContent = 'The PC could not save the photos. Try again.';
+          el.error.textContent = 'The PC could not save the files. Try again.';
         }
         el.error.hidden = false;
         markRetry();
@@ -443,7 +474,7 @@
       }
 
       el.error.textContent = xhr.status === 413
-        ? 'That batch is too large. Try fewer or smaller photos.'
+        ? 'That batch is too large. Try fewer or smaller files.'
         : 'The PC did not respond. Check the Wi-Fi and try again.';
       el.error.hidden = false;
       markRetry();
@@ -537,6 +568,7 @@
   };
 
   el.choose.addEventListener('click', openPicker);
+  if (el.camera) el.camera.addEventListener('click', () => el.cameraInput.click());
   el.more.addEventListener('click', openPicker);
   el.send.addEventListener('click', send);
 
@@ -590,6 +622,14 @@
     el.picker.value = '';
     choose(files);
   });
+
+  if (el.cameraInput) {
+    el.cameraInput.addEventListener('change', () => {
+      const files = Array.from(el.cameraInput.files || []);
+      el.cameraInput.value = '';
+      choose(files);
+    });
+  }
 
   const announceScan = async () => {
     try {

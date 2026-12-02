@@ -5,7 +5,7 @@
 <h1 align="center">HandDrop</h1>
 
 <p align="center">
-  <strong>Send photos from your phone to your PC. No app. No account. No internet.</strong><br>
+  <strong>Send files from your phone to your PC. No app. No account. No internet.</strong><br>
   Scan once. Keep the original quality. Your files never leave your own network.
 </p>
 
@@ -27,7 +27,7 @@
 > **Works offline — no internet connection required.**
 > On the same Wi-Fi, HandDrop transfers directly between the phone and the PC. On Windows, **Settings → Direct link** goes one step further: it creates a private WPA2 Wi-Fi network on the PC, so the phone can join it even when the two devices are on different networks — no shared router needed. There is no cloud, no account and no upload to a third party either way.
 
-HandDrop turns your PC into a small, private photo server. The phone is only a browser: scan the code on screen, choose photos, and they travel straight to your PC. The originals arrive byte for byte — no recompression and no detour through someone else's computer.
+HandDrop turns your PC into a small, private file server. The phone is only a browser: scan the code on screen, choose photos, videos, documents or any other file, and they travel straight to your PC. The originals arrive byte for byte — no recompression and no detour through someone else's computer.
 
 ---
 
@@ -36,14 +36,14 @@ HandDrop turns your PC into a small, private photo server. The phone is only a b
 ### Phone → PC
 
 1. **Receive → Generate a code.** The PC shows a QR with a five-minute timer.
-2. **Scan it with the camera.** The phone opens the gallery picker directly; no app to install.
-3. **Save on the PC.** Review the staged photos, then **Save** into the folder you picked. **Discard** drops the batch, and above twelve photos one ZIP is offered.
+2. **Scan it with the camera.** The phone opens the file picker directly; no app to install.
+3. **Save on the PC.** Review the staged files, then **Save** into the folder you picked. **Discard** drops the batch, and above twelve files one ZIP is offered.
 
 ### PC → phone
 
-1. **Drop photos in Send**, or select them in Explorer and press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>.
+1. **Drop files in Send**, or select them in Explorer and press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>.
 2. **One QR for the whole batch.** Scan it with the phone; there is no countdown once the page is open.
-3. **Save to the phone.** Each photo opens full size; **Save** hands it to the phone and the next one appears. Above twelve photos HandDrop hands over one ZIP, with a link back to saving them one at a time. The native share sheet is used where a browser allows it — that means HTTPS or `localhost`, so a plain `http://` LAN page cannot offer it and says so instead.
+3. **Save to the phone.** Each file opens full size; **Save** hands it to the phone and the next one appears. A mixed batch is titled by composition and lists every file behind **See all**, and **Open** reads a PDF in the phone's viewer. Above twelve files HandDrop hands over one ZIP, with a link back to saving them one at a time. The native share sheet is used where a browser allows it — that means HTTPS or `localhost`, so a plain `http://` LAN page cannot offer it and says so instead.
 
 Every batch gets its own 128-bit link. The QR lives for five minutes; an already-open page gets a quiet two-hour grace period so a slow gallery pick never kills the transfer halfway through.
 
@@ -137,9 +137,9 @@ Read the full threat model in [SECURITY.md](SECURITY.md).
 
 ## Roadmap
 
-HandDrop is deliberately focused: photos today, with the same private, QR-first flow as the foundation.
+HandDrop is deliberately focused: any file, with the same private, QR-first flow as the foundation.
 
-- [ ] **Any file type.** Send PDFs, videos, audio, archives and documents — not only photos.
+- [x] **Any file type.** Send PDFs, videos, audio, archives and documents — not only photos. See [docs/any-file.md](docs/any-file.md) for the iPhone and Android matrix.
 - [ ] **Folder transfers.** Keep a folder and its structure intact instead of selecting files one by one.
 - [ ] **More direct-link platforms.** Bring the no-router path to macOS and Linux.
 - [ ] **More phone conveniences.** Improve native share and background transfers without adding an app.
@@ -197,6 +197,7 @@ The installer is written to `dist/handdrop-setup_1.2.9.1_windows_amd64.exe` and 
 | [Architecture](docs/architecture.md) | How the packages and flows fit together |
 | [Configuration](docs/configuration.md) | Flags, `config.json`, logs, theme and security choices |
 | [Limits](docs/limits.md) | Batch size, previews, cache and phone-side limits |
+| [Any file](docs/any-file.md) | Every file type, and how each one behaves on iPhone and Android |
 | [Device matrix](docs/device-matrix.md) | What has been tested on which phone and browser |
 | [Security](SECURITY.md) | Threat model and the trust boundaries |
 | [Changelog](CHANGELOG.md) | Every release, in order |
@@ -211,7 +212,7 @@ The installer is written to `dist/handdrop-setup_1.2.9.1_windows_amd64.exe` and 
 MIT. See [LICENSE](LICENSE).
 
 <p align="center">
-  <sub>Made for the photos that should never leave your Wi-Fi.</sub><br><br>
+  <sub>Made for the files that should never leave your Wi-Fi.</sub><br><br>
   <strong>If HandDrop replaces a cable for you, a star helps someone else find it.</strong><br>
   <a href="https://github.com/PedroNascimento09/HandDrop/stargazers">★ Star HandDrop on GitHub</a>
 </p>

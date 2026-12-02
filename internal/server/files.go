@@ -504,7 +504,9 @@ func (s *Server) handleOpenFolder(w http.ResponseWriter, r *http.Request) {
 	if info, err := os.Stat(target); err != nil || !info.IsDir() {
 		target = s.store.Root()
 	}
-	if err := openWithSystem(target); err != nil {
+	// openTarget is the same indirection the received-file actions use, so a
+	// test can observe the path without opening Explorer on this desktop.
+	if err := openTarget(target); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not open"})
 		return
 	}
@@ -523,7 +525,7 @@ func (s *Server) handleOpenLog(w http.ResponseWriter, r *http.Request) {
 	if _, err := os.Stat(target); err != nil {
 		target = filepath.Dir(target)
 	}
-	if err := openWithSystem(target); err != nil {
+	if err := openTarget(target); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not open"})
 		return
 	}

@@ -212,7 +212,7 @@ func TestReceiveQRRoundTrip(t *testing.T) {
 	}
 
 	page := h.request(http.MethodGet, "/r/"+id, nil, nil)
-	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Send photos") {
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Send files") {
 		t.Fatalf("receive page missing: %d", page.Code)
 	}
 
@@ -963,5 +963,75 @@ func TestPhoneStateCarriesTheDesktopAggregate(t *testing.T) {
 	}
 	if resumedBody.Pause["paused"] != false || resumedBody.Pause["line"] != "" {
 		t.Fatalf("resumed phone pause = %#v", resumedBody.Pause)
+	}
+}
+
+// The phone-to-PC path was never photo-specific underneath; this pins the
+// promise now that the picker offers every file: a document arrives with its
+// own name, its own extension and its bytes untouched.
+func TestReceiveCarriesADocumentUnchanged(t *testing.T) {
+	h := newHarness(t)
+	folder := filepath.Join(harnessDir(t), "documentos")
+	pdf := []byte("%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n")
+
+	body, _ := json.Marshal(map[string]any{"folder": folder})
+	created := h.local(http.MethodPost, "/api/receive", body, jsonHeader())
+	if created.Code != http.StatusOK {
+		t.Fatalf("create receive: %d %s", created.Code, created.Body.String())
+	}
+	var request map[string]any
+	json.Unmarshal(created.Body.Bytes(), &request)
+	id, _ := request["id"].(string)
+	if id == "" {
+		t.Fatal("receive code missing")
+	}
+
+	var form bytes.Buffer
+	writer := multipart.NewWriter(&form)
+	part, err := writer.CreateFormFile("file", "Quarterly report.pdf")
+	if err != nil {
+		t.Fatalf("form: %v", err)
+	}
+	part.Write(pdf)
+	writer.Close()
+
+	upload := h.request(http.MethodPost, "/r/"+id+"/send", form.Bytes(), map[string]string{
+		"Content-Type": writer.FormDataContentType(),
+		"X-Device":     "iPhone",
+	})
+	if upload.Code != http.StatusOK {
+		t.Fatalf("send: %d %s", upload.Code, upload.Body.String())
+	}
+	var sent map[string]any
+	json.Unmarshal(upload.Body.Bytes(), &sent)
+	if sent["count"] != float64(1) {
+		t.Fatalf("document count = %v", sent["count"])
+	}
+
+	saved := h.local(http.MethodPost, "/api/receive/"+id+"/save", nil, nil)
+	if saved.Code != http.StatusOK {
+		t.Fatalf("receive save: %d %s", saved.Code, saved.Body.String())
+	}
+
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		t.Fatalf("chosen folder: %v", err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("expected one document in the chosen folder, got %v", entries)
+	}
+	name := entries[0].Name()
+	if filepath.Ext(name) != ".pdf" {
+		t.Fatalf("document saved as %q, want a .pdf", name)
+	}
+	if !strings.Contains(name, "Quarterly") {
+		t.Fatalf("document name lost its words: %q", name)
+	}
+	got, err := os.ReadFile(filepath.Join(folder, name))
+	if err != nil {
+		t.Fatalf("read document: %v", err)
+	}
+	if !bytes.Equal(got, pdf) {
+		t.Fatal("the document was rewritten on the way to disk")
 	}
 }

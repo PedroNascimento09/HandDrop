@@ -2,7 +2,7 @@
   'use strict';
 
   const $ = (name) => document.getElementById(name);
-  const MAX_PHOTOS = 1000;
+  const MAX_FILES = 1000;
   const el = {
     loading: $('loading'),
     unpaired: $('unpaired'),
@@ -34,6 +34,8 @@
     pinInput: $('pinInput'),
     pinError: $('pinError'),
     picker: $('picker'),
+    camera: $('camera'),
+    cameraInput: $('cameraInput'),
   };
 
   const state = {
@@ -72,6 +74,41 @@
     clearThumbs();
   };
 
+  // Pictures decode to a thumbnail; videos and documents show their extension
+  // instead, so one grid covers a gallery pick and a PDF alike.
+  const fileKind = (file) => {
+    const type = (file.type || '').toLowerCase();
+    if (type.startsWith('image/') && type !== 'image/svg+xml') return 'image';
+    if (type.startsWith('video/')) return 'video';
+    return 'file';
+  };
+
+  const paintTile = (figure, file) => {
+    if (fileKind(file) !== 'image') {
+      const badge = document.createElement('span');
+      badge.className = 'fileBadge';
+      const match = /\.([a-z0-9]{1,5})$/i.exec(file.name || '');
+      badge.textContent = fileKind(file) === 'video'
+        ? 'VID'
+        : (match ? match[1].toUpperCase() : 'FILE');
+      figure.classList.add('file');
+      figure.title = file.name || 'File';
+      figure.setAttribute('aria-label', file.name || 'File');
+      figure.append(badge);
+      return;
+    }
+    const img = document.createElement('img');
+    img.alt = file.name || 'Selected photo';
+    const url = URL.createObjectURL(file);
+    // createObjectURL answers a blob: URL of this document's own bytes.
+    // Refusing anything else keeps a future change from handing this element
+    // a remote address it would fetch instead.
+    if (!url.startsWith('blob:')) return;
+    state.objects.push(url);
+    img.src = url;
+    figure.append(img);
+  };
+
   const renderThumbs = () => {
     clearThumbs();
 
@@ -79,17 +116,8 @@
     const shown = files.slice(0, 6);
     for (const file of shown) {
       const figure = document.createElement('figure');
-      const img = document.createElement('img');
-      img.alt = file.name || 'Selected photo';
-      const url = URL.createObjectURL(file);
-      // createObjectURL answers a blob: URL of this document's own bytes.
-      // Refusing anything else keeps a future change from handing this element
-      // a remote address it would fetch instead.
-      if (!url.startsWith('blob:')) continue;
-      state.objects.push(url);
-      img.src = url;
-      figure.append(img);
       el.thumbs.append(figure);
+      paintTile(figure, file);
     }
     if (files.length > shown.length) {
       const more = document.createElement('figure');
@@ -99,19 +127,19 @@
     }
 
     const total = files.reduce((sum, file) => sum + (file.size || 0), 0);
-    el.confirmTitle.textContent = files.length === 1 ? '1 photo' : `${files.length} photos`;
+    el.confirmTitle.textContent = files.length === 1 ? '1 file' : `${files.length} files`;
     el.confirmSub.textContent = `${formatSize(total)} · ready to send`;
-    el.send.textContent = files.length === 1 ? 'Send to PC' : `Send ${files.length} photos`;
+    el.send.textContent = files.length === 1 ? 'Send to PC' : `Send ${files.length} files`;
   };
 
   const markRetry = (reason = 'Check that both devices are on the same Wi-Fi.') => {
     el.confirmTitle.textContent = 'Try again.';
-    el.confirmSub.textContent = `The photos are still selected. ${reason}`;
+    el.confirmSub.textContent = `The files are still selected. ${reason}`;
   };
 
   const markPaused = () => {
     el.confirmTitle.textContent = 'Transfers paused on the PC.';
-    el.confirmSub.textContent = 'The photos are still selected. Resume transfers in HandDrop Settings, then tap Send.';
+    el.confirmSub.textContent = 'The files are still selected. Resume transfers in HandDrop Settings, then tap Send.';
   };
 
   const openPicker = () => {
@@ -127,16 +155,16 @@
     // selection does not travel the Wi-Fi just to be discarded, and say so
     // before the upload starts.
     let clipped = 0;
-    if (files.length > MAX_PHOTOS) {
-      clipped = files.length - MAX_PHOTOS;
-      files = files.slice(0, MAX_PHOTOS);
+    if (files.length > MAX_FILES) {
+      clipped = files.length - MAX_FILES;
+      files = files.slice(0, MAX_FILES);
     }
 
     state.files = files;
     el.error.hidden = true;
     renderThumbs();
     if (clipped) {
-      el.confirmSub.textContent += ` · only the first ${MAX_PHOTOS} fit`;
+      el.confirmSub.textContent += ` · only the first ${MAX_FILES} fit`;
     }
     show('confirm');
   };
@@ -160,7 +188,7 @@
 
     const form = new FormData();
     for (const file of state.files) {
-      form.append('file', file, file.name || 'photo.jpg');
+      form.append('file', file, file.name || 'file.bin');
     }
 
     const xhr = new XMLHttpRequest();
@@ -184,19 +212,19 @@
         const failed = body && Number(body.failed) || 0;
 
         if (count > 0) {
-          el.doneTitle.textContent = count === 1 ? 'Sent to the PC' : `${count} photos sent`;
+          el.doneTitle.textContent = count === 1 ? 'Sent to the PC' : `${count} files sent`;
           el.doneSub.textContent = count === 1
             ? 'Saved on the PC.'
-            : `${count} photos saved on the PC.`;
+            : `${count} files saved on the PC.`;
           if (failed) el.doneSub.textContent += ` ${failed} did not go through.`;
           if (body && body.too_many) el.doneSub.textContent += ' Only the first 1,000 were sent.';
         } else if (already > 0) {
           el.doneTitle.textContent = 'Already saved';
           el.doneSub.textContent = already === 1
-            ? 'That photo is already on the PC.'
-            : 'Those photos are already on the PC.';
+            ? 'That file is already on the PC.'
+            : 'Those files are already on the PC.';
         } else {
-          el.error.textContent = 'The PC did not save those photos. Try again.';
+          el.error.textContent = 'The PC did not save those files. Try again.';
           el.error.hidden = false;
           show('confirm');
           return;
@@ -251,8 +279,8 @@
         const count = body && Number(body.count) || 0;
         if (xhr.status === 400 && count > 0) {
           el.error.textContent = count === 1
-            ? 'One photo reached the PC, but the transfer was interrupted. Try again for the rest.'
-            : `${count} photos reached the PC, but the transfer was interrupted. Try again for the rest.`;
+            ? 'One file reached the PC, but the transfer was interrupted. Try again for the rest.'
+            : `${count} files reached the PC, but the transfer was interrupted. Try again for the rest.`;
           el.error.hidden = false;
           show('confirm');
           return;
@@ -261,7 +289,7 @@
           ? body.error
           : (xhr.status === 507
             ? 'The PC is out of disk space. Free some space and try again.'
-            : 'The PC could not save the photos. Try again.');
+            : 'The PC could not save the files. Try again.');
         el.error.hidden = false;
         markRetry();
         show('confirm');
@@ -272,7 +300,7 @@
         let body = null;
         try { body = JSON.parse(xhr.responseText); } catch { body = null; }
         if (body && Number(body.count) > 0) {
-          el.error.textContent = `${body.count} photos reached the PC, but the rest were too large. Try fewer at a time.`;
+          el.error.textContent = `${body.count} files reached the PC, but the rest were too large. Try fewer at a time.`;
           el.error.hidden = false;
           show('confirm');
           return;
@@ -280,7 +308,7 @@
       }
 
       el.error.textContent = xhr.status === 413
-        ? 'That batch is too large. Try fewer or smaller photos.'
+        ? 'That batch is too large. Try fewer or smaller files.'
         : 'The PC did not respond. Check the Wi-Fi and try again.';
       el.error.hidden = false;
       markRetry();
@@ -391,6 +419,7 @@
   };
 
   el.choose.addEventListener('click', openPicker);
+  if (el.camera) el.camera.addEventListener('click', () => el.cameraInput.click());
   el.more.addEventListener('click', openPicker);
   el.send.addEventListener('click', send);
   el.retry.addEventListener('click', load);
@@ -441,6 +470,14 @@
     el.picker.value = '';
     choose(files);
   });
+
+  if (el.cameraInput) {
+    el.cameraInput.addEventListener('change', () => {
+      const files = Array.from(el.cameraInput.files || []);
+      el.cameraInput.value = '';
+      choose(files);
+    });
+  }
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;

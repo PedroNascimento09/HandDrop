@@ -1,0 +1,126 @@
+# Any file, not only photos
+
+HandDrop always moved bytes: the upload stream, the staging folder and the ZIP
+builder never looked at a file's type. What was photo-shaped was the surface —
+`accept="image/*"` on every picker, tiles that assumed a picture, and copy that
+said "photo" everywhere. This page describes what the app does now that the
+surface matches the transfer, and the cases each phone actually produces.
+
+## The two directions
+
+**Phone → PC.** A picker (or the camera) hands the browser a `File`. The page
+posts it as one multipart request to `/r/{id}/send`. The PC streams each part
+to its staging folder under a sanitised name, keeps the bytes untouched, and
+lists it in the Receive tab. **Save** moves the staged files into the folder
+you chose. A document keeps the name the phone sent, with the platform's
+forbidden characters replaced and `-2`, `-3` added when a name is already
+taken. A photo or a video keeps the time-ordered name the gallery flow has
+always used, so the folder stays in arrival order.
+
+**PC → phone.** Files dropped on the PC (or sent with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>)
+appear on `/d/{id}` one at a time. **Save** hands the current file to the
+phone; the arrows move through the batch. A mixed batch names its composition
+("1 photo · 2 documents") and lists every file behind **See all**, where a tap
+brings one back on screen. **Open** reads a PDF, plain text, image, video or
+audio in the phone's own viewer; **Save** puts a photo in the gallery and any
+other file in Files or Downloads. A batch above twelve files, or one the phone
+cannot hold in memory, becomes a single ZIP.
+
+## What each kind of file does
+
+| What you send | Phone → PC | PC → phone |
+| --- | --- | --- |
+| JPEG, PNG, GIF, WebP, AVIF | Original bytes, thumbnail in the confirm grid | Shown full size; **Save** → gallery (iOS share sheet, Android download) |
+| HEIC / HEIF (iPhone default) | Original `.heic`, plus a JPEG preview built on the PC | Previews use the JPEG; the ZIP carries the full-resolution JPEG because galleries cannot open HEIC |
+| ProRAW / DNG | Original `.dng`, no decode attempt | Extension badge, downloaded as-is |
+| Live Photo | The still image; the paired `.mov` travels separately if the picker offers it | Both are separate entries |
+| Video (MP4, MOV, WebM, MKV…) | Original bytes, `VID` tile | `VID` badge; **Save** downloads or shares the video |
+| Audio (MP3, M4A, WAV, FLAC…) | Original bytes, extension tile | Extension tile; downloaded or shared |
+| PDF, DOCX, XLSX, PPTX, ODT… | Original bytes, extension tile | Extension tile with the name and size; Files/Downloads via the share sheet |
+| ZIP, RAR, 7Z, TAR, GZ | Original archive; it is **not** unpacked | Original archive; the phone unzips it |
+| TXT, CSV, MD, JSON | Original bytes, `TXT`/`CSV` tile | Attachment, never rendered as a page |
+| Anything unknown (`.obj`, `.psd`, `.ipa`, no extension) | Kept with its own extension and its own name, or `.bin` when there is none | Attachment with the same name |
+| A 0-byte file | Accepted and listed; the PC shows 0 B | Accepted; download is an empty file |
+| A file above the batch limit | Rejected with a clear message; configured limit applies | ZIP path or one at a time, whichever the phone can hold |
+
+## iPhone
+
+Safari has no filesystem picker, so every path goes through the system UI:
+
+- **Photos.** "Choose files" opens the Photos/Files sheet. HEIC arrives as
+  HEIC; the PC builds the JPEG preview, so the Receive tab still shows a
+  thumbnail.
+- **Files app (iCloud Drive, On My iPhone, Downloads).** The same picker
+  reaches documents, archives and videos. Names are preserved.
+- **Share sheet.** From another app, "Share → HandDrop" is not installed as a
+  target (there is no app); the working route is Files → Share → copy the file
+  into the HandDrop page, or pick it from the page itself.
+- **Saving from the PC.** `navigator.share` is available on HTTPS and
+  `localhost`. It opens the share sheet, where **Save to Files** puts the file
+  in iCloud Drive or On My iPhone. A plain `http://` LAN page cannot use it;
+  the page then downloads to Files and says so.
+- **Long press.** For a photo, pressing and holding the original is still the
+  shortest route to **Save to Photos**. That gesture only exists for images;
+  documents use the share sheet.
+
+## Android
+
+- **Chrome's picker** is the Storage Access Framework: Images, Video, Audio,
+  Documents and "Recent" are all reachable, and multiple selection works.
+- **Share sheet.** Chrome's share target receives the file and posts it the
+  same way; "Share → Chrome → HandDrop" works once the page is open.
+- **Saving from the PC.** A download lands in `Download/`, and the notification
+  offers "Open with" for the right app. The share sheet is used when the page
+  is on HTTPS, which lets the file go straight to Drive or another app.
+- **Camera.** The camera button uses `capture="environment"`, so it opens the
+  camera rather than the gallery.
+
+## Desktop browser
+
+The same pages work in a desktop browser on the LAN: the picker is the OS file
+dialog, the confirm grid shows the same tiles, and **Save** downloads into the
+browser's download folder. This is how a Linux or macOS machine that is only
+running the server can send a file to the PC.
+
+## What the server does with a name and a type
+
+The rule is "carry the file, decide only how to hand it back":
+
+- **The extension is kept.** `report.docx` stays `report.docx`. An unknown
+  extension (`.obj`, `.epub`, `.ipa`) is kept too, because the receiving
+  program — not HandDrop — knows what it is.
+- **No extension becomes `.bin`.** There is nothing to preserve, and `.bin` is
+  an honest answer.
+- **Active documents are inerted.** `.html`, `.svg`, `.js`, `.xml`, `.php` and
+  their relatives are never rendered by HandDrop: the linked-phone upload
+  stores them as `.bin`, and every other path hands them back as an
+  attachment. A file that can run on the PC's own origin is not served from it.
+- **Only media is inline.** JPEG, PNG, GIF, WebP, AVIF, HEIC/HEIF, BMP, TIFF,
+  video and audio can be rendered by the browser. PDFs, archives, documents and
+  unknown bytes are sent as `attachment` with `X-Content-Type-Options: nosniff`.
+  `image/svg+xml` is deliberately **not** in the inline list: an SVG is a
+  script host.
+- **The bytes never change.** No recompression, no metadata rewrite, no
+  renaming inside an archive. The one exception is a HEIC preview, which is an
+  extra file in the cache, never a replacement.
+
+## Limits and honest edges
+
+- A batch is capped by the configured size limit and by 1,000 files; the phone
+  trims before uploading and the PC says how many arrived.
+- The phone builds a ZIP up to 96 MB; above that the PC builds it. A ZIP of
+  files is not unpacked by HandDrop.
+- Folders are not sent as folders: the picker hands over files. Empty
+  directories cannot be represented.
+- iOS may unload a backgrounded page mid-upload; keep the page open, as the
+  hint says.
+- HandDrop does not scan for malware. It is a transfer between devices you own
+  on your own Wi-Fi; a received `.exe` is still an `.exe`.
+
+## Testing the matrix
+
+The Go tests pin the parts that are easy to regress: an unknown extension
+survives `Save`, an active document becomes `.bin`, an SVG is never
+`inlineSafe`, and a document keeps its MIME type. The frontend has no test
+runner; the tiles are checked by loading each page with a PDF, a ZIP and a
+video in the picker.

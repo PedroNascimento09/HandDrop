@@ -319,12 +319,22 @@ func (s *Store) save(root string, r io.Reader, device, original string, trackDup
 
 	ext := sniff(head, original)
 	name := fmt.Sprintf("%s_%s_%03d%s", now.Format("15-04-05"), slug(device), index, ext)
+	if !mediaExtension(ext) {
+		// A document keeps the name it was sent with: "Quarterly report.pdf"
+		// is what the person will look for on the PC, and a timestamp in front
+		// of it helps nobody. Photos and videos keep the time-ordered name the
+		// gallery flow has always produced, and an unnamed upload keeps it too.
+		if base := documentBase(original); base != "" {
+			name = base + ext
+		}
+	}
+	base := strings.TrimSuffix(name, ext)
 	final := filepath.Join(dir, name)
 	for suffix := 1; ; suffix++ {
 		if _, err := os.Stat(final); errors.Is(err, os.ErrNotExist) {
 			break
 		}
-		final = filepath.Join(dir, fmt.Sprintf("%s_%s_%03d-%d%s", now.Format("15-04-05"), slug(device), index, suffix, ext))
+		final = filepath.Join(dir, fmt.Sprintf("%s-%d%s", base, suffix, ext))
 	}
 
 	if err := os.Rename(tmpName, final); err != nil {
@@ -696,37 +706,66 @@ func sniff(head []byte, original string) string {
 		return ".pdf"
 	}
 
+	// The bytes are not a media type this build renders, so the sender's own
+	// name is the only description left. Keep it: a ZIP, a DOCX or an audio
+	// file is something HandDrop moves byte for byte without understanding it,
+	// and renaming it to .bin would break the hand-off on the PC.
 	ext := strings.ToLower(filepath.Ext(original))
-	if allowedFallback[ext] {
+	if activeDocument[ext] {
+		return ".bin"
+	}
+	if saneExtension(ext) {
 		return ext
 	}
 	return ".bin"
 }
 
-// Only extensions whose bytes we understand, or whose type is safe to display
-// as media, are allowed through as a fallback. An unknown name becomes .bin
-// and is served as an attachment rather than an active inline document.
-var allowedFallback = map[string]bool{
-	".jpg":  true,
-	".jpeg": true,
-	".png":  true,
-	".gif":  true,
-	".webp": true,
-	".heic": true,
-	".heif": true,
-	".avif": true,
-	".mp4":  true,
-	".mov":  true,
-	".webm": true,
-	".mp3":  true,
-	".m4a":  true,
-	".wav":  true,
-	".pdf":  true,
-	".zip":  true,
+// activeDocument lists the names that would make a saved file an active page
+// on the PC's own origin if a browser ever rendered it. They are stored as
+// .bin; inlineSafe is the second line of the same defence. Everything else is
+// a document to carry, not a program to run.
+var activeDocument = map[string]bool{
+	".html": true, ".htm": true, ".xhtml": true, ".shtml": true,
+	".svg": true, ".svgz": true, ".xml": true, ".xsl": true, ".xslt": true,
+	".js": true, ".mjs": true, ".cjs": true, ".hta": true, ".htc": true,
+	".swf": true, ".php": true, ".phtml": true, ".asp": true, ".aspx": true,
+	".jsp": true, ".vbs": true, ".wsf": true,
+}
+
+// saneExtension accepts the shape of a normal file extension and nothing that
+// could travel as a path separator or a control character.
+func saneExtension(ext string) bool {
+	if len(ext) < 2 || len(ext) > 12 || ext[0] != '.' {
+		return false
+	}
+	for _, char := range ext[1:] {
+		if (char < 'a' || char > 'z') && (char < '0' || char > '9') {
+			return false
+		}
+	}
+	return true
 }
 
 func ContentTypeFor(name string) string {
 	return contentType(strings.ToLower(filepath.Ext(name)))
+}
+
+// mediaExtension reports the types the gallery flow names by time. Everything
+// else is a named document, so its own name is worth more than a timestamp.
+func mediaExtension(ext string) bool {
+	t := contentType(ext)
+	return strings.HasPrefix(t, "image/") || strings.HasPrefix(t, "video/")
+}
+
+// documentBase is the sender's own name without its extension, reduced to a
+// bare file name. An empty answer means there is nothing worth keeping.
+func documentBase(original string) string {
+	name := SafeBase(original)
+	base := strings.TrimSuffix(name, filepath.Ext(name))
+	if base == "" || base == "." || base == ".." {
+		return ""
+	}
+	return base
 }
 
 // windowsReserved are the device names Windows refuses to create as files,
@@ -813,7 +852,7 @@ func SafeBase(name string) string {
 
 func contentType(ext string) string {
 	switch ext {
-	case ".jpg", ".jpeg":
+	case ".jpg", ".jpeg", ".jpe":
 		return "image/jpeg"
 	case ".png":
 		return "image/png"
@@ -821,13 +860,89 @@ func contentType(ext string) string {
 		return "image/gif"
 	case ".webp":
 		return "image/webp"
+	case ".avif":
+		return "image/avif"
 	case ".heic", ".heif":
 		return "image/heic"
-	case ".mp4":
+	case ".bmp":
+		return "image/bmp"
+	case ".tif", ".tiff":
+		return "image/tiff"
+
+	case ".mp4", ".m4v":
 		return "video/mp4"
+	case ".mov":
+		return "video/quicktime"
+	case ".webm":
+		return "video/webm"
+	case ".mkv":
+		return "video/x-matroska"
+	case ".avi":
+		return "video/x-msvideo"
+	case ".3gp":
+		return "video/3gpp"
+
+	case ".mp3":
+		return "audio/mpeg"
+	case ".m4a":
+		return "audio/mp4"
+	case ".aac":
+		return "audio/aac"
+	case ".wav":
+		return "audio/wav"
+	case ".ogg", ".oga":
+		return "audio/ogg"
+	case ".opus":
+		return "audio/opus"
+	case ".flac":
+		return "audio/flac"
+
 	case ".pdf":
 		return "application/pdf"
+	case ".zip":
+		return "application/zip"
+	case ".rar":
+		return "application/vnd.rar"
+	case ".7z":
+		return "application/x-7z-compressed"
+	case ".tar":
+		return "application/x-tar"
+	case ".gz":
+		return "application/gzip"
+	case ".epub":
+		return "application/epub+zip"
+
+	case ".txt":
+		return "text/plain; charset=utf-8"
+	case ".csv":
+		return "text/csv; charset=utf-8"
+	case ".md":
+		return "text/markdown; charset=utf-8"
+	case ".json":
+		return "application/json"
+
+	case ".doc":
+		return "application/msword"
+	case ".docx":
+		return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+	case ".xls":
+		return "application/vnd.ms-excel"
+	case ".xlsx":
+		return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+	case ".ppt":
+		return "application/vnd.ms-powerpoint"
+	case ".pptx":
+		return "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+	case ".odt":
+		return "application/vnd.oasis.opendocument.text"
+	case ".ods":
+		return "application/vnd.oasis.opendocument.spreadsheet"
+	case ".odp":
+		return "application/vnd.oasis.opendocument.presentation"
+
 	default:
+		// Anything this build does not name is still carried unchanged; the
+		// browser is told to download it rather than guess a type for it.
 		return "application/octet-stream"
 	}
 }

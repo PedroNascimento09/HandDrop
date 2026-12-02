@@ -6,10 +6,11 @@ ran the steps below on that device; adding one is a useful contribution.
 ## How to test
 
 1. Run `./handdrop -lan` on the computer.
-2. Open the desktop window and drop a photo.
-3. Scan the code with the phone and save the photo to the gallery.
-4. Switch to the Send tab and send a photo back.
-5. On the receive success page, open `/phone` and send another photo without a QR; the PC should ask about the clipboard.
+2. Open the desktop window and drop a photo, a PDF and a ZIP.
+3. Scan the code with the phone: save the photo to the gallery, open the PDF
+   with **Open**, and save the ZIP into Files/Downloads.
+4. Switch to the Send tab and send a photo and a document back.
+5. On the receive success page, open `/phone` and send another file without a QR; the PC should ask about the clipboard.
 6. Note anything that took more than a couple of seconds or needed explaining.
 
 ## Results
@@ -25,6 +26,12 @@ machine that builds this project. The HTTP side of the phone flow is exercised b
 
 ## Known behaviours
 
+- A mixed batch keeps one file on the stage at a time and titles itself by
+  composition ("1 photo · 2 documents"). **See all** lists every file; a photo
+  is saved by pressing and holding it, a PDF or text opens in the phone's
+  viewer with **Open**, and **Save** puts any file in Files or Downloads.
+- A document keeps the name it was sent with; a photo keeps the time-ordered
+  name the gallery flow has always produced. Both keep their extension.
 - On iPhone, a downloaded file goes to Files unless the page shows the image
   inline. HandDrop serves the original inline for 1–4 photos so a long press
   offers Save to Photos.

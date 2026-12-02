@@ -1,9 +1,9 @@
 [Desktop Entry]
 Name=HandDrop
-Comment=Share photos between your PC and phone over Wi-Fi
+Comment=Share files between your PC and phone over Wi-Fi
 Exec=handdrop
 Icon=org.handdrop.HandDrop
 Terminal=true
 Type=Application
 Categories=Network;FileTransfer;
-Keywords=photo;share;qr;wifi;transfer;
+Keywords=photo;file;document;share;qr;wifi;transfer;

@@ -52,7 +52,7 @@ mkdir -p packaging/flatpak
 
 cat > packaging/homebrew/Formula/handdrop.rb <<EOF
 class Handdrop < Formula
-  desc "Share photos between your PC and phone over Wi-Fi"
+  desc "Share files between your PC and phone over Wi-Fi"
   homepage "https://github.com/PedroNascimento09/HandDrop"
   version "${version}"
   license "MIT"
@@ -126,11 +126,13 @@ PackageName: HandDrop
 PackageUrl: https://github.com/PedroNascimento09/HandDrop
 License: MIT
 LicenseUrl: https://github.com/PedroNascimento09/HandDrop/blob/main/LICENSE
-ShortDescription: Share photos between your PC and phone over Wi-Fi.
-Description: HandDrop runs a tiny local server, shows a QR code and sends photos straight to the phone gallery. No accounts, no cloud, no app to install on the phone.
+ShortDescription: Share files between your PC and phone over Wi-Fi.
+Description: HandDrop runs a tiny local server, shows a QR code and sends files straight to the phone: photos to the gallery, documents and archives to Files. No accounts, no cloud, no app to install on the phone.
 Moniker: handdrop
 Tags:
   - photo
+  - file
+  - document
   - share
   - qr
   - wifi

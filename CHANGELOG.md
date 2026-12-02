@@ -7,6 +7,15 @@ semantic versioning.
 
 ### Added
 
+- **Any file, not only photos.** The pickers accept documents, video, audio,
+  archives and unknown formats; a document keeps the name it was sent with,
+  and a photo keeps the gallery's time-ordered name. Serving stays media-only:
+  an SVG or an HTML file is a download, never a page.
+- **A mixed batch says what it is carrying.** The drop page titles a hand-off
+  by composition ("1 photo · 2 documents"), lists every file in one sheet, and
+  gives each one the door it needs: press and hold a photo for the gallery,
+  Open a PDF, text or video in the phone's viewer, Save anything into Files or
+  Downloads, or take the whole batch as one ZIP.
 - **The window opens where and how big you left it.** A drag writes the
   placement once; a monitor that is no longer attached cannot strand it,
   because a placement with no display falls back to the centre.

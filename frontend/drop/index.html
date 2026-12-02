@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#F6F0E4" media="(prefers-color-scheme: light)" />
 <meta name="theme-color" content="#12110E" media="(prefers-color-scheme: dark)" />
 <meta name="robots" content="noindex" />
-<title>HandDrop — Save photos</title>
+<title>HandDrop — Save files</title>
 <link rel="icon" href="/icon.png" type="image/png" />
 <link rel="apple-touch-icon" href="/icon.png" />
 <link rel="preload" href="/fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin />
@@ -43,7 +43,7 @@
 
   <section class="card" id="ask" hidden>
     <p class="eyebrow">From <span id="fromPc">the PC</span></p>
-    <h1 id="title">1 photo</h1>
+    <h1 id="title">1 file</h1>
     <p class="sub" id="sub">Save it on this phone.</p>
 
     <div class="photoView" id="photoView">
@@ -68,12 +68,19 @@
     </div>
 
     <p class="meta">
-      <span id="meta">1 photo</span>
+      <span id="meta">1 file</span>
     </p>
+
+    <button class="batchBar" id="batchBar" type="button" hidden>
+      <span id="batchBarText">See all files</span>
+      <span class="batchBarArrow" aria-hidden="true">→</span>
+    </button>
+
+    <button class="ghost wide" id="openFile" type="button" hidden>Open on this phone</button>
 
     <div class="actions">
       <button class="primary" id="save" type="button">Save</button>
-      <button class="ghost" id="discard" type="button">Discard this photo</button>
+      <button class="ghost" id="discard" type="button">Discard this file</button>
     </div>
 
     <p class="hint" id="saveHint" role="status" aria-live="polite" hidden></p>
@@ -84,7 +91,7 @@
 
     <div class="finishBox">
       <button class="linkish finish" id="finish" type="button">Finish</button>
-      <p class="finishNote">Finish ends the hand-off on the PC. The photos you saved stay on your phone.</p>
+      <p class="finishNote">Finish ends the hand-off on the PC. The files you saved stay on your phone.</p>
     </div>
   </section>
 
@@ -98,14 +105,14 @@
     <p class="sub" id="savedSub">One moment.</p>
     <a class="primary" id="retryDownload" href="#" download hidden>Download again</a>
     <div class="zipGuide" id="savedGuide" hidden aria-labelledby="guideTitle">
-      <h2 id="guideTitle">Save the photos on your phone</h2>
+      <h2 id="guideTitle">Save the files on your phone</h2>
       <ol id="guideSteps"></ol>
     </div>
     <p class="hint" id="savedHint" role="status" aria-live="polite"></p>
     <p class="error" id="savedError" role="alert" hidden></p>
     <div class="finishBox">
       <button class="linkish finish" id="finishSaved" type="button">Finish</button>
-      <p class="finishNote">Finish ends the hand-off on the PC. The photos you saved stay on your phone.</p>
+      <p class="finishNote">Finish ends the hand-off on the PC. The files you saved stay on your phone.</p>
     </div>
   </section>
 
@@ -129,8 +136,24 @@
       </svg>
     </div>
     <h1 id="goneTitle">This code expired</h1>
-    <p class="sub" id="goneSub">On the PC, choose the photos again to create a new code.</p>
+    <p class="sub" id="goneSub">On the PC, choose the files again to create a new code.</p>
     <p class="hint">Nothing was saved on this phone.</p>
+  </section>
+
+  <section class="sheet" id="batchSheet" hidden>
+    <div class="sheetCard" role="dialog" aria-modal="true" aria-labelledby="batchTitle">
+      <div class="sheetHead">
+        <div>
+          <p class="eyebrow">This transfer</p>
+          <h2 id="batchTitle">1 file</h2>
+          <p class="sheetSub" id="batchSub"></p>
+        </div>
+        <button class="sheetClose" id="batchClose" type="button">Close</button>
+      </div>
+      <ul class="sheetList" id="batchList"></ul>
+      <button class="ghost wide" id="batchZip" type="button">Download all as one ZIP</button>
+      <p class="hint">Tap a file to bring it back on screen. A photo can be saved by pressing and holding it; a PDF or a video opens with Open, and Save puts any file in Files or Downloads.</p>
+    </div>
   </section>
 
   <footer class="foot">Local network only · nothing leaves your Wi-Fi</footer>

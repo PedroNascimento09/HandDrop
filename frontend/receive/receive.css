@@ -321,6 +321,24 @@ button:disabled {
   letter-spacing: .04em;
 }
 
+/* A file that is not a picture still gets a tile: its extension stands in for
+   the pixels, so a PDF, a ZIP and a video are told apart before sending. */
+.thumbs figure.file {
+  display: grid;
+  place-items: center;
+  background: var(--paper);
+}
+
+.thumbs .fileBadge {
+  padding: .2rem .3rem;
+  border: 1px solid var(--rule-strong);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: .625rem;
+  letter-spacing: .06em;
+  line-height: 1;
+}
+
 .progress {
   width: 100%;
   height: .25rem;

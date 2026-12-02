@@ -18,7 +18,7 @@
 <body class="surface-receive">
 <main class="shell">
 
-  <noscript class="noscript">HandDrop needs JavaScript enabled to send photos.</noscript>
+  <noscript class="noscript">HandDrop needs JavaScript enabled to send files.</noscript>
 
   <header class="brand">
     <img class="mark" src="/hand.png" width="32" height="32" alt="" aria-hidden="true" />
@@ -42,16 +42,17 @@
 
   <section class="card" id="pick" hidden>
     <p class="eyebrow">Send to <span id="toPc">the PC</span></p>
-    <h1>Send photos</h1>
-    <p class="sub">Choose photos from this phone to send to the PC.</p>
+    <h1>Send files</h1>
+    <p class="sub">Photos, videos, documents or any other file — pick what you need.</p>
 
-    <button class="primary" id="choose" type="button">Choose photos</button>
+    <button class="primary" id="choose" type="button">Choose files</button>
+    <button class="ghost" id="camera" type="button">Take a photo</button>
     <p class="hint">Sent over your Wi-Fi. Nothing goes to the cloud.</p>
   </section>
 
   <section class="card" id="confirm" hidden>
     <p class="eyebrow">Ready to send</p>
-    <h1 id="confirmTitle">1 photo</h1>
+    <h1 id="confirmTitle">1 file</h1>
     <p class="sub">The PC is waiting. Tap Send.</p>
 
     <div class="thumbs" id="thumbs"></div>
@@ -60,7 +61,7 @@
 
     <div class="actions">
       <button class="primary" id="send" type="button">Send to PC</button>
-      <button class="ghost" id="more" type="button">Choose different photos</button>
+      <button class="ghost" id="more" type="button">Choose different files</button>
     </div>
   </section>
 
@@ -84,7 +85,7 @@
 
     <div class="linkedBox" id="linked" hidden>
       <p class="linkedTitle" id="linkedTitle">This phone is linked</p>
-      <p class="linkedText">Next time, open HandDrop from your home screen. No code to scan. Linking only saves that step — your photo is still waiting for Save on the PC.</p>
+      <p class="linkedText">Next time, open HandDrop from your home screen. No code to scan. Linking only saves that step — your file is still waiting for Save on the PC.</p>
       <a class="linkButton" href="/phone">Open HandDrop</a>
       <p class="hint">In your browser menu, choose <strong>Add to Home Screen</strong>.</p>
     </div>
@@ -117,7 +118,8 @@
   <footer class="foot">Local network only · nothing leaves your Wi-Fi</footer>
 </main>
 
-<input type="file" id="picker" accept="image/*" multiple hidden />
+<input type="file" id="picker" multiple hidden />
+<input type="file" id="cameraInput" accept="image/*" capture="environment" hidden />
 <script src="/receive.js"></script>
 </body>
 </html>

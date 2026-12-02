@@ -819,6 +819,18 @@
   margin: 0;
 }
 
+/* A file that is not a picture shows its name under the extension badge, so
+   the phone can confirm what it is about to save before tapping Save. */
+.photoStage .fileName {
+  max-width: 100%;
+  margin: var(--space-2) 0 0;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--fs-2xs);
+  text-align: center;
+}
+
 .photoImage {
   display: block;
   width: auto;
@@ -880,4 +892,174 @@
 .chooseOne button {
   font-size: var(--fs-small);
   color: var(--ink-soft);
+}
+
+/* One transfer, every file: the stage stays one item at a time, and this bar
+   opens the full list so a mixed batch never has to guess what it is saving. */
+.batchBar[hidden],
+.sheet[hidden],
+#openFile[hidden] {
+  display: none;
+}
+
+.batchBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  margin-top: var(--space-3);
+  padding: .7rem .8rem;
+  border: 1px solid var(--rule-strong);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: var(--fs-2xs);
+  letter-spacing: .05em;
+  text-align: left;
+  cursor: pointer;
+}
+
+.batchBar:hover {
+  background: var(--paper);
+}
+
+.batchBarArrow {
+  color: var(--accent);
+}
+
+.wide {
+  width: 100%;
+}
+
+#openFile {
+  margin-top: var(--space-3);
+}
+
+.sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  align-items: end;
+  background: rgb(18 17 14 / 45%);
+}
+
+.sheetCard {
+  max-height: 84vh;
+  overflow-y: auto;
+  padding: var(--space-4);
+  background: var(--paper);
+  border-top: 1px solid var(--ink);
+}
+
+.sheetHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.sheetHead h2 {
+  margin: .1rem 0 .2rem;
+  font-size: 1.15rem;
+}
+
+.sheetSub {
+  margin: 0;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--fs-2xs);
+}
+
+.sheetClose {
+  min-height: var(--tap);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--rule);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--fs-2xs);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.sheetList {
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.sheetRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--tap);
+  padding: var(--space-2) 0;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.sheetRow.isCurrent {
+  border-left: 3px solid var(--accent);
+  padding-left: var(--space-2);
+}
+
+.sheetBadge {
+  flex: 0 0 auto;
+  min-width: 2.6rem;
+  padding: .35rem .3rem;
+  border: 1px solid var(--rule-strong);
+  font-family: var(--mono);
+  font-size: .625rem;
+  letter-spacing: .06em;
+  text-align: center;
+}
+
+.sheetText {
+  display: grid;
+  gap: .15rem;
+  min-width: 0;
+}
+
+.sheetName {
+  overflow: hidden;
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheetMeta {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--fs-2xs);
+}
+
+.sheetMore {
+  padding: var(--space-2) 0;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--fs-2xs);
+}
+
+body.sheetOpen {
+  overflow: hidden;
+}
+
+@media (min-width: 40rem) {
+  .sheet {
+    place-items: center;
+  }
+
+  .sheetCard {
+    width: min(34rem, 92vw);
+    border: 1px solid var(--ink);
+    box-shadow: .4rem .4rem 0 var(--rule-strong);
+  }
 }

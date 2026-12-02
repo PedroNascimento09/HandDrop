@@ -23,7 +23,7 @@
 <body class="surface-phone">
 <main class="shell">
 
-  <noscript class="noscript">HandDrop needs JavaScript enabled to send photos.</noscript>
+  <noscript class="noscript">HandDrop needs JavaScript enabled to send files.</noscript>
 
   <header class="brand">
     <img class="mark up" src="/hand.png" width="32" height="32" alt="" aria-hidden="true" />
@@ -69,17 +69,18 @@
       <p class="eyebrow">Send to <span id="toPc">your PC</span></p>
       <span class="pill"><span class="pillDot" aria-hidden="true"></span>Linked</span>
     </div>
-    <h1>Send photos to your PC</h1>
-    <p class="sub">No new QR needed. Choose photos from your gallery to send to the PC.</p>
+    <h1>Send files to your PC</h1>
+    <p class="sub">No new QR needed. Choose photos, videos, documents or any file.</p>
 
-    <button class="primary" id="choose" type="button">Choose photos</button>
+    <button class="primary" id="choose" type="button">Choose files</button>
+    <button class="ghost" id="camera" type="button">Take a photo</button>
 
     <p class="hint">This phone stays linked for <span id="days">30</span> days. Add this page to your home screen for one-tap sending.</p>
   </section>
 
   <section class="card" id="confirm" hidden>
     <p class="eyebrow">Ready to send</p>
-    <h1 id="confirmTitle">1 photo</h1>
+    <h1 id="confirmTitle">1 file</h1>
     <p class="sub" id="confirmSub">Tap Send.</p>
 
     <div class="thumbs" id="thumbs"></div>
@@ -88,7 +89,7 @@
 
     <div class="actions">
       <button class="primary" id="send" type="button">Send to PC</button>
-      <button class="ghost" id="more" type="button">Choose different photos</button>
+      <button class="ghost" id="more" type="button">Choose different files</button>
     </div>
   </section>
 
@@ -117,7 +118,8 @@
   </footer>
 </main>
 
-<input type="file" id="picker" accept="image/*" multiple hidden />
+<input type="file" id="picker" multiple hidden />
+<input type="file" id="cameraInput" accept="image/*" capture="environment" hidden />
 <script src="/phone.js"></script>
 </body>
 </html>

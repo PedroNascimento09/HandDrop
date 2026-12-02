@@ -55,7 +55,7 @@ Everything HandDrop does happens on your network. The one exception is the updat
 ## Theme, save and security
 
 - The **sun/moon switch** changes the whole app between the paper-light and paper-dark palettes. The choice is stored in `config.json` and mirrored to every phone page through `/theme.js`. A phone's own toggle still overrides it for that visit; a reload follows the PC again.
-- **Receive → Save** is a real confirmation. Staged photos appear first with **Save** and **Discard**. **Save** opens the native folder picker with the remembered folder as its starting point; the selected folder is stored in `receive_folder`. With no choice, the default is `destination`.
+- **Receive → Save** is a real confirmation. Staged files appear first with **Save** and **Discard**. **Save** opens the native folder picker with the remembered folder as its starting point; the selected folder is stored in `receive_folder`. With no choice, the default is `destination`.
 - **Settings → Security mode** is off by default. The Access PIN field is masked and always starts empty; the PIN is never rendered on screen. Choose six digits and press **Save PIN**. Only its salted scrypt hash is written to `config.json`. With the mode on, a phone that reads either QR is asked for the PIN before it can continue. The PC's Save is local-only, so it does not ask again. Changing the PIN or turning Security mode on clears old remembered browser cookies.
 
 ## mDNS discovery

@@ -2,20 +2,20 @@
 <component type="desktop-application">
   <id>org.handdrop.HandDrop</id>
   <name>HandDrop</name>
-  <summary>Share photos between your PC and phone over Wi-Fi</summary>
+  <summary>Share files between your PC and phone over Wi-Fi</summary>
   <metadata_license>MIT</metadata_license>
   <project_license>MIT</project_license>
   <description>
     <p>
       HandDrop runs a small local server on your computer, shows a QR code and sends
-      photos straight to your phone gallery. There are no accounts, no cloud storage and
-      nothing to install on the phone: the phone camera opens the link and the browser
-      does the rest.
+      files straight to your phone: photos to the gallery, documents and archives to
+      Files. There are no accounts, no cloud storage and nothing to install on the
+      phone: the phone camera opens the link and the browser does the rest.
     </p>
     <p>
-      Photos can also be sent the other way: pick files on the phone and they appear in a
-      folder on the computer. Everything stays on the local network, and a share PIN can
-      be used to let another device fetch a photo.
+      Files can also be sent the other way: pick any file on the phone and it appears in
+      a folder on the computer with its own name. Everything stays on the local network,
+      and a share PIN can be used to let another device fetch a file.
     </p>
   </description>
   <launchable type="desktop-id">org.handdrop.HandDrop.desktop</launchable>

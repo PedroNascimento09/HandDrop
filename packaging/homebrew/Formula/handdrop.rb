@@ -1,5 +1,5 @@
 class Handdrop < Formula
-  desc "Share photos between your PC and phone over Wi-Fi"
+  desc "Share files between your PC and phone over Wi-Fi"
   homepage "https://github.com/PedroNascimento09/HandDrop"
   version "1.3.3"
   license "MIT"

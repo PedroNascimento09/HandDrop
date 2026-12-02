@@ -105,7 +105,7 @@ func TestDropIsOneScreenshotWithItsOwnLink(t *testing.T) {
 	// The save label is computed per device at runtime; the page must carry
 	// the control and the hand-off title, not a hard-coded native-share label.
 	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `id="save"`) ||
-		!strings.Contains(page.Body.String(), "HandDrop — Save photos") {
+		!strings.Contains(page.Body.String(), "HandDrop — Save files") {
 		t.Fatalf("drop page missing: %d", page.Code)
 	}
 
