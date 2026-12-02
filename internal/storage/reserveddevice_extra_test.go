@@ -11,10 +11,10 @@ func TestReservedDeviceAllDevices(t *testing.T) {
 			if !reservedDevice(dev) {
 				t.Errorf("reservedDevice(%q) = false, want true", dev)
 			}
-			if !reservedDevice(dev+".jpg") {
+			if !reservedDevice(dev + ".jpg") {
 				t.Errorf("reservedDevice(%q) = false, want true", dev+".jpg")
 			}
-			if !reservedDevice(dev+".txt") {
+			if !reservedDevice(dev + ".txt") {
 				t.Errorf("reservedDevice(%q) = false, want true", dev+".txt")
 			}
 		})

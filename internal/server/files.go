@@ -84,8 +84,8 @@ func (s *Server) placeReceived(files []session.File, folder string, asZip bool, 
 
 	placed := make([]session.File, 0, len(files))
 	working := append([]session.File(nil), files...)
-	for index := range working {
-		file := &working[index]
+	for at := range working {
+		file := &working[at]
 		target := file.Path
 		if filepath.Dir(file.Path) != abs {
 			target = uniquePath(abs, storage.SafeBase(file.Name))

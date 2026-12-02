@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -153,7 +154,7 @@ func (s *Store) Valid(token string) (Device, bool) {
 		}
 		if now.After(device.ExpiresAt) {
 			delete(s.devices, id)
-			s.saveLocked()
+			s.saveQuietly()
 			return Device{}, false
 		}
 
@@ -166,7 +167,7 @@ func (s *Store) Valid(token string) (Device, bool) {
 			changed = true
 		}
 		if changed {
-			s.saveLocked()
+			s.saveQuietly()
 		}
 
 		public := device
@@ -175,7 +176,7 @@ func (s *Store) Valid(token string) (Device, bool) {
 	}
 
 	if changed {
-		s.saveLocked()
+		s.saveQuietly()
 	}
 	return Device{}, false
 }
@@ -188,7 +189,7 @@ func (s *Store) List() []Device {
 
 	now := s.now()
 	if s.purgeLocked(now) {
-		s.saveLocked()
+		s.saveQuietly()
 	}
 
 	out := make([]Device, 0, len(s.devices))
@@ -215,7 +216,7 @@ func (s *Store) Revoke(id string) bool {
 		return false
 	}
 	delete(s.devices, id)
-	s.saveLocked()
+	s.saveQuietly()
 	return true
 }
 
@@ -231,7 +232,7 @@ func (s *Store) RevokeToken(token string) bool {
 	for id, device := range s.devices {
 		if subtle.ConstantTimeCompare([]byte(device.Hash), []byte(want)) == 1 {
 			delete(s.devices, id)
-			s.saveLocked()
+			s.saveQuietly()
 			return true
 		}
 	}
@@ -243,7 +244,7 @@ func (s *Store) Count() int {
 	defer s.mu.Unlock()
 
 	if s.purgeLocked(s.now()) {
-		s.saveLocked()
+		s.saveQuietly()
 	}
 	return len(s.devices)
 }
@@ -275,6 +276,15 @@ func (s *Store) evictLocked() {
 	}
 	if oldestID != "" {
 		delete(s.devices, oldestID)
+	}
+}
+
+// saveQuietly records the change and reports a failed write. The caller keeps
+// its in-memory answer, but a silent failure would let a revoked phone come
+// back after a restart, which is the one thing this file must not hide.
+func (s *Store) saveQuietly() {
+	if err := s.saveLocked(); err != nil {
+		log.Printf("paired phones: %v", err)
 	}
 }
 

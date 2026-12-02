@@ -200,38 +200,42 @@ func (c Config) PINSet() bool {
 }
 
 func (c Config) Normalize() Config {
+	// Every fallback comes from Default(), never from a second copy of the
+	// numbers. Changing the default port used to leave Normalize quietly
+	// rewriting an old config back to the previous one.
+	d := Default()
 	if c.Port <= 0 || c.Port > 65535 {
-		c.Port = 8778
+		c.Port = d.Port
 	}
 	if c.SessionMinutes <= 0 {
-		c.SessionMinutes = 10
+		c.SessionMinutes = d.SessionMinutes
 	} else if c.SessionMinutes > 10080 {
 		c.SessionMinutes = 10080
 	}
 	if c.DropMinutes <= 0 {
-		c.DropMinutes = 5
+		c.DropMinutes = d.DropMinutes
 	} else if c.DropMinutes > 1440 {
 		c.DropMinutes = 1440
 	}
 	if c.RememberDays <= 0 {
-		c.RememberDays = 30
+		c.RememberDays = d.RememberDays
 	} else if c.RememberDays > 3650 {
 		c.RememberDays = 3650
 	}
 	if c.Hotkey == "" {
-		c.Hotkey = "Ctrl+Shift+V"
+		c.Hotkey = d.Hotkey
 	}
 	if c.ReceiveHotkey == "" {
-		c.ReceiveHotkey = "Ctrl+Shift+R"
+		c.ReceiveHotkey = d.ReceiveHotkey
 	}
 	if c.DeviceName == "" || strings.EqualFold(c.DeviceName, "FotoShare") {
-		c.DeviceName = "HandDrop"
+		c.DeviceName = d.DeviceName
 	}
 	if c.Theme != "dark" {
-		c.Theme = "light"
+		c.Theme = d.Theme
 	}
 	if c.Destination == "" {
-		c.Destination = Default().Destination
+		c.Destination = d.Destination
 	}
 	if c.SecurityPIN != "" && !ValidPIN(c.SecurityPIN) {
 		c.SecurityPIN = ""

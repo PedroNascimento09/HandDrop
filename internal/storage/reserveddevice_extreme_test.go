@@ -20,8 +20,8 @@ func TestReservedDeviceTrailingDots(t *testing.T) {
 func TestReservedDeviceWithExtensions(t *testing.T) {
 	// Test reserved names with common extensions - the base name is still reserved
 	cases := []struct {
-		name  string
-		want  bool
+		name string
+		want bool
 	}{
 		{"COM1.jpg", true},
 		{"COM1.txt", true},

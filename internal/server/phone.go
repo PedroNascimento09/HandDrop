@@ -91,6 +91,12 @@ func (s *Server) saveUploads(w http.ResponseWriter, r *http.Request, device stri
 // until the PC confirms where they should go. An empty dir is the normal
 // destination save used by the linked phone page.
 func (s *Server) saveUploadsTo(w http.ResponseWriter, r *http.Request, device, dir string) ([]session.File, int, int, bool, bool, error) {
+	release, err := s.acquireUpload()
+	if err != nil {
+		return nil, 0, 0, false, false, err
+	}
+	defer release()
+
 	mediaType, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "multipart/form-data" || params["boundary"] == "" {
 		return nil, 0, 0, false, false, errInvalidForm

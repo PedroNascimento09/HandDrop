@@ -2,16 +2,21 @@ package handdrop
 
 import "embed"
 
-//go:embed all:frontend/mobile
+// The page files are listed one by one instead of embedding their folders.
+// `all:frontend/drop` put dropzip.test.js inside every release binary, where
+// no route could ever serve it, and it invited the same mistake in the other
+// three pages.
+
+//go:embed frontend/mobile/index.html frontend/mobile/app.js frontend/mobile/style.css frontend/mobile/manifest.webmanifest
 var MobileFS embed.FS
 
-//go:embed all:frontend/drop
+//go:embed frontend/drop/index.html frontend/drop/drop.css frontend/drop/drop.js frontend/drop/dropzip.js
 var DropFS embed.FS
 
-//go:embed all:frontend/receive
+//go:embed frontend/receive/index.html frontend/receive/receive.css frontend/receive/receive.js
 var ReceiveFS embed.FS
 
-//go:embed all:frontend/phone
+//go:embed frontend/phone/index.html frontend/phone/phone.css frontend/phone/phone.js frontend/phone/phone.webmanifest
 var PhoneFS embed.FS
 
 //go:embed frontend/icon.svg

@@ -44,21 +44,35 @@ const maxConcurrentUploads = 4
 // keeps its own copy in uploadWait so a test can shorten it.
 const defaultUploadWait = 20 * time.Second
 
-func (s *Server) receiveParts(w http.ResponseWriter, r *http.Request, dir string) ([]drops.File, error) {
-	if s.uploads != nil {
-		wait := s.uploadWait
-		if wait <= 0 {
-			wait = defaultUploadWait
-		}
-		timer := time.NewTimer(wait)
-		defer timer.Stop()
-		select {
-		case s.uploads <- struct{}{}:
-			defer func() { <-s.uploads }()
-		case <-timer.C:
-			return nil, errBusy
-		}
+// acquireUpload takes one of the batch slots, or gives up after uploadWait.
+// Every path that writes a phone batch to disk goes through it: the tray's
+// drop, the Send tab and a linked phone. The gate lived only in the drop, so
+// the two paths a returning phone uses every day could queue any number of
+// batches on one disk, which is the case the cap exists for.
+func (s *Server) acquireUpload() (func(), error) {
+	if s.uploads == nil {
+		return func() {}, nil
 	}
+	wait := s.uploadWait
+	if wait <= 0 {
+		wait = defaultUploadWait
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case s.uploads <- struct{}{}:
+		return func() { <-s.uploads }, nil
+	case <-timer.C:
+		return nil, errBusy
+	}
+}
+
+func (s *Server) receiveParts(w http.ResponseWriter, r *http.Request, dir string) ([]drops.File, error) {
+	release, err := s.acquireUpload()
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 
 	mediaType, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "multipart/form-data" || params["boundary"] == "" {

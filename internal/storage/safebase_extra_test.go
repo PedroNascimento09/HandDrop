@@ -10,7 +10,7 @@ func TestSafeBaseHandlesUnicode(t *testing.T) {
 		expect string
 	}{
 		{"café.jpg", "cafe.jpg"}, // accents are stripped by slug, but SafeBase keeps them... actually SafeBase doesn't strip accents
-		{"😀.png", "file.png"},   // emoji gets stripped, leaving .png which becomes file... actually it becomes .png -> file
+		{"😀.png", "file.png"},    // emoji gets stripped, leaving .png which becomes file... actually it becomes .png -> file
 	}
 
 	for _, tc := range cases {

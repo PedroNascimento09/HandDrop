@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"math/big"
 	"sync"
 	"time"
 
@@ -263,12 +264,14 @@ func randomToken() string {
 }
 
 func randomPin() string {
-	buf := make([]byte, 3)
-	if _, err := rand.Read(buf); err != nil {
+	// 24 random bits modulo 1,000,000 is not uniform: the lowest 777,216
+	// PINs would be 6.25% more likely than the rest. Rejection sampling
+	// keeps every PIN equally likely instead.
+	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
+	if err != nil {
 		return ""
 	}
-	n := int(buf[0])<<16 | int(buf[1])<<8 | int(buf[2])
-	return fmt.Sprintf("%06d", n%1000000)
+	return fmt.Sprintf("%06d", n.Int64())
 }
 
 func mustToken() string {

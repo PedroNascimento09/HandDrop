@@ -1269,7 +1269,7 @@ func TestPhoneDiscardsOnePhotoAndKeepsTheOthers(t *testing.T) {
 func TestExtremeClientNamesAreSanitisedBeforeTheyReachDisk(t *testing.T) {
 	h := newHarness(t)
 
-	form, contentType := multipartPhoto(t, `..\..\pasta/..\CON:<>|?.png`, pngBytes)
+	form, contentType := multipartPhoto(t, `..\..\folder/..\CON:<>|?.png`, pngBytes)
 	rec := h.local(http.MethodPost, "/api/drop", form, map[string]string{"Content-Type": contentType})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("extreme name was refused: %d %s", rec.Code, rec.Body.String())

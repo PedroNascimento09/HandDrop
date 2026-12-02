@@ -22,6 +22,13 @@ func (s *Server) handleShareUpload(w http.ResponseWriter, r *http.Request) {
 	s.tempMu.RLock()
 	defer s.tempMu.RUnlock()
 
+	release, err := s.acquireUpload()
+	if err != nil {
+		writeUploadFailure(w, err, true)
+		return
+	}
+	defer release()
+
 	mediaType, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "multipart/form-data" || params["boundary"] == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid form"})

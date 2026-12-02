@@ -49,6 +49,11 @@ type Drop struct {
 	// "hotspot". It is intentionally a string so this storage package does
 	// not depend on the UI vocabulary.
 	Transport string
+	// Sequence is the order the PC created batches in, and Latest must use
+	// it. Opening a cold batch pushes its deadline two hours ahead, so an
+	// order based on ExpiresAt answered with an old batch instead of the
+	// screenshot that had just been sent.
+	Sequence uint64
 	// Done means the phone page reached its delivery point: the download was
 	// started, the share sheet completed, or the gallery loaded its full-size
 	// image. It is a page acknowledgement, not a claim that the phone's gallery
@@ -105,6 +110,9 @@ type Store struct {
 	ttl     time.Duration
 	openTTL time.Duration
 	items   map[string]*Drop
+	// sequence counts created batches and is never reset, so two batches
+	// created in the same nanosecond still have an order.
+	sequence uint64
 }
 
 func New(ttl time.Duration) *Store {
@@ -134,10 +142,12 @@ func (s *Store) Add(id string, files []File) Drop {
 
 	s.expireLocked(time.Now())
 
+	s.sequence++
 	drop := &Drop{
 		ID:        id,
 		Files:     files,
 		ExpiresAt: time.Now().Add(s.ttl),
+		Sequence:  s.sequence,
 	}
 	s.items[id] = drop
 	return cloneDrop(drop)
@@ -343,8 +353,10 @@ func (s *Store) Remove(id string) (Drop, bool) {
 	return cloneDrop(drop), true
 }
 
-// Latest returns the newest drop that is still open. The window uses it to
-// show a batch created by a hotkey or the tray, not only one it posted itself.
+// Latest returns the newest drop that is still open, by creation order rather
+// than by deadline: opening a batch moves its deadline, not its age. The window
+// uses it to adopt a batch created by a hotkey or the tray, not only one it
+// posted itself, so answering with an older batch showed the wrong QR.
 func (s *Store) Latest() (Drop, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -355,7 +367,7 @@ func (s *Store) Latest() (Drop, bool) {
 		if drop.Pinned != 0 || !drop.ExpiresAt.After(now) {
 			continue
 		}
-		if latest == nil || drop.ExpiresAt.After(latest.ExpiresAt) {
+		if latest == nil || drop.Sequence > latest.Sequence {
 			latest = drop
 		}
 	}
