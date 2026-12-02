@@ -92,6 +92,20 @@ const emitProgress = async (page, loaded, total) => {
 
 const pauseText = (page) => page.locator('#pauseLine').textContent();
 
+const pausedReply = JSON.stringify({
+  ok: false,
+  paused: true,
+  error: "The PC paused transfers. Turn them back on in HandDrop's Settings.",
+});
+
+const finishWith = async (page, status, body) => {
+  await page.evaluate(({ status, body }) => {
+    window.__xhr.status = status;
+    window.__xhr.responseText = body;
+    window.__xhr.emit('load');
+  }, { status, body });
+};
+
 test.afterEach(async ({ request }) => {
   await setPaused(request, false);
   for (const folder of folders.splice(0)) {
@@ -180,6 +194,63 @@ test('the phone paints the desktop pause line at upload start and every advance'
     window.__xhr.emit('load');
   });
   await expect(page.locator('#done')).toBeVisible();
+});
+
+test('a paused receive refusal explains the pause instead of blaming Wi-Fi', async ({ page, request }) => {
+  const id = await receiveCode(request);
+  await setPaused(request, true);
+
+  await openPage(page, id);
+  await chooseAndSend(page);
+  await finishWith(page, 503, pausedReply);
+
+  await expect(page.locator('#confirm')).toBeVisible();
+  await expect(page.locator('#confirmTitle')).toHaveText('Transfers paused on the PC.');
+  await expect(page.locator('#error')).toContainText('paused transfers');
+  expect(await page.locator('#error').textContent()).not.toContain('Wi-Fi');
+});
+
+test('a paused linked phone refusal explains the pause instead of blaming Wi-Fi', async ({ page, request }) => {
+  const id = await receiveCode(request);
+  await setPaused(request, false);
+
+  // Complete a real receive code once to link this browser, then use the
+  // stable phone page the way a returning visitor does.
+  await page.goto(`/r/${id}`);
+  await expect(page.locator('#pick')).toBeVisible();
+  await page.setInputFiles('#picker', photo);
+  await expect(page.locator('#confirm')).toBeVisible();
+  await page.locator('#send').click();
+  await expect(page.locator('#done')).toBeVisible({ timeout: 20_000 });
+
+  await setPaused(request, true);
+  await page.addInitScript(fakeUploader);
+  await page.goto('/phone');
+  await expect(page.locator('#pick')).toBeVisible();
+  await page.setInputFiles('#picker', photo);
+  await expect(page.locator('#confirm')).toBeVisible();
+  await page.locator('#send').click();
+  await expect(page.locator('#sending')).toBeVisible();
+  await finishWith(page, 503, pausedReply);
+
+  await expect(page.locator('#confirm')).toBeVisible();
+  await expect(page.locator('#confirmTitle')).toHaveText('Transfers paused on the PC.');
+  await expect(page.locator('#error')).toContainText('paused transfers');
+  expect(await page.locator('#error').textContent()).not.toContain('Wi-Fi');
+});
+
+test('a paused mobile batch stops retrying and says why', async ({ page, request }) => {
+  await setPaused(request, true);
+  await page.addInitScript(fakeUploader);
+  await page.goto('/');
+  await expect(page.locator('#viewSend')).toBeVisible();
+
+  await page.setInputFiles('#fileLibrary', photo);
+  await page.waitForFunction(() => window.__xhr);
+  await finishWith(page, 503, pausedReply);
+
+  await expect(page.locator('#queue .item .fstate')).toHaveText('Paused on the PC');
+  await expect(page.locator('#toast')).toContainText('paused transfers');
 });
 
 test('a canceled upload removes the pause line', async ({ page, request }) => {

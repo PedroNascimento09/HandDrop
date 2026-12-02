@@ -104,9 +104,14 @@
     el.send.textContent = files.length === 1 ? 'Send to PC' : `Send ${files.length} photos`;
   };
 
-  const markRetry = () => {
+  const markRetry = (reason = 'Check that both devices are on the same Wi-Fi.') => {
     el.confirmTitle.textContent = 'Try again.';
-    el.confirmSub.textContent = 'The photos are still selected. Check that both devices are on the same Wi-Fi.';
+    el.confirmSub.textContent = `The photos are still selected. ${reason}`;
+  };
+
+  const markPaused = () => {
+    el.confirmTitle.textContent = 'Transfers paused on the PC.';
+    el.confirmSub.textContent = 'The photos are still selected. Resume transfers in HandDrop Settings, then tap Send.';
   };
 
   const openPicker = () => {
@@ -201,6 +206,25 @@
         show('done');
         if (navigator.vibrate) navigator.vibrate(14);
         return;
+      }
+
+      if (xhr.status === 503) {
+        let body = null;
+        try { body = JSON.parse(xhr.responseText); } catch { body = null; }
+        if (body && body.paused) {
+          el.error.textContent = body.error || "The PC paused transfers. Turn them back on in HandDrop's Settings.";
+          el.error.hidden = false;
+          markPaused();
+          show('confirm');
+          return;
+        }
+        if (body && body.retryable) {
+          el.error.textContent = body.error || 'The PC is busy. Try again in a moment.';
+          el.error.hidden = false;
+          markRetry('The PC is busy; try again in a moment.');
+          show('confirm');
+          return;
+        }
       }
 
       if (xhr.status === 401) {

@@ -41,6 +41,13 @@ semantic versioning.
   brass dot and the version open the update card; nothing permanent is added to
   the page.
 
+### Fixed
+
+- **A paused PC is not a Wi-Fi failure on the phone.** Receive, the linked
+  phone page and the mobile queue now read the server's pause refusal and keep
+  the batch, saying to resume in Settings instead of retrying or blaming the
+  network.
+
 ### Changed
 
 - **The window reopens on the tab you left it on.** Send, Receive and Settings

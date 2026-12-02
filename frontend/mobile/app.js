@@ -89,6 +89,8 @@
     active: 0,
     retries: 0,
     counter: 0,
+    paused: false,
+    pauseMessage: '',
   };
 
   const formatSize = (bytes) => {
@@ -354,6 +356,8 @@
     if (!files.length) return;
 
     if (!state.token) { requirePin(); return; }
+    state.paused = false;
+    state.pauseMessage = '';
 
     for (const file of files) {
       if (file.size > MAX_MB * 1024 * 1024) {
@@ -414,9 +418,25 @@
     setItemState(item, 'uploading', 'Trying again', 0);
     setTimeout(() => {
       state.retries -= 1;
+      if (state.paused || item.status !== 'retrying') return;
       item.status = 'queued';
       pump();
     }, 1000 * 2 ** (item.attempts - 1));
+  };
+
+  // A pause is a deliberate refusal, not a network wobble. Stop the queue and
+  // tell every waiting file the same thing instead of retrying a closed door.
+  const pauseBatch = (body) => {
+    state.paused = true;
+    state.pauseMessage = body && body.error
+      ? body.error
+      : 'The PC paused transfers. Resume them in HandDrop Settings, then send again.';
+    for (const pending of state.items) {
+      if (pending.status === 'queued' || pending.status === 'retrying') {
+        pending.status = 'error';
+        setItemState(pending, 'error', 'Paused on the PC', 0);
+      }
+    }
   };
 
   const upload = (item) => {
@@ -456,6 +476,16 @@
       } else if (xhr.status === 413 || xhr.status === 507) {
         item.status = 'error';
         setItemState(item, 'error', describeError(xhr.status), 0);
+      } else if (xhr.status === 503) {
+        let body = null;
+        try { body = JSON.parse(xhr.responseText || '{}'); } catch { body = null; }
+        if (body && body.paused) {
+          item.status = 'error';
+          setItemState(item, 'error', 'Paused on the PC', 0);
+          pauseBatch(body);
+        } else {
+          retry(item);
+        }
       } else {
         retry(item);
       }
@@ -492,7 +522,8 @@
     for (const item of state.items) revokePreview(item);
 
     if (!done) {
-      if (failed) toast('Could not send. Check that both devices are on the same Wi-Fi.');
+      if (state.paused) toast(state.pauseMessage);
+      else if (failed) toast('Could not send. Check that both devices are on the same Wi-Fi.');
       showView('send');
       return;
     }
@@ -501,6 +532,7 @@
     el.doneSub.textContent = failed
       ? `Saved on the PC. ${failed} did not go through.`
       : 'Saved on the PC.';
+    if (state.paused) toast(state.pauseMessage);
 
     showView('done');
     offerInstall();

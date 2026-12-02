@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -37,6 +38,33 @@ func TestPauseChangesTheStateETag(t *testing.T) {
 	}
 	if !payload.Paused {
 		t.Fatal("the fresh state does not carry the pause")
+	}
+}
+
+// TestPausedUploadsExplainThemselvesOnEveryPhonePath keeps the phone pages
+// from turning a deliberate pause into a Wi-Fi failure. The status and this
+// JSON are the contract every upload surface reads.
+func TestPausedUploadsExplainThemselvesOnEveryPhonePath(t *testing.T) {
+	h := newHarness(t)
+	if rec := h.local(http.MethodPost, "/api/settings", []byte(`{"paused":true}`), jsonHeader()); rec.Code != http.StatusOK {
+		t.Fatalf("pausing answered %d: %s", rec.Code, rec.Body.String())
+	}
+
+	for _, path := range []string{"/r/any-code/send", "/api/upload", "/api/phone/upload"} {
+		rec := h.request(http.MethodPost, path, nil, nil)
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("%s answered %d while paused; want 503 (%s)", path, rec.Code, rec.Body.String())
+		}
+		var reply struct {
+			Paused bool   `json:"paused"`
+			Error  string `json:"error"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil {
+			t.Fatalf("%s refusal is not JSON: %v (%s)", path, err, rec.Body.String())
+		}
+		if !reply.Paused || !strings.Contains(strings.ToLower(reply.Error), "paused") {
+			t.Fatalf("%s refusal = %+v; want paused=true and a pause reason", path, reply)
+		}
 	}
 }
 
