@@ -50,6 +50,30 @@ jobs:
             exit 1
           fi
 
+  test-next:
+    name: test (go 1.27)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          # go.mod still declares 1.26 as the minimum, so the matrix above
+          # tests what users can build with. This job tests the newest
+          # toolchain, where a change in the standard library or the fuzzer
+          # shows up before the next minimum bump.
+          go-version: "1.27"
+          cache: true
+
+      - name: Build
+        run: go build ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test ./... -count=1
+
   fuzz:
     name: fuzz smoke
     runs-on: ubuntu-latest
@@ -120,6 +144,27 @@ jobs:
               exit 1
             }
           done
+
+      # The same idea one level down: the credential packages have a hard
+      # floor because a mistake there opens the door. The server and storage
+      # packages touch that door and the disk, so they get a floor too — set
+      # just under today's measured coverage (69% and 72%) so a change that
+      # loses a whole area fails here instead of being noticed by a user.
+      - name: The server and storage packages keep their coverage floor
+        run: |
+          set -euo pipefail
+          check() {
+            pkg="$1"
+            floor="$2"
+            pct="$(go test "$pkg" -count=1 -cover | awk '{for(i=1;i<=NF;i++) if($i=="coverage:") print $(i+1)}' | tr -d '%')"
+            echo "$pkg ${pct}% (floor ${floor}%)"
+            awk -v p="$pct" -v f="$floor" 'BEGIN { exit (p < f ? 1 : 0) }' || {
+              echo "::error::$pkg fell below ${floor}% coverage"
+              exit 1
+            }
+          }
+          check ./internal/server 65
+          check ./internal/storage 68
 
   native:
     name: native tray (${{ matrix.os }})
@@ -271,3 +316,31 @@ jobs:
       # batch, and it needs no browser to test.
       - name: Test the ZIP writer
         run: node --test frontend/drop/dropzip.test.js
+
+  e2e:
+    name: browser flows (chromium)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      # The pages a phone actually loads: a real browser, a real server and a
+      # real multipart upload. The desktop window has the window probe; this
+      # is the equivalent for the phone side.
+      - name: Install Playwright
+        working-directory: e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Run the hand-off flows
+        working-directory: e2e
+        run: npx playwright test

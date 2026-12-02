@@ -33,7 +33,7 @@ native-all:
 	done
 
 cover:
-	@go test ./internal/pinauth ./internal/session -count=1 -cover
+	@go test ./internal/pinauth ./internal/session ./internal/server ./internal/storage -count=1 -cover
 
 proofs:
 	@echo "rendering docs/proofs/redesign from the window (Windows only)"

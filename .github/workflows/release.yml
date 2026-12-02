@@ -35,12 +35,19 @@ jobs:
           version: latest
           args: check
 
+      - name: Render the release notes from the changelog
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Kept outside dist/: GoReleaser --clean removes that folder.
+          bash scripts/release-notes.sh "$GITHUB_REF_NAME" > release-notes.md
+
       - name: GoReleaser
         uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6
         with:
           distribution: goreleaser
           version: latest
-          args: release --clean --release-notes RELEASE_NOTES.md
+          args: release --clean --release-notes release-notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
