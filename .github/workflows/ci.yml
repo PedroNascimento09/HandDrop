@@ -310,6 +310,7 @@ jobs:
           node --check frontend/phone/phone.js
           node --check frontend/drop/dropzip.js
           node --check frontend/drop/drop.js
+          node --check frontend/view/view.js
           node --check frontend/theme.js
 
       # The hand-written ZIP is the one piece of the page that can corrupt a
