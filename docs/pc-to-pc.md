@@ -1,0 +1,211 @@
+# PC to PC: Beam
+
+HandDrop already moves files between a PC and a phone. Beam is the same door
+between two PCs that both run HandDrop. The goal is the fewest actions
+possible: drop the files, click the other PC. Done.
+
+## The idea
+
+1. **Both PCs run HandDrop on the same Wi-Fi.** Each one announces itself
+   with mDNS (already on by default) and browses for other HandDrop PCs.
+2. **Drop files in Send on PC A.** The normal batch card appears.
+3. **Click a nearby PC chip, or pick several PCs with "Choose…".** PC B
+   receives the batch, verifies nothing changed, and saves it into its own
+   receive folder. No QR, no PIN, no browser on PC B.
+
+The first time PC A sends to PC B, PC B asks once:
+
+- **PC B shows:** "Office PC wants to send 3 files (12 MB). [Accept] [Refuse]"
+- **Accept** pairs the two PCs. Every later send from PC A is accepted on
+  PC B with zero clicks, even after both apps restart.
+- **Refuse** ends the offer and PC B's folder stays untouched.
+
+After the first pairing, the whole flow is: **drop files → one click**.
+
+## Same Wi-Fi or not
+
+| Situation | Path |
+| --- | --- |
+| Both PCs on the same Wi-Fi / LAN | mDNS discovery + direct HTTP beam on the LAN |
+| Different networks, Windows PCs | **Beam link**: on one PC open **Different Wi-Fi? Beam link → Create link → Copy invite**; on the other PC open **Beam link → Paste invite**. HandDrop joins the private Wi-Fi and both PCs appear in Send. Several PCs can join the same link (up to 32) and the host can send to all of them. |
+| Different networks with no private network | There is no relay. HandDrop never sends files through a server on the internet. |
+
+Beam does not add a cloud relay on purpose: a relay would break the promise
+that files stay on your network.
+
+### Beam link across Wi-Fi networks
+
+A **Beam link** is the existing Direct link hotspot plus one copy-paste invite
+code. The code packs the network name, the WPA2 password and the host's direct
+address and port as `HDB1|<ssid>|<password>|<host>|<port>`. No secret goes to a
+third party.
+
+1. Host PC: **Different Wi-Fi? Beam link → Create link**. Windows creates the
+   private `HandDrop-XXXXXX` network; the card shows the SSID, password and
+   **Copy invite**. The invite works only while that link is on.
+2. Other PC: **Different Wi-Fi? Beam link → Paste invite**. HandDrop adds a
+   Windows WLAN profile from the code, connects, then registers itself with
+   the host (`POST /api/beam/join`). The host checks the code against its live
+   hotspot before listing the PC.
+3. Both PCs immediately show each other as a normal Beam chip. Drop files and
+   pick the PC; if the pair is new the host still asks **Accept** once.
+4. **Leave link** removes the WLAN profile HandDrop created and only
+   disconnects when that PC is still on the `HandDrop-` network. **Stop link**
+   on the host ends the network and forgets every joined PC.
+
+The path is direct HTTP over the private Wi-Fi: no re-encode, no ZIP on the
+wire, no internet relay. The host and joined PCs talk over `192.168.137.x`.
+The invite is validated against the live hotspot state, and the usual Beam
+Accept and pairing rules still apply, so joining a link alone never lets a PC
+save files.
+
+## Why no ZIP on the wire
+
+None of the paths zip the files during the transfer:
+
+- **HTTP streams the bytes already.** Photos, videos and documents are
+  compressed formats; deflating them again costs CPU and saves almost nothing.
+- **Each original is sent as one multipart part**, in the same order as the
+  offer. The receiver streams each part to a staging file, hashes it while
+  writing, and never loads the whole batch in memory.
+- **ZIP is a save choice, not a transport choice.** The receiver's existing
+  setting **Settings → One ZIP file** (`receive_zip`) decides how the batch
+  lands in its folder. Off: loose originals in the receive folder. On: one
+  `handdrop-received-<time>.zip` built on PC B with stored entries, so the
+  bytes inside are unchanged. The sender never chooses.
+
+## Behind the scenes
+
+Packages and routes:
+
+- `internal/beam` holds incoming offers in memory and pairings in
+  `beam.json` beside `config.json`. Pairing tokens are stored as SHA-256
+  hashes on the receiver; the raw token stays only on the sender.
+- `internal/discovery` carries two extra mDNS TXT fields: `id=<stable id>`
+  and `beam=1`. The id is generated once and saved in `beam.json`, so a
+  pairing survives restarts. Older builds without these fields are ignored.
+- `internal/server/beam.go` adds the local and LAN routes.
+
+Local (loopback only, like every PC action):
+
+| Route | What it does |
+| --- | --- |
+| `GET /api/peers` | Nearby HandDrop PCs with `name`, `ip`, `url` and `paired` flag, paired first, one entry per stable id |
+| `GET /view` | Loopback received-video viewer page (scrubber, carousel, original Download) |
+| `POST /api/beam` | `{dropId, peerId}` or `{dropId, peerIds:[...]}` starts one independent delivery per PC in the background |
+| `POST /api/beam/link/join` | Join the Wi-Fi named in `{invite}`, register with the host and list it in Send |
+| `POST /api/beam/link/leave` | Disconnect and remove the WLAN profile HandDrop created |
+| `GET /api/beam` | Incoming offers and outgoing progress (also in `/api/state` as `beam`) |
+| `POST /api/beam/offers/{id}/accept` | Accept once; pairs the sender |
+| `POST /api/beam/offers/{id}/refuse` | Refuse the offer |
+
+LAN:
+
+| Route | What it does |
+| --- | --- |
+| `POST /api/beam/join` | Beam link registration: `{invite, id, name, port}` from a PC on the private Wi-Fi. The host checks the invite against its live hotspot and adds the PC to its peer list. |
+| `POST /api/beam/offer` | Offer metadata plus `fromId`, sender name and optional pairing token. A valid token is auto-accepted; otherwise the offer waits as `pending`. |
+| `GET /api/beam/offer/{id}` | Sender polls while PC B waits for the Accept click. Returns the upload secret once accepted. |
+| `POST /api/beam/offer/{id}/files` | One multipart body with header `X-Beam-Token`. The receiver checks the secret, streams into `<temp>/beam/<offer>/`, then places the files. |
+
+Placing uses the same `placeReceived` as a phone batch: the receiver's folder,
+ZIP preference, duplicate check by size and SHA-256, Received list, previews
+and history (source = sender PC name). A failed placement marks the offer
+`failed` and removes the staging folder.
+
+### Wire flow
+
+```
+PC A                                        PC B
+ |-- POST /api/beam/offer ----------------->|  pending (or accepted if paired)
+ |<-- {id, accepted, uploadToken?} ---------|
+ |-- GET /api/beam/offer/{id} (poll) ------>|  waiting for Accept
+ |   (user clicks Accept on PC B)           |
+ |<-- {state:"accepted", uploadToken, ...} -|
+ |-- POST /api/beam/offer/{id}/files ------>|  stream parts, place, done
+ |<-- {ok:true, saved, folder} -------------|
+```
+
+The 128-bit offer id is the capability for polling; the separate random
+upload secret is required before any byte is accepted. A pending offer expires
+after five minutes. An accepted offer gets two hours for a slow, large
+transfer. Pausing the receiver refuses new offers (`503 paused`).
+
+## Security
+
+- Unknown senders cannot save anything until someone on the receiving PC
+  clicks **Accept**.
+- A pairing token is 128 bits, compared in constant time, and bound to the
+  sender's stable id. Pairings expire after `remember_days` without use.
+- Upload secrets are separate from pairing tokens and never appear in the
+  local state payload.
+- The receiver still enforces the same batch limits: 1,000 files and 2 GiB.
+
+## In the window
+
+- **Send, empty:** the heading says "Files for your phone or another PC" and
+  the drop box says a folder can be dropped as well as files. Under the box,
+  the row "Send to PC:" shows a one-click chip per nearby HandDrop PC
+  (`beam:peer:<id>`); with several PCs it also shows **Choose…**
+  (`beam:choose`). With no open drop, clicking a chip opens the file picker
+  and sends straight to that PC. On the right sit **Direct link** (phone QR)
+  and **Different Wi-Fi? Beam link** (`beam:link:open`). With no nearby PC,
+  the row says: "Another PC? Open HandDrop there on the same Wi-Fi."
+- **Beam link card:** three faces share one modal (`beam-link` region).
+  Off: "Send to a PC on another network" with **Create link**
+  (`beam:link:create`), **Paste invite** (`beam:link:join`) and **Close**.
+  Ready: SSID and password in a quiet two-row panel, steps for the other PC,
+  "Waiting for the other PC to join…" or "1 PC joined the link. Pick it in
+  Send.", **Stop link**, **Close** and **Copy invite** (`beam:link:copy`,
+  copies the `HDB1|…` code to the clipboard). Joined: "Linked to <PC>" with
+  **Leave link** (`beam:link:leave`) and **Done**. Paste invite reads the
+  clipboard, refuses text that is not an invite in plain words, joins the
+  Wi-Fi, registers, closes the card and announces that the host PC is in
+  Send. The chooser with no nearby PCs offers the same Beam link action.
+- **Several PCs at once:** **Choose…** opens a modal card "PC TO PC · NEARBY
+  PCS — Send to which PC?". Every row shows the PC name, its network address
+  and a **Linked** pill when it is already paired. Ticking a row toggles it
+  (`beam:toggle:<id>`); selection survives pages, **Select all** ticks or
+  clears every PC, and the primary button reads **Send to 2 PCs** for the
+  current count. Five PCs fit per page, with **‹ Previous / Next ›** and a
+  "6–8 of 8 PCs" counter. Two PCs with the same name stay distinguishable by
+  address everywhere, including the quick chips. One PC that answers on Wi-Fi
+  and Ethernet is listed once. Each ticked PC gets its own job and its own
+  accept/refuse, so one refusal never stops the others.
+- **Send, live drop card:** the header line shows the composition of the batch
+  from the server summary: "1 photo", "5 photos", "1 ZIP archive",
+  "Folder “Trip” · 12 photos", or "5 photos · 1 video" for a mixed batch.
+  Under the status strip sits a compact version of the same PC row
+  ("To PC:" + quick chip + **Choose…**). While a PC send runs, that row
+  becomes its state: waiting for Accept, percent and bytes sent. When every
+  job ends (sent, refused or failed) the footer confirms the result and the
+  row returns to the PC choices, so the same batch can be retried or sent to
+  another PC. If a ticked PC vanished before Send, the window says "Those PCs
+  are no longer nearby."
+- **Folders keep their shape.** Dropping a folder walks it on the PC and sends
+  each file with a `path` field ("Trip/day2/a.jpg"). The receiver rebuilds the
+  tree in its staging folder, so a folder arrives as that folder, even when
+  the receiver wants one ZIP file.
+- **Receive, incoming offer:** a modal card over the pane shows "PC TO PC ·
+  INCOMING", the sender name, what is inside (the same composition line plus
+  total size), where it will be saved, and **Accept** / **Refuse**
+  (`beam:accept:<id>`, `beam:refuse:<id>`). The window raises itself and
+  switches to Receive when a pending offer arrives. Accept pairs the PC and
+  the files land in Received like any phone batch.
+- **Received videos:** a video row gets its own **Preview** action next to
+  Reveal and Open. It opens HandDrop's loopback viewer (`/view?id=<id>`), a
+  clean card with a big play target, a draggable scrubber with live time,
+  fullscreen, filename/date/size, and the original **Download**, **Open in
+  player** and **Show in folder** actions. When the batch has several videos,
+  floating **‹ ›** buttons, a "2 / 5 videos" counter and a rail of video chips
+  walk from one to the next, wrapping around; keyboard ← → scrubs 5 s, ↑ ↓
+  switches videos and Space plays or pauses. The viewer streams the original
+  file with HTTP Range support, so scrubbing is instant and nothing is
+  re-encoded or copied; a codec the browser cannot play still offers
+  Download and Open in player with the bytes untouched.
+
+The engine, routes and window blocks are tested: end to end in
+`internal/server/beam_test.go`, the viewer routes in
+`internal/server/view_test.go`, and layout proofs for the panes, PC chooser,
+incoming card and video row in
+`internal/appui/appui_windows_beam_test.go`.

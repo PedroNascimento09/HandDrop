@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/rand"
 	"mime"
 	"net/http"
@@ -12,7 +13,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/PedroNascimento09/handdrop/internal/beam"
 	"github.com/PedroNascimento09/handdrop/internal/config"
+	"github.com/PedroNascimento09/handdrop/internal/discovery"
 	"github.com/PedroNascimento09/handdrop/internal/drops"
 	"github.com/PedroNascimento09/handdrop/internal/history"
 	"github.com/PedroNascimento09/handdrop/internal/hotspot"
@@ -82,9 +85,13 @@ type Server struct {
 	// hotspotProbe checks that a new direct address accepts connections
 	// before the window claims the link is ready. Tests leave it nil.
 	hotspotProbe directProbe
-	tempDir      string
-	tempMu       sync.RWMutex
-	mux          *http.ServeMux
+	// directInviteCode is the Beam link invite for the live owned hotspot.
+	// It is rebuilt on every start and never stored on disk.
+	directInviteSSID string
+	directInviteCode string
+	tempDir          string
+	tempMu           sync.RWMutex
+	mux              *http.ServeMux
 	// localRoutes records every loopback-only pattern at registration time,
 	// so the test that proves they refuse foreign callers can walk the real
 	// list instead of a copy that rots.
@@ -148,6 +155,23 @@ type Server struct {
 	// user why automatic discovery is unavailable.
 	discoveryMu   sync.RWMutex
 	discoveryNote string
+
+	// PC to PC: incoming offers and pairings, the nearby PC list and the
+	// batches this PC is currently sending.
+	beam       *beam.Store
+	beamMu     sync.Mutex
+	outbound   map[string]*outboundBeam
+	peersMu    sync.RWMutex
+	peers      []discovery.Service
+	peerFinder func() ([]discovery.Service, error)
+	// Beam link: PCs that joined this PC's private hotspot, and the host this
+	// PC joined. Both live only in memory for the current session.
+	linkMu       sync.Mutex
+	linkPeers    map[string]discovery.Service
+	linkUpstream *beamLinkUpstream
+	linkJoining  bool
+	linkJoin     func(context.Context, hotspot.Invite) error
+	linkLeave    func(context.Context, string) error
 }
 
 type phoneFile struct {
@@ -190,6 +214,13 @@ func New(cfg config.Config, sess *session.Session, store *storage.Store, trusted
 		pinGuard:   newPINAttempts(),
 		uploads:    make(chan struct{}, maxConcurrentUploads),
 		uploadWait: defaultUploadWait,
+		outbound:   make(map[string]*outboundBeam),
+		linkPeers:  make(map[string]discovery.Service),
+		linkJoin:   hotspot.Join,
+		linkLeave:  hotspot.Leave,
+	}
+	if beamStore, err := beam.Open("", 0); err == nil {
+		s.beam = beamStore
 	}
 	s.attemptSecret = make([]byte, 32)
 	if _, err := rand.Read(s.attemptSecret); err != nil {

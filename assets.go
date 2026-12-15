@@ -40,5 +40,8 @@ var I18nLangsJS []byte
 //go:embed frontend/history/index.html frontend/history/history.css frontend/history/history.js
 var HistoryFS embed.FS
 
+//go:embed frontend/view/index.html frontend/view/view.css frontend/view/view.js
+var ViewFS embed.FS
+
 //go:embed frontend/fonts/newsreader.woff2 frontend/fonts/newsreader-italic.woff2 frontend/fonts/inter.woff2
 var FontsFS embed.FS

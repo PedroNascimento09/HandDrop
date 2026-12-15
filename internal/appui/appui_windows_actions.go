@@ -45,6 +45,31 @@ func (w *Window) click(x, y int32) {
 		}
 		return
 	}
+	if offer := w.pendingBeamOffer(); offer != nil {
+		// An incoming PC batch is one Accept/Refuse question over the pane.
+		if strings.HasPrefix(id, "beam:accept:") || strings.HasPrefix(id, "beam:refuse:") ||
+			strings.HasPrefix(id, "win:") || strings.HasPrefix(id, "theme:") {
+			w.run(id)
+		}
+		return
+	}
+	if w.beamLinkOpen() {
+		// The Beam link card is modal for the pane until Close or Escape.
+		if strings.HasPrefix(id, "beam:link:") || id == "hotspot:stop" ||
+			strings.HasPrefix(id, "win:") || strings.HasPrefix(id, "theme:") {
+			w.run(id)
+		}
+		return
+	}
+	if w.beamPickerOpen() {
+		// The PC chooser is modal for the pane until Send or Cancel.
+		if strings.HasPrefix(id, "beam:toggle:") || id == "beam:pickall" || id == "beam:prev" ||
+			id == "beam:next" || id == "beam:cancel" || id == "beam:send" || id == "beam:link:open" ||
+			strings.HasPrefix(id, "win:") || strings.HasPrefix(id, "theme:") {
+			w.run(id)
+		}
+		return
+	}
 	if id != "" {
 		w.run(id)
 	}
@@ -126,6 +151,14 @@ func (w *Window) cancelled() {
 		w.hotspotPrompt = false
 		w.mu.Unlock()
 		w.repaint()
+		return
+	}
+	if w.beamLinkOpen() {
+		w.closeBeamLink()
+		return
+	}
+	if w.beamPickerOpen() {
+		w.closeBeamPicker()
 		return
 	}
 	w.mu.Lock()
@@ -213,6 +246,38 @@ func (w *Window) run(id string) {
 		w.repaint()
 	case id == "send:choose":
 		w.chooseFiles()
+	case id == "beam:choose":
+		w.openBeamPicker()
+	case id == "beam:link:open":
+		w.openBeamLink()
+	case id == "beam:link:close":
+		w.closeBeamLink()
+	case id == "beam:link:create":
+		w.startHotspot()
+	case id == "beam:link:copy":
+		w.copyBeamInvite()
+	case id == "beam:link:join":
+		w.joinBeamLink()
+	case id == "beam:link:leave":
+		w.leaveBeamLink()
+	case id == "beam:pickall":
+		w.toggleBeamPickAll()
+	case id == "beam:prev":
+		w.stepBeamPickPage(-1)
+	case id == "beam:next":
+		w.stepBeamPickPage(1)
+	case id == "beam:cancel":
+		w.closeBeamPicker()
+	case id == "beam:send":
+		w.confirmBeamPick()
+	case strings.HasPrefix(id, "beam:toggle:"):
+		w.toggleBeamPick(strings.TrimPrefix(id, "beam:toggle:"))
+	case strings.HasPrefix(id, "beam:peer:"):
+		w.startBeamToPeer(strings.TrimPrefix(id, "beam:peer:"))
+	case strings.HasPrefix(id, "beam:accept:"):
+		w.decideBeamOffer(strings.TrimPrefix(id, "beam:accept:"), true)
+	case strings.HasPrefix(id, "beam:refuse:"):
+		w.decideBeamOffer(strings.TrimPrefix(id, "beam:refuse:"), false)
 	case id == "send:reset":
 		w.mu.Lock()
 		drop := w.send
@@ -263,6 +328,8 @@ func (w *Window) run(id string) {
 		w.receivedAction(strings.TrimPrefix(id, "received:open:"), false)
 	case strings.HasPrefix(id, "received:reveal:"):
 		w.receivedAction(strings.TrimPrefix(id, "received:reveal:"), true)
+	case strings.HasPrefix(id, "received:preview:"):
+		w.openVideoViewer(strings.TrimPrefix(id, "received:preview:"))
 	case id == "settings:language":
 		w.cycleLanguage()
 	case id == "received:history":
@@ -385,7 +452,12 @@ func (w *Window) startHotspot() {
 			w.repaint()
 			return
 		}
-		w.setNotice("Direct link ready. Join it, then scan the HandDrop code.")
+		linkOpen := w.beamLinkOpen()
+		if linkOpen {
+			w.setNotice("Beam link ready. Copy the invite to the other PC.")
+		} else {
+			w.setNotice("Direct link ready. Join it, then scan the HandDrop code.")
+		}
 		w.fetch()
 		w.repaint()
 	}()
@@ -402,6 +474,8 @@ func (w *Window) stopHotspot() {
 		w.mu.Unlock()
 		if err != nil {
 			w.setError(err.Error())
+		} else if w.beamLinkOpen() {
+			w.setNotice("Beam link stopped.")
 		} else {
 			w.setNotice("Direct link off. The normal Wi-Fi code still works.")
 		}
@@ -442,6 +516,21 @@ func (w *Window) cycleLanguage() {
 // receives, so the window must be able to reach it without typing a URL.
 func (w *Window) openHistory() {
 	target := w.base + "/history"
+	go func() {
+		if err := exec.Command("rundll32", "url.dll,FileProtocolHandler", target).Start(); err != nil {
+			w.setNotice(err.Error())
+			w.repaint()
+		}
+	}()
+}
+
+// openVideoViewer opens HandDrop's own loopback video card: real scrubbing,
+// the original bytes and a rail that walks every received video in one place.
+func (w *Window) openVideoViewer(id string) {
+	if id == "" {
+		return
+	}
+	target := w.base + "/view?id=" + url.QueryEscape(id)
 	go func() {
 		if err := exec.Command("rundll32", "url.dll,FileProtocolHandler", target).Start(); err != nil {
 			w.setNotice(err.Error())
@@ -1218,34 +1307,47 @@ func (w *Window) discardReceive() {
 func (w *Window) chooseFiles() {
 	paths, err := pickFiles()
 	if err != nil || len(paths) == 0 {
+		w.mu.Lock()
+		w.beamTargets = nil
+		w.mu.Unlock()
 		return
 	}
-	w.deliver(paths)
+	items := make([]dropItem, 0, len(paths))
+	for _, path := range paths {
+		items = append(items, dropItem{Path: path})
+	}
+	w.deliver(items)
 }
 
 // deliver makes one drop out of the given files, whether they came from the
-// dialog or from Explorer by drag and drop.
-func (w *Window) deliver(paths []string) {
+// dialog or from Explorer by drag and drop. If a nearby PC was clicked first,
+// the new drop goes straight to that PC.
+func (w *Window) deliver(items []dropItem) {
 	w.mu.Lock()
 	w.pane = paneSend
 	w.mu.Unlock()
 
-	w.setBusy(fmt.Sprintf("Sending %d %s…", len(paths), plural(len(paths), "file", "files")))
-	id, err := w.upload(paths)
+	w.setBusy(fmt.Sprintf("Sending %d %s…", len(items), plural(len(items), "file", "files")))
+	id, err := w.upload(items)
 	w.mu.Lock()
 	w.busy = ""
+	targets := w.beamTargets
+	w.beamTargets = nil
 	if err != nil {
 		w.notice = err.Error()
 	} else {
 		w.send = &drop{
 			id:      id,
 			expires: time.Now().Add(5 * time.Minute),
-			count:   len(paths),
+			count:   len(items),
 		}
 		w.qrFor = ""
 		w.notice = ""
 	}
 	w.mu.Unlock()
+	if err == nil && len(targets) > 0 {
+		w.sendBeamToPeers(id, targets)
+	}
 	w.fetch()
 	w.repaint()
 }

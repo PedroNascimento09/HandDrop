@@ -12,16 +12,23 @@ import (
 // files should not turn one drop into a nine-minute upload.
 const maxDropFiles = 1000
 
-// expandPaths turns what the user dropped into the files to upload. Explorer
+// dropItem is one file to send. Rel is its path inside a dropped folder,
+// with the folder name first ("Trip/day2/a.jpg"); it is empty for a loose file.
+type dropItem struct {
+	Path string
+	Rel  string
+}
+
+// expandItems turns what the user dropped into the files to upload. Explorer
 // hands over folders as easily as files, so a folder is walked (recursively)
-// and its regular files join the batch; a single file stays a batch of one.
-// Paths that no longer exist, or folders with nothing inside, are skipped
-// instead of failing the whole drop.
-func expandPaths(paths []string) []string {
-	out := make([]string, 0, len(paths))
+// and its regular files join the batch with their relative paths; a single
+// file stays a batch of one. Paths that no longer exist, or folders with
+// nothing inside, are skipped instead of failing the whole drop.
+func expandItems(paths []string) []dropItem {
+	out := make([]dropItem, 0, len(paths))
 	seen := make(map[string]struct{}, len(paths))
 
-	add := func(path string) {
+	add := func(path, rel string) {
 		if len(out) >= maxDropFiles {
 			return
 		}
@@ -34,7 +41,7 @@ func expandPaths(paths []string) []string {
 			return
 		}
 		seen[clean] = struct{}{}
-		out = append(out, clean)
+		out = append(out, dropItem{Path: clean, Rel: rel})
 	}
 
 	for _, path := range paths {
@@ -46,8 +53,9 @@ func expandPaths(paths []string) []string {
 			continue
 		}
 		if info.IsDir() {
+			root := filepath.Clean(path)
 			files := make([]string, 0, 8)
-			_ = filepath.WalkDir(path, func(current string, entry fs.DirEntry, err error) error {
+			_ = filepath.WalkDir(root, func(current string, entry fs.DirEntry, err error) error {
 				if err != nil {
 					// One unreadable subfolder must not lose the rest.
 					if entry != nil && entry.IsDir() {
@@ -66,11 +74,27 @@ func expandPaths(paths []string) []string {
 			})
 			sort.Strings(files)
 			for _, file := range files {
-				add(file)
+				inside, err := filepath.Rel(root, file)
+				if err != nil {
+					continue
+				}
+				rel := filepath.Base(root) + "/" + filepath.ToSlash(inside)
+				add(file, rel)
 			}
 			continue
 		}
-		add(path)
+		add(path, "")
+	}
+	return out
+}
+
+// expandPaths is the flat form kept for callers and tests that only need the
+// file list. The order and deduplication are the same as expandItems.
+func expandPaths(paths []string) []string {
+	items := expandItems(paths)
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		out = append(out, item.Path)
 	}
 	return out
 }

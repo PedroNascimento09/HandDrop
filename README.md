@@ -5,8 +5,8 @@
 <h1 align="center">HandDrop</h1>
 
 <p align="center">
-  <strong>Send any file between your phone and PC — both ways. No app, no account, no cloud.</strong><br>
-  Scan once. The originals arrive byte for byte, over your own Wi-Fi.
+  <strong>Send any file between your phone and PC — and between PCs too. No app on the phone, no account, no cloud.</strong><br>
+  Scan once. The originals arrive byte for byte, over your own Wi-Fi — or straight to another PC nearby.
 </p>
 
 <p align="center">
@@ -27,12 +27,15 @@
 > **Works offline — no internet connection required.**
 > On the same Wi-Fi, HandDrop transfers directly between the phone and the PC. On Windows, **Settings → Direct link** goes one step further: it creates a private WPA2 Wi-Fi network on the PC, so the phone can join it even when the two devices are on different networks — no shared router needed. There is no cloud, no account and no upload to a third party either way.
 
-HandDrop turns your PC into a small, private file server. The phone is only a browser: scan the code on screen, choose photos, videos, documents or any other file, and they travel straight to your PC. The originals arrive byte for byte — no recompression and no detour through someone else's computer.
+HandDrop turns your PC into a small, private file server. The phone is only a browser: scan the code on screen, choose photos, videos, documents or any other file, and they travel straight to your PC. The originals arrive byte for byte — no recompression and no detour through someone else's computer. Two PCs can do the same between themselves — see [PC → PC](#pc--pc).
 
 ---
 
-## What's new in 0.1.4
+## What's new in 0.1.5
 
+- **PC to PC (Beam).** Drop files in Send, click a nearby PC by name — done. The first contact asks for one **Accept** on the other PC; after that the same pair needs no click again, even after restarts. Send to several PCs at once with **Choose…**; each PC gets its own independent job. Folders arrive as folders, and received video opens in the loopback viewer.
+- **Beam link across Wi-Fi networks.** No shared Wi-Fi? One Windows PC starts a private **Beam link** and copies one invite code; the other PC pastes it, joins, and appears in Send. Several PCs can join one link — files stay direct, with no cloud and no relay. See [Beam link between PCs](#beam-link-between-pcs) and [docs/pc-to-pc.md](docs/pc-to-pc.md).
+- **The updater accepts the newest release.** A newer release is offered even when its version number is lower than an older build's.
 - **Any file, both ways.** PDFs, videos, audio, archives, documents and photos travel phone → PC and PC → phone, and the originals stay byte-for-byte.
 - **Whole folders keep their shape.** The phone sends the tree; the PC rebuilds every subfolder and refuses paths that try to escape the destination.
 - **A history that survives a restart.** `/history` lists what arrived, from disk, with open and copy-path actions.
@@ -56,6 +59,14 @@ HandDrop turns your PC into a small, private file server. The phone is only a br
 
 Every batch gets its own 128-bit link. The QR lives for five minutes; an already-open page gets a quiet two-hour grace period so a slow gallery pick never kills the transfer halfway through.
 
+### PC → PC
+
+1. **Drop files in Send on both PCs running HandDrop.** The other PCs on the same network appear by name.
+2. **Click one nearby PC — or Choose… for several at once.** The first contact asks for one **Accept** on the other PC; after that the same pair needs no click again, even after restarts.
+3. **The receiver saves it like a phone batch:** its own folder, its ZIP preference, duplicates checked, folders kept in shape. Video arrives ready to preview in the loopback viewer.
+
+No PC on this Wi-Fi? **Different Wi-Fi? Beam link** creates a private HandDrop network on one Windows PC and pastes the invite on the other, so two — or more — PCs talk directly with no shared router and no relay. The deep dive is [docs/pc-to-pc.md](docs/pc-to-pc.md).
+
 <p align="center">
   <img src="docs/screenshots/phone-save-sheet.png" width="310" alt="The phone save sheet with three photos">
   &nbsp;&nbsp;
@@ -74,6 +85,10 @@ This is the answer for a hotel, a venue or an isolated PC: connect the phone to 
 
 A link left behind by a crash is recognised on the next run: you can stop it or replace it with a fresh network, without opening Windows Settings.
 
+### Beam link between PCs
+
+Windows PCs use the same private network for PC-to-PC: **Send → Different Wi-Fi? Beam link** creates the link and copies one invite code; the other PC pastes it and joins, so several PCs can send directly across different networks. Files stay direct — no internet, no relay, no ZIP on the wire. Joining never saves anything by itself; the normal Beam **Accept** and pairing rules still apply. See [PC → PC](#pc--pc).
+
 <p align="center">
   <img src="docs/screenshots/direct-link.png" alt="The direct-link dialog with a Wi-Fi QR, network name and password" width="86%">
 </p>
@@ -88,9 +103,9 @@ winget install HandDrop.HandDrop
 
 The winget package is still in review (PR [microsoft/winget-pkgs#491946](https://github.com/microsoft/winget-pkgs/pull/491946), open since 28 Nov 2026). Until it lands, use the installer from the [latest release](https://github.com/PedroNascimento09/HandDrop/releases/latest):
 
-- [Windows x64 installer](https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.4/handdrop-setup_0.1.4_windows_amd64.exe)
-- [Windows arm64 installer](https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.4/handdrop-setup_0.1.4_windows_arm64.exe)
-- [Portable x64 zip](https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.4/handdrop_0.1.4_windows_amd64.zip) · [Portable arm64 zip](https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.4/handdrop_0.1.4_windows_arm64.zip)
+- [Windows x64 installer](https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.5/handdrop-setup_0.1.5_windows_amd64.exe)
+- [Windows arm64 installer](https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.5/handdrop-setup_0.1.5_windows_arm64.exe)
+- [Portable x64 zip](https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.5/handdrop_0.1.5_windows_amd64.zip) · [Portable arm64 zip](https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.5/handdrop_0.1.5_windows_arm64.zip)
 
 No administrator rights are needed. You get a Start menu entry, an entry in **Settings → Apps**, the app's own Win32 window, a tray icon and both global hotkeys — no browser engine, no Electron, no second process.
 
@@ -101,8 +116,8 @@ No administrator rights are needed. You get a Start menu entry, an entry in **Se
 | `handdrop_<version>_windows_<arch>.zip` | The same app as a console program: no GUI subsystem, so a terminal stays attached. |
 | `checksums.txt` | SHA-256 of every archive and portable binary. |
 | `installer-checksums.txt` | SHA-256 of both setup programs and both tray binaries. |
-| `handdrop-v0.1.4-sbom.spdx.json` | SPDX software bill of materials for the release. |
-| `handdrop-packaging_0.1.4.tar.gz` | Homebrew, winget and Flatpak manifests rendered for this version. |
+| `handdrop-v0.1.5-sbom.spdx.json` | SPDX software bill of materials for the release. |
+| `handdrop-packaging_0.1.5.tar.gz` | Homebrew, winget and Flatpak manifests rendered for this version. |
 
 ### Verify a download
 
@@ -113,7 +128,7 @@ Current releases are unsigned, so Windows shows its usual "unknown publisher" pr
 - **Authenticode** names the publisher and proves the file was not changed after signing, once the free signing certificate is approved.
 
 ```powershell
-.\scripts\verify-download.ps1 .\handdrop-setup_0.1.4_windows_amd64.exe
+.\scripts\verify-download.ps1 .\handdrop-setup_0.1.5_windows_amd64.exe
 ```
 
 That one command prints the hash, compares it with a published list beside the file, reports the signature, and asks the GitHub CLI for the attestation. The full explanation, including why SmartScreen still warns about a signed binary with no reputation, is in [docs/verifying-a-download.md](docs/verifying-a-download.md); the free signing route is in [docs/code-signing.md](docs/code-signing.md).
@@ -138,10 +153,26 @@ Read the full threat model in [SECURITY.md](SECURITY.md).
 |---|---|---|
 | LocalSend | An app on every device | Nobody installs anything on the phone |
 | PairDrop / Snapdrop | A browser on both sides | A native Windows app and a two-tab window, not another tab |
+| LocalSend (PC to PC) | An installed app on both PCs | Both PCs run HandDrop; no phone app, no account, no cloud |
 | qrcp | CLI, one file at a time | A live batch with many files and many phones |
 | AirDrop / Quick Share | One ecosystem | One QR works across iOS, Android, Windows, macOS and Linux |
 
 ## Screenshots
+
+| Send to another PC | Sending to a PC |
+|---|---|
+| <img src="docs/screenshots/desktop-send.png" alt="The Send tab with nearby PCs" width="460"> | <img src="docs/screenshots/desktop-send-pc.png" alt="A mixed batch sending to a nearby PC" width="460"> |
+| <sub>Nearby PCs by name — one click sends.</sub> | <sub>Progress per PC; several PCs at once.</sub> |
+
+| Choose several PCs | Incoming offer |
+|---|---|
+| <img src="docs/screenshots/desktop-pc-choose.png" alt="The PC chooser with several PCs ticked" width="460"> | <img src="docs/screenshots/desktop-pc-incoming.png" alt="An incoming PC-to-PC offer with Accept and Refuse" width="460"> |
+| <sub>Pick one or many; Linked PCs ask no more.</sub> | <sub>One Accept pairs the two PCs for good.</sub> |
+
+| Beam link, another Wi-Fi | Received video |
+|---|---|
+| <img src="docs/screenshots/desktop-beam-link.png" alt="The Beam link card ready to copy an invite" width="460"> | <img src="docs/screenshots/desktop-received-video.png" alt="Received files with a Preview action on a video" width="460"> |
+| <sub>Copy one invite; the other PC pastes it.</sub> | <sub>Preview opens the loopback video viewer.</sub> |
 
 | Receive on the PC | Settings |
 |---|---|
@@ -154,6 +185,7 @@ HandDrop is deliberately focused: any file, with the same private, QR-first flow
 
 - [x] **Any file type.** Send PDFs, videos, audio, archives and documents — not only photos. See [docs/any-file.md](docs/any-file.md) for the iPhone and Android matrix.
 - [x] **Folder transfers.** Keep a folder and its structure intact instead of selecting files one by one.
+- [x] **PC to PC (Beam) and Beam link.** Drop files, click the other PC — even across different Wi-Fi networks. See [docs/pc-to-pc.md](docs/pc-to-pc.md).
 - [ ] **More direct-link platforms.** Bring the no-router path to macOS and Linux.
 - [ ] **More phone conveniences.** Improve native share and background transfers without adding an app.
 
@@ -170,14 +202,13 @@ The best way to shape the roadmap is to [open an issue](https://github.com/Pedro
   日本語, 한국어 and 中文. A change repaints without a reload, the window's footer
   button cycles the catalogues in place, and the language chosen on the PC is
   what the next scanned phone opens in.
-- **Folders keep their shape.** A phone can send a whole folder; the PC rebuilds
-  the subfolders under the destination and refuses paths that try to escape it.
+- **Folders keep their shape.** Dropping a folder on a PC sends its tree to the other PC; the phone path does the same. Each receiver rebuilds the subfolders under its own destination and refuses paths that try to escape it.
 - **A history that survives a restart.** `http://127.0.0.1:8778/history` lists
   what arrived, from disk, with open and copy-path actions.
 - **Picking is sending.** On the phone, choosing files starts the upload after a four-second countdown you can stop; the linked phone page needs no extra tap. Text and links travel as a `.txt` note.
 - **HEIC stays HEIC.** The original is always stored unchanged. On iPhone, Save and the archive use that original; Android gets a full-resolution JPEG because its gallery cannot open HEIC. A JPEG preview is generated when one of `heif-convert`, `magick`, `ffmpeg`, `sips` or `convert` is available; without one, the HEIC still downloads and a placeholder is shown.
 - **Phones still have browser limits.** iOS and Android can block automatic downloads or a share sheet on a very large selection; HandDrop falls back to a ZIP or a button. See [docs/device-matrix.md](docs/device-matrix.md).
-- **Windows is the app; macOS and Linux are the server.** The direct hotspot is Windows-only today.
+- **Windows is the app; macOS and Linux are the server.** The direct hotspot and Beam link are Windows-only today.
 - **A phone that cannot connect has an answer.** Run `handdrop doctor` from a terminal: it prints the config path, the save folder and whether it is writable, the port, the LAN address that would go in the QR, and the log path — without starting the server or changing a setting.
 - **One request leaves your network, and it is the update check.** Every fifteen minutes the app asks GitHub for the latest release; no file, name or usage data is sent, and with no internet the check stays quiet while everything else keeps working.
 
@@ -223,6 +254,7 @@ The installer is written to `dist/handdrop-setup_1.2.9.1_windows_amd64.exe` and 
 | [Configuration](docs/configuration.md) | Flags, `config.json`, logs, theme and security choices |
 | [Limits](docs/limits.md) | Batch size, previews, cache and phone-side limits |
 | [Any file](docs/any-file.md) | Every file type, and how each one behaves on iPhone and Android |
+| [PC to PC](docs/pc-to-pc.md) | Beam: drop files, click the other PC, zero clouds |
 | [Device matrix](docs/device-matrix.md) | What has been tested on which phone and browser |
 | [Security](SECURITY.md) | Threat model and the trust boundaries |
 | [Changelog](CHANGELOG.md) | Every release, in order |

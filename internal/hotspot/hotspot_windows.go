@@ -472,3 +472,93 @@ func firstNonEmpty(values ...string) string {
 	}
 	return ""
 }
+
+// Join connects this PC to another HandDrop PC's private link using the
+// credentials inside the invite. Windows keeps the WLAN profile, so the link
+// reconnects on its own while it stays in range. The caller still has to reach
+// the host's HTTP endpoint; only that proves the join really worked.
+func Join(ctx context.Context, invite Invite) error {
+	if !IsHandDropSSID(invite.SSID) || invite.Password == "" {
+		return errors.New("that Beam invite is not valid")
+	}
+	profile := fmt.Sprintf(`<?xml version="1.0"?>
+<WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1">
+<name>%s</name>
+<SSIDConfig><SSID><name>%s</name></SSID></SSIDConfig>
+<connectionType>ESS</connectionType>
+<connectionMode>manual</connectionMode>
+<MSM><security><authEncryption><authentication>WPA2PSK</authentication><encryption>AES</encryption><useOneX>false</useOneX></authEncryption><sharedKey><keyType>passPhrase</keyType><protected>false</protected><keyMaterial>%s</keyMaterial></sharedKey></security></MSM>
+</WLANProfile>`, xmlEscape(invite.SSID), xmlEscape(invite.SSID), xmlEscape(invite.Password))
+	file, err := os.CreateTemp("", "handdrop-link-*.xml")
+	if err != nil {
+		return errors.New("could not prepare the Wi-Fi link")
+	}
+	name := file.Name()
+	defer os.Remove(name)
+	if _, err := file.WriteString(profile); err != nil {
+		file.Close()
+		return errors.New("could not prepare the Wi-Fi link")
+	}
+	if err := file.Close(); err != nil {
+		return errors.New("could not prepare the Wi-Fi link")
+	}
+
+	add := exec.CommandContext(ctx, "netsh", "wlan", "add", "profile", `filename="`+name+`"`, "user=all")
+	if output, err := add.CombinedOutput(); err != nil {
+		return errors.New(friendlyJoinError(output, "Windows could not save the link's Wi-Fi profile"))
+	}
+	connect := exec.CommandContext(ctx, "netsh", "wlan", "connect", "name="+invite.SSID, "ssid="+invite.SSID)
+	if output, err := connect.CombinedOutput(); err != nil {
+		return errors.New(friendlyJoinError(output, "Windows could not join the link's Wi-Fi"))
+	}
+	return nil
+}
+
+// Leave removes the profile Join created and disconnects only when this PC is
+// still on that HandDrop network, so the user's own Wi-Fi is never touched.
+func Leave(ctx context.Context, ssid string) error {
+	if !IsHandDropSSID(ssid) {
+		return errors.New("that is not a HandDrop link")
+	}
+	show := exec.CommandContext(ctx, "netsh", "wlan", "show", "interfaces")
+	if output, err := show.CombinedOutput(); err == nil && strings.Contains(string(output), ssid) {
+		disconnect := exec.CommandContext(ctx, "netsh", "wlan", "disconnect")
+		_, _ = disconnect.CombinedOutput()
+	}
+	remove := exec.CommandContext(ctx, "netsh", "wlan", "delete", "profile", "name="+ssid)
+	if output, err := remove.CombinedOutput(); err != nil {
+		text := strings.ToLower(string(output))
+		if !strings.Contains(text, "not found") && !strings.Contains(text, "não") {
+			return errors.New(friendlyJoinError(output, "Windows could not remove the link's Wi-Fi profile"))
+		}
+	}
+	return nil
+}
+
+func xmlEscape(value string) string {
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "'", "&apos;").Replace(value)
+}
+
+func friendlyJoinError(output []byte, fallback string) string {
+	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
+	detail := ""
+	for index := len(lines) - 1; index >= 0; index-- {
+		line := strings.TrimSpace(lines[index])
+		if line != "" {
+			detail = line
+			break
+		}
+	}
+	lower := strings.ToLower(detail)
+	if strings.Contains(lower, "no wireless") || strings.Contains(lower, "wireless local area network") ||
+		strings.Contains(lower, "sem rede") {
+		return "No Wi-Fi adapter answered. Turn Wi-Fi on and try again."
+	}
+	if detail == "" {
+		return fallback + ". Try again."
+	}
+	if len(detail) > 140 {
+		detail = detail[:140]
+	}
+	return fallback + ": " + detail
+}

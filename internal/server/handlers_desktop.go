@@ -586,6 +586,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		"discovery_note": s.discoveryStatus(),
 		"hotspot":        s.hotspotSnapshot(),
 		"update":         s.updateSnapshot(),
+		"beam":           s.beamPayload(),
 	}
 	writeJSONETag(w, r, http.StatusOK, payload)
 }

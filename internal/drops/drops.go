@@ -23,6 +23,9 @@ type File struct {
 	PreviewType string
 	Type        string
 	Size        int64
+	// Rel is the folder-relative path when the batch came from a folder, so
+	// a PC-to-PC or phone ZIP keeps the tree instead of flattening it.
+	Rel string
 }
 
 // Drop is what a QR code points at.

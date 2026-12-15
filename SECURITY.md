@@ -28,6 +28,9 @@ can manage.
 | Someone sniffing the WiFi | Read the traffic | Nothing on a normal LAN. On a direct link, WPA2 protects the radio between the phone and the PC; the HTTP traffic inside that private network is not additionally encrypted |
 | A nearby device without the direct-link password | Join the private network or read its traffic | WPA2 with a random 16-character password generated for that session. The password is shown only in the PC's loopback-only state/dialog |
 | A phone that knows the direct-link password | Reach the same HandDrop pages as a LAN phone | The same 128-bit code tokens, optional Access PIN and local-only PC routes apply; the direct link adds a network boundary, it does not bypass the application checks |
+| An unknown PC offers files (Beam) | Save anything on this PC | Nothing is saved until someone clicks Accept; accepting pairs that PC with a 128-bit token stored only as a SHA-256 hash |
+| A PC that joined a Beam link | Send without a click | Joining alone saves nothing: the host validates the invite against its live hotspot, and the usual Accept and pairing rules still apply |
+| Someone who copies a Beam invite code | Join the private link | The code carries the WPA2 password, so treat it like the direct-link password; it stops working when the host stops the link |
 
 ## Plain HTTP is a deliberate trade
 
@@ -96,6 +99,8 @@ status of that application.
 - The direct-link password and Wi-Fi QR are served only by loopback routes.
   A phone page never receives the password, and the QR URL itself carries only
   the usual 128-bit code token.
+- A Beam offer from an unpaired PC is never auto-accepted, and its upload secret never appears in the local state payload. Pairing tokens are 128 bits, compared in constant time, and expire after `remember_days` without use.
+- A Beam link join is refused unless the invite matches the live owned hotspot (SSID, password, host and port). Joining a link never bypasses Accept or pairing.
 - A direct hotspot is created only by an explicit PC action. HandDrop refuses to
   stop a Mobile Hotspot it did not start, and stops its own on normal shutdown.
 - A QR token or session cookie alone does not open shared files, uploads or a
@@ -128,7 +133,8 @@ destination folder until you delete them.
 
 - There is no cloud rendezvous, TURN server, relay or internet P2P fallback.
   A QR works when both devices are on the same LAN, or when the Windows direct
-  link is carrying the phone. HandDrop does not silently route a failed LAN
+  link is carrying the phone. Two Windows PCs on different networks use the same
+  private link (Beam link) instead of any relay. HandDrop does not silently route a failed LAN
   transfer through a third party.
 - There is no application-layer end-to-end encryption. On a normal LAN the
   files travel as plain HTTP. The Windows direct link adds WPA2 on the radio;

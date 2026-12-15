@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#F6F0E4" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#12110E" media="(prefers-color-scheme: dark)" />
+<meta name="robots" content="noindex" />
+<title>HandDrop — Videos</title>
+<link rel="icon" href="/icon.png" type="image/png" />
+<script src="/theme.js"></script>
+<link rel="stylesheet" href="/tokens.css" />
+<link rel="stylesheet" href="/theme.css" />
+<link rel="stylesheet" href="/view.css" />
+</head>
+<body class="surface-view">
+<main class="wrap">
+  <header class="brand">
+    <img class="mark" src="/hand.png" width="32" height="32" alt="" aria-hidden="true" />
+    <span class="name">Hand<em>Drop</em></span>
+    <span class="pc">Received videos</span>
+  </header>
+
+  <p class="loading" id="loading" role="status">Looking for received videos…</p>
+
+  <section class="viewer" id="viewer" hidden aria-label="Video viewer">
+    <div class="stage" id="stage">
+      <video id="video" playsinline preload="metadata"></video>
+      <button class="bigPlay" id="playBig" type="button" aria-label="Play video">
+        <svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l11-6.5a1 1 0 0 0 0-1.72l-11-6.5A1 1 0 0 0 8 5.5Z"/></svg>
+      </button>
+      <div class="counter" id="counter" hidden></div>
+      <button class="step prev" id="prevBtn" type="button" aria-label="Previous video" hidden>
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>
+      </button>
+      <button class="step next" id="nextBtn" type="button" aria-label="Next video" hidden>
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg>
+      </button>
+      <div class="spinner" id="spinner" hidden aria-hidden="true"></div>
+      <div class="controls" id="controls">
+        <button class="iconBtn" id="playSmall" type="button" aria-label="Play video">
+          <svg class="iPlay" viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l11-6.5a1 1 0 0 0 0-1.72l-11-6.5A1 1 0 0 0 8 5.5Z"/></svg>
+          <svg class="iPause" viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+        </button>
+        <span class="time" id="cur">0:00</span>
+        <input class="seek" id="seek" type="range" min="0" max="1000" step="1" value="0" aria-label="Seek video" disabled />
+        <span class="time" id="dur">0:00</span>
+        <button class="iconBtn" id="fullBtn" type="button" aria-label="Fullscreen">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H4v4M16 3h4v4M8 21H4v-4M16 21h4v-4"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="rail" id="rail" hidden aria-label="Videos in this batch"></div>
+
+    <div class="details">
+      <div class="info">
+        <h1 id="title">Video</h1>
+        <p class="meta" id="meta"></p>
+      </div>
+      <a class="download" id="download" href="#" download>Download</a>
+    </div>
+
+    <div class="extra">
+      <button class="textBtn" id="openBtn" type="button">Open in player</button>
+      <button class="textBtn" id="revealBtn" type="button">Show in folder</button>
+      <span class="status" id="status" role="status" aria-live="polite"></span>
+    </div>
+    <p class="error" id="error" role="alert" hidden></p>
+  </section>
+
+  <section class="empty" id="empty" hidden>
+    <p class="eyebrow">This PC</p>
+    <h1>No videos yet</h1>
+    <p class="sub">When a PC or a phone sends you a video, it appears here with scrubbing and every video of the batch in one place.</p>
+  </section>
+
+  <footer class="foot">
+    <span>Local network only · nothing leaves your Wi-Fi</span>
+    <a class="footLink" href="/history">History</a>
+  </footer>
+</main>
+<script src="/view.js"></script>
+</body>
+</html>

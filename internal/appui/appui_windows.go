@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"image/png"
@@ -231,12 +232,22 @@ type Window struct {
 	arrivalsBox     rect
 	arrivalsVisible int
 	arrivalsTotal   int
-	qrFor           string
-	qrBase          string
-	recvQR          *frame
-	recvID          string
-	hotspotQR       *frame
-	hotspotQRFor    string
+	// PC-to-PC send choice: chosen PCs waiting for files, the multi-PC picker
+	// and the incoming offer card.
+	beamTargets  []peerInfo
+	beamBusy     string
+	lastOffer    string
+	beamPicker   bool
+	beamLink     bool
+	beamPick     map[string]bool
+	beamPickPage int
+
+	qrFor        string
+	qrBase       string
+	recvQR       *frame
+	recvID       string
+	hotspotQR    *frame
+	hotspotQRFor string
 
 	// stateETag is the last /api/state validator. Sending it back keeps an
 	// idle window from downloading and decoding the same JSON every second.
@@ -361,6 +372,7 @@ type snapshot struct {
 	Update        *updateInfo   `json:"update"`
 	DiscoveryNote string        `json:"discovery_note"`
 	Hotspot       hotspotStatus `json:"hotspot"`
+	Beam          beamState     `json:"beam"`
 	Err           string        `json:"-"`
 	At            time.Time     `json:"-"`
 }
@@ -374,6 +386,7 @@ type hotspotStatus struct {
 	SSID      string `json:"ssid"`
 	Password  string `json:"password"`
 	Address   string `json:"address"`
+	Invite    string `json:"invite"`
 	Clients   int    `json:"clients"`
 	Owned     bool   `json:"owned"`
 	Stale     bool   `json:"stale"`
@@ -411,6 +424,7 @@ type updateInfo struct {
 type batch struct {
 	ID         string         `json:"id"`
 	Count      int            `json:"count"`
+	Summary    dropSummary    `json:"summary"`
 	ExpiresAt  time.Time      `json:"expiresAt"`
 	Scanned    bool           `json:"scanned"`
 	Unlocked   bool           `json:"unlocked"`
@@ -443,6 +457,7 @@ type drop struct {
 	id         string
 	expires    time.Time
 	count      int
+	summary    dropSummary
 	scanned    bool
 	unlocked   bool
 	devices    int
@@ -1168,13 +1183,15 @@ func (w *Window) fetch() bool {
 	switch {
 	case next.Drop != nil && next.Drop.ID != "":
 		if w.send == nil || w.send.id != next.Drop.ID {
-			w.send = &drop{id: next.Drop.ID, count: next.Drop.Count, expires: next.Drop.ExpiresAt,
-				claims: next.Drop.Claims, done: next.Drop.Done, sent: next.Drop.SentBytes,
+			w.send = &drop{id: next.Drop.ID, count: next.Drop.Count, summary: next.Drop.Summary,
+				expires: next.Drop.ExpiresAt,
+				claims:  next.Drop.Claims, done: next.Drop.Done, sent: next.Drop.SentBytes,
 				total: next.Drop.TotalBytes, connection: next.Drop.Connection}
 			w.qrFor = ""
 			changed = true
 		} else {
 			w.send.count = next.Drop.Count
+			w.send.summary = next.Drop.Summary
 			w.send.expires = next.Drop.ExpiresAt
 			w.send.claims = next.Drop.Claims
 			w.send.done = next.Drop.Done
@@ -1280,13 +1297,68 @@ func (w *Window) fetch() bool {
 		w.hotspotQRFor = ""
 		changed = true
 	}
+	raiseOffer := false
+	pendingID := ""
+	if offer := firstPendingOffer(next.Beam); offer != nil {
+		pendingID = offer.ID
+	}
+	if pendingID != "" && pendingID != w.lastOffer {
+		w.pane = paneReceive
+		raiseOffer = true
+		changed = true
+	}
+	w.lastOffer = pendingID
+	firstFetch := w.state.At.IsZero()
+	previousJobs := make(map[string]string, len(w.state.Beam.Outbound))
+	for _, job := range w.state.Beam.Outbound {
+		previousJobs[job.ID] = job.State
+	}
 	w.state = next
+	if !firstFetch {
+		notice, noticeBad := "", false
+		for _, job := range next.Beam.Outbound {
+			previous, seen := previousJobs[job.ID]
+			if previous == job.State {
+				continue
+			}
+			if !seen && previous == "" && job.State == "" {
+				continue
+			}
+			switch job.State {
+			case "done":
+				sent, total := 0, 0
+				for _, other := range next.Beam.Outbound {
+					if other.DropID == job.DropID {
+						total++
+						if other.State == "done" {
+							sent++
+						}
+					}
+				}
+				if total > 1 {
+					notice = fmt.Sprintf("Sent to %d of %d PCs.", sent, total)
+				} else {
+					notice = "Sent to " + job.PeerName + "."
+				}
+			case "refused":
+				notice, noticeBad = job.PeerName+" refused.", true
+			case "failed":
+				notice, noticeBad = "Could not send to "+job.PeerName+".", true
+			}
+		}
+		if notice != "" {
+			w.notice, w.noticeBad = notice, noticeBad
+		}
+	}
 	if receivedChanged || w.receivedIndex == nil || w.receivedIndexLen != len(next.Received) {
 		w.rebuildReceivedIndexLocked()
 		w.dropMissingReceivedPreviewsLocked()
 	}
 	w.reconcileReceivedSelectionLocked()
 	w.mu.Unlock()
+	if raiseOffer && w.hwnd != 0 {
+		go Activate()
+	}
 	w.ensureReceivedThumbs()
 	return dirty
 }
@@ -1319,6 +1391,9 @@ func sameSnapshot(a, b snapshot) bool {
 	if a.Drop != nil && *a.Drop != *b.Drop {
 		return false
 	}
+	if !reflect.DeepEqual(a.Beam, b.Beam) {
+		return false
+	}
 	if !reflect.DeepEqual(a.Received, b.Received) || !reflect.DeepEqual(a.Pairs, b.Pairs) {
 		return false
 	}
@@ -1341,6 +1416,7 @@ type dropStatus struct {
 	Done       bool
 	SentBytes  int64
 	TotalBytes int64
+	Summary    dropSummary
 	Connection connectionInfo
 	Expired    bool
 }
@@ -1393,6 +1469,7 @@ func (w *Window) pollDrop(client *http.Client, id string) bool {
 		w.send.done = status.Done
 		w.send.sent = status.SentBytes
 		w.send.total = status.TotalBytes
+		w.send.summary = status.Summary
 		if status.Connection.Phase != "" {
 			w.send.connection = status.Connection
 		}
@@ -1419,6 +1496,7 @@ func (w *Window) dropStatus(client *http.Client, id string) (dropStatus, bool) {
 		Done       bool           `json:"done"`
 		SentBytes  int64          `json:"sentBytes"`
 		TotalBytes int64          `json:"totalBytes"`
+		Summary    dropSummary    `json:"summary"`
 		Connection connectionInfo `json:"connection"`
 		Ok         bool           `json:"ok"`
 	}
@@ -1435,7 +1513,7 @@ func (w *Window) dropStatus(client *http.Client, id string) (dropStatus, bool) {
 	}
 	return dropStatus{Scanned: body.Scanned, Unlocked: body.Unlocked, Devices: body.Devices,
 		Claims: body.Claims, Done: body.Done, SentBytes: body.SentBytes, TotalBytes: body.TotalBytes,
-		Connection: body.Connection}, true
+		Summary: body.Summary, Connection: body.Connection}, true
 }
 
 // pollReceive keeps the receive code's state in the window.
@@ -1748,14 +1826,22 @@ func (w *Window) loadReceiveThumbs(id string, files []receiveFile) {
 }
 
 // writeParts copies the files into the multipart body on its own goroutine,
-// which is what lets the request start before the last byte is read.
-func writeParts(form *multipart.Writer, paths []string) error {
-	for _, path := range paths {
-		file, err := os.Open(path)
+// which is what lets the request start before the last byte is read. A file
+// from a folder sends its relative path first, so the receiver rebuilds the
+// tree instead of flattening it.
+func writeParts(form *multipart.Writer, items []dropItem) error {
+	for _, item := range items {
+		file, err := os.Open(item.Path)
 		if err != nil {
 			continue
 		}
-		part, err := form.CreateFormFile("file", filepath.Base(path))
+		if item.Rel != "" {
+			if err := form.WriteField("path", item.Rel); err != nil {
+				file.Close()
+				return err
+			}
+		}
+		part, err := form.CreateFormFile("file", filepath.Base(item.Path))
 		if err != nil {
 			file.Close()
 			return err
@@ -1902,11 +1988,11 @@ func (w *Window) delete(path string) {
 // upload sends the chosen files as one drop and returns its id. The body is
 // streamed from disk rather than built in memory, so a large batch starts
 // moving immediately and never doubles the RAM it needs.
-func (w *Window) upload(paths []string) (string, error) {
+func (w *Window) upload(items []dropItem) (string, error) {
 	reader, writer := io.Pipe()
 	form := multipart.NewWriter(writer)
 	go func() {
-		writer.CloseWithError(writeParts(form, paths))
+		writer.CloseWithError(writeParts(form, items))
 	}()
 
 	request, err := http.NewRequest(http.MethodPost, w.base+"/api/drop", reader)

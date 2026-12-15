@@ -65,6 +65,9 @@ func (s *Server) SetHotspot(controller hotspot.Controller) {
 func (s *Server) hotspotSnapshot() hotspot.Status {
 	s.hotspotMu.Lock()
 	status := s.hotspotState
+	if status.State == hotspot.On && s.directInviteCode != "" && s.directInviteSSID == status.SSID {
+		status.Invite = s.directInviteCode
+	}
 	controller := s.hotspotCtl
 	due := controller != nil && !s.hotspotRefreshing && time.Since(s.hotspotChecked) > 15*time.Second
 	if due {
@@ -115,6 +118,8 @@ func (s *Server) refreshHotspot(controller hotspot.Controller) {
 	// pointing at an address that no longer exists.
 	if next.State != hotspot.On {
 		s.clearDirectBase()
+		s.clearDirectInvite()
+		s.clearLinkPeers()
 	}
 }
 
@@ -201,6 +206,20 @@ func (s *Server) handleHotspotStart(w http.ResponseWriter, r *http.Request) {
 
 	s.setDirectBase(base)
 	status.Address = strings.TrimSpace(status.Address)
+	invite, inviteErr := hotspot.EncodeInvite(hotspot.Invite{
+		SSID: status.SSID, Password: status.Password, Host: status.Address, Port: port,
+	})
+	if inviteErr != nil {
+		_ = controller.Stop(context.Background())
+		s.clearDirectBase()
+		s.setHotspotState(hotspot.Status{Available: true, State: hotspot.Off})
+		writeJSON(w, http.StatusInternalServerError, map[string]any{
+			"ok":      false,
+			"error":   "Windows created a network without a usable link invite.",
+			"hotspot": s.hotspotSnapshot(),
+		})
+		return
+	}
 
 	// Windows exposes the address before the interface is ready to answer.
 	// Only call the link ready after a real connection to it succeeds, so the
@@ -227,6 +246,9 @@ func (s *Server) handleHotspotStart(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	s.setDirectInvite(status.SSID, invite)
+	status.Invite = invite
+	s.setHotspotState(status)
 	log.Printf("direct link on: %s (%s)", base, status.SSID)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,
@@ -259,6 +281,8 @@ func (s *Server) handleHotspotStop(w http.ResponseWriter, r *http.Request) {
 	next := hotspot.Status{Available: true, State: hotspot.Off}
 	s.setHotspotState(next)
 	s.clearDirectBase()
+	s.clearDirectInvite()
+	s.clearLinkPeers()
 	log.Printf("direct link off")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,

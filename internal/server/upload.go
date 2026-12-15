@@ -83,6 +83,7 @@ func (s *Server) receiveParts(w http.ResponseWriter, r *http.Request, dir string
 	reader := multipart.NewReader(body, params["boundary"])
 
 	var files []drops.File
+	pendingRel := ""
 	for {
 		part, err := reader.NextPart()
 		if errors.Is(err, io.EOF) {
@@ -96,6 +97,18 @@ func (s *Server) receiveParts(w http.ResponseWriter, r *http.Request, dir string
 			return nil, describeUploadError(err)
 		}
 
+		// A folder batch names each file's relative path in a `path` field
+		// before its bytes, the same wire form the phone folder picker uses.
+		if part.FormName() == "path" {
+			raw, readErr := io.ReadAll(io.LimitReader(part, 4096))
+			part.Close()
+			if readErr != nil {
+				return nil, describeUploadError(readErr)
+			}
+			pendingRel = string(raw)
+			continue
+		}
+
 		name := part.FileName()
 		if name == "" {
 			part.Close()
@@ -106,7 +119,9 @@ func (s *Server) receiveParts(w http.ResponseWriter, r *http.Request, dir string
 			return nil, errTooManyFiles
 		}
 
-		saved, err := s.saveInto(dir, part, name)
+		rel := pendingRel
+		pendingRel = ""
+		saved, err := s.saveIntoRel(dir, rel, part, name)
 		part.Close()
 		if err != nil {
 			var tooLarge *http.MaxBytesError
@@ -127,6 +142,7 @@ func (s *Server) receiveParts(w http.ResponseWriter, r *http.Request, dir string
 			PreviewType: saved.PreviewType,
 			Type:        saved.Type,
 			Size:        saved.Size,
+			Rel:         saved.Rel,
 		})
 	}
 

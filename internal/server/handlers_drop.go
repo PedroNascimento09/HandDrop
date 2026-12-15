@@ -89,6 +89,7 @@ func (s *Server) dropStatePayload() any {
 		"id":         drop.ID,
 		"url":        "/d/" + drop.ID,
 		"count":      len(drop.Files),
+		"summary":    summarizeDrop(drop.Files),
 		"expiresAt":  drop.ExpiresAt,
 		"scanned":    drop.Scanned,
 		"unlocked":   drop.Unlocked,
@@ -218,6 +219,7 @@ func (s *Server) handleDropStatus(w http.ResponseWriter, r *http.Request) {
 	payload["opened"] = drop.Opened
 	payload["claims"] = drop.Claims
 	payload["done"] = drop.Done
+	payload["summary"] = summarizeDrop(drop.Files)
 	payload["sentBytes"] = drop.SentBytes()
 	payload["totalBytes"] = drop.TotalBytes()
 	payload["connection"] = connection.DropWithDone(connection.Transport(drop.Transport), drop.Scanned, drop.Claims, drop.Done)
@@ -268,6 +270,7 @@ func (s *Server) handleDropState(w http.ResponseWriter, r *http.Request) {
 			"name":    file.Name,
 			"size":    file.Size,
 			"type":    file.Type,
+			"rel":     file.Rel,
 			"url":     original,
 			"preview": original + "&preview=1",
 		}
@@ -299,6 +302,66 @@ func (s *Server) handleDropState(w http.ResponseWriter, r *http.Request) {
 		"opened":     drop.Opened,
 		"expiresAt":  drop.ExpiresAt,
 	})
+}
+
+// dropSummary tells the window what kind of batch this is without sending
+// every file name on every poll: one photo, five photos and a video, one ZIP,
+// or a folder with its tree.
+type dropSummary struct {
+	Photos    int    `json:"photos"`
+	Videos    int    `json:"videos"`
+	Audio     int    `json:"audio"`
+	Documents int    `json:"documents"`
+	Archives  int    `json:"archives"`
+	Other     int    `json:"other"`
+	Folders   int    `json:"folders"`
+	Folder    string `json:"folder,omitempty"`
+}
+
+func summarizeDrop(files []drops.File) dropSummary {
+	var summary dropSummary
+	roots := make(map[string]bool)
+	for _, file := range files {
+		if file.Rel != "" {
+			root := strings.SplitN(filepath.ToSlash(file.Rel), "/", 2)[0]
+			if root != "" {
+				roots[root] = true
+			}
+		}
+		name := strings.ToLower(file.Name)
+		kind := strings.ToLower(file.Type)
+		ext := strings.ToLower(filepath.Ext(name))
+		switch {
+		case strings.HasPrefix(kind, "image/"), isOneOf(ext, ".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".heif", ".avif", ".bmp", ".tif", ".tiff"):
+			summary.Photos++
+		case strings.HasPrefix(kind, "video/"), isOneOf(ext, ".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v"):
+			summary.Videos++
+		case strings.HasPrefix(kind, "audio/"), isOneOf(ext, ".mp3", ".m4a", ".wav", ".flac", ".ogg", ".aac"):
+			summary.Audio++
+		case isOneOf(ext, ".zip", ".rar", ".7z", ".tar", ".gz", ".tgz", ".bz2", ".xz"):
+			summary.Archives++
+		case isOneOf(ext, ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".csv", ".md", ".rtf", ".odt", ".ods", ".odp", ".json", ".xml"):
+			summary.Documents++
+		default:
+			summary.Other++
+		}
+	}
+	summary.Folders = len(roots)
+	if len(roots) == 1 {
+		for root := range roots {
+			summary.Folder = root
+		}
+	}
+	return summary
+}
+
+func isOneOf(value string, options ...string) bool {
+	for _, option := range options {
+		if value == option {
+			return true
+		}
+	}
+	return false
 }
 
 // handleDropPhoto serves one photo from a multi-photo drop. The default is
@@ -389,6 +452,11 @@ func (s *Server) ensureDropZip(drop drops.Drop, target string) (err error) {
 		// a batch the phone asked to save whole.
 		sourcePath := entry.Path
 		name := storage.SafeBase(entry.Name)
+		if entry.Rel != "" {
+			if clean, relErr := storage.SafeRel(entry.Rel); relErr == nil {
+				name = filepath.ToSlash(clean)
+			}
+		}
 		if imageconv.IsHEIC(entry.Name) {
 			if full, _, ok := s.store.FullJPEGFor(entry.Path); ok {
 				sourcePath = full

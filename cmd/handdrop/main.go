@@ -21,6 +21,7 @@ import (
 
 	"github.com/PedroNascimento09/handdrop/internal/applog"
 	"github.com/PedroNascimento09/handdrop/internal/appui"
+	"github.com/PedroNascimento09/handdrop/internal/beam"
 	"github.com/PedroNascimento09/handdrop/internal/config"
 	"github.com/PedroNascimento09/handdrop/internal/discovery"
 	"github.com/PedroNascimento09/handdrop/internal/hotspot"
@@ -196,6 +197,20 @@ func runServe(args []string) {
 	windowURL := fmt.Sprintf("http://127.0.0.1:%d", actualPort)
 	handler := server.New(cfg, sess, store, trusted, pairs, baseURL)
 	handler.SetHotspot(hotspot.New())
+	// Nearby PCs are paired once and remembered in beam.json beside the
+	// config, so a restart does not ask for Accept again.
+	beamPath := ""
+	if path, err := config.Path(); err == nil {
+		beamPath = filepath.Join(filepath.Dir(path), "beam.json")
+	}
+	if beamStore, err := beam.Open(beamPath, time.Duration(cfg.RememberDays)*24*time.Hour); err != nil {
+		log.Printf("beam pairings: %v", err)
+	} else {
+		handler.SetBeamStore(beamStore)
+	}
+	handler.SetPeerFinder(func() ([]discovery.Service, error) {
+		return discovery.Find(2500*time.Millisecond, "")
+	})
 	defer handler.Close()
 
 	srv := &http.Server{
@@ -223,6 +238,8 @@ func runServe(args []string) {
 		}
 	}()
 
+	go handler.WatchPeers(ctx)
+
 	if native.Available() {
 		if err := native.Start(native.Options{
 			BaseURL:       baseURL,
@@ -247,6 +264,8 @@ func runServe(args []string) {
 			Name:    cfg.DeviceName,
 			Port:    actualPort,
 			Version: server.Version,
+			ID:      handler.BeamID(),
+			Beam:    true,
 		})
 		if err != nil {
 			discoveryNote = discovery.Note(err)
@@ -298,6 +317,8 @@ func runServe(args []string) {
 			Name:    cfg.DeviceName,
 			Port:    actualPort,
 			Version: server.Version,
+			ID:      handler.BeamID(),
+			Beam:    true,
 		})
 		if err != nil {
 			note := discovery.Note(err)

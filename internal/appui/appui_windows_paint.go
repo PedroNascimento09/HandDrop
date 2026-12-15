@@ -397,6 +397,18 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 	updateState := w.updateState
 	hotspotPrompt := w.hotspotPrompt
 	hotspotQR := w.hotspotQR
+	beamOffer := firstPendingOffer(state.Beam)
+	beamBusy := w.beamBusy
+	beamPicker := w.beamPicker
+	beamLink := w.beamLink
+	beamPickPage := w.beamPickPage
+	var beamPicked map[string]bool
+	if len(w.beamPick) > 0 {
+		beamPicked = make(map[string]bool, len(w.beamPick))
+		for id, on := range w.beamPick {
+			beamPicked[id] = on
+		}
+	}
 	w.hits = w.hits[:0]
 	w.regions = nil
 	w.lastZoom = zoom
@@ -465,6 +477,15 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 	}
 	if view == paneSettings && pinEditing {
 		w.pinDialog(dc, designW, designH, pin, pinInvalid)
+	}
+	if beamOffer != nil && !updatePrompt && !hotspotPrompt && !(view == paneSettings && pinEditing) {
+		w.beamOfferDialog(dc, designW, designH, *beamOffer, beamBusy, state.ReceiveFolder)
+	}
+	if beamPicker && beamOffer == nil && !updatePrompt && !hotspotPrompt && !(view == paneSettings && pinEditing) {
+		w.beamPickerDialog(dc, designW, designH, state.Beam.Peers, beamPicked, beamPickPage)
+	}
+	if beamLink && beamOffer == nil && !beamPicker && !updatePrompt && !hotspotPrompt && !(view == paneSettings && pinEditing) {
+		w.beamLinkDialog(dc, designW, designH, state, busy)
 	}
 	if toast != "" {
 		w.toastCard(dc, toast, designW, designH)

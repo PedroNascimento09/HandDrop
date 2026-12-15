@@ -74,3 +74,37 @@ func TestIsHandDropSSIDRecognisesOnlyItsOwnNetworks(t *testing.T) {
 		}
 	}
 }
+
+func TestInviteRoundTripsAndRejectsJunk(t *testing.T) {
+	invite, err := EncodeInvite(Invite{
+		SSID: "HandDrop-ABC123", Password: "JuniperLake482", Host: "192.168.137.1", Port: 8778,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := DecodeInvite("  " + invite + "\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if decoded.SSID != "HandDrop-ABC123" || decoded.Password != "JuniperLake482" ||
+		decoded.Host != "192.168.137.1" || decoded.Port != 8778 {
+		t.Fatalf("invite decoded to %+v", decoded)
+	}
+	for _, bad := range []string{
+		"",
+		"hello",
+		"HDB1|HandDrop-ABC123|short|192.168.137.1|8778",
+		"HDB1|OtherNetwork|JuniperLake482|192.168.137.1|8778",
+		"HDB1|HandDrop-ABC123|JuniperLake482|not-an-ip|8778",
+		"HDB1|HandDrop-ABC123|JuniperLake482|192.168.137.1|99999",
+		"HDB1|HandDrop-ABC123|JuniperLake482|192.168.137.1",
+		"HDB1|HandDrop-ABC123|bad|pipe|192.168.137.1|8778",
+	} {
+		if _, err := DecodeInvite(bad); err == nil {
+			t.Fatalf("DecodeInvite(%q) accepted junk", bad)
+		}
+	}
+	if _, err := EncodeInvite(Invite{SSID: "HomeWiFi", Password: "JuniperLake482", Host: "192.168.137.1", Port: 8778}); err == nil {
+		t.Fatal("EncodeInvite accepted a network HandDrop did not create")
+	}
+}

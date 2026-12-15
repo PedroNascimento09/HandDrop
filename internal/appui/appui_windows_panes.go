@@ -143,10 +143,22 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, pause pauseStat
 		card := rect{cardLeft, top + 30, cardLeft + cardWidth, top + 30 + cardHeight}
 		w.dropCard(hdc, card)
 
-		// The alternate route and the shortcut share one quiet line under the
-		// sheet instead of being lost between it and the list.
-		w.textButton(hdc, "hotspot:open", rect{card.left, card.bottom + 16, card.left + 236, card.bottom + 42},
-			"No shared Wi-Fi? Direct link")
+		// One line under the sheet offers the other destinations: a nearby
+		// HandDrop PC on the left, the direct link on the right. The shortcut
+		// keeps its own quiet line below.
+		directLabel := "Direct link"
+		directWide := textWidth(hdc, directLabel, w.fonts.smallBold)
+		directLeft := card.right - directWide
+		w.textButton(hdc, "hotspot:open", rect{directLeft, card.bottom + 14, card.right, card.bottom + 40}, directLabel)
+		beamLabel := "Different Wi-Fi? Beam link"
+		beamWide := textWidth(hdc, beamLabel, w.fonts.smallBold)
+		beamLeft := directLeft - 20 - beamWide
+		if beamLeft > card.left+120 {
+			w.textButton(hdc, "beam:link:open", rect{beamLeft, card.bottom + 14, beamLeft + beamWide, card.bottom + 40}, beamLabel)
+		}
+		if row := (rect{card.left, card.bottom + 13, beamLeft - 24, card.bottom + 41}); row.right-row.left > 80 {
+			w.nearbyRow(hdc, row, state)
+		}
 		w.hotkeyLine(hdc, rect{card.left, card.bottom + 50, card.right, card.bottom + 74}, state.Hotkey)
 
 		w.arrivals(hdc, rect{box.left, card.bottom + 96, box.right, box.bottom - shift}, state)
@@ -157,8 +169,9 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, pause pauseStat
 	// and a way out. The window chrome stays; the pane does not compete with
 	// the thing the phone has to look at.
 	const pad = int32(28)
+	const beamRow int32 = 44
 	cardWidth := qrSide + pad*2
-	cardHeight := qrSide + pad*2 + 96
+	cardHeight := qrSide + pad*2 + 96 + beamRow
 	left := box.left + (total-cardWidth)/2
 	top := box.top + (box.bottom-box.top-cardHeight)/2
 	if left < box.left {
@@ -173,6 +186,18 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, pause pauseStat
 	drawText(hdc, "SCAN WITH YOUR PHONE",
 		rect{card.left + pad, card.top + 18, card.right - pad - 24, card.top + 36},
 		w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
+	// What the batch carries, right on the header line: one photo, five
+	// photos and a video, a ZIP, or a whole folder.
+	if composition := describeSummary(drop.summary); composition != "" {
+		headerWide := textWidth(hdc, "SCAN WITH YOUR PHONE", w.fonts.monoBold)
+		room := (card.right - pad) - (card.left + pad + headerWide) - 8
+		fitted := fitText(hdc, composition, w.fonts.small, room)
+		if fitted != "" {
+			wide := textWidth(hdc, fitted, w.fonts.small)
+			drawText(hdc, fitted, rect{card.right - pad - wide, card.top + 18, card.right - pad, card.top + 36},
+				w.fonts.small, muted, dtSingleLine|dtVCenter|dtNoPrefix)
+		}
+	}
 
 	code4 := rect{card.left + pad, card.top + pad + 28, card.left + pad + qrSide, card.top + pad + 28 + qrSide}
 	if code != nil {
@@ -198,6 +223,9 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, pause pauseStat
 	// a maximised window, and the same click brings the window back.
 	w.hit("win:max", code4)
 	w.connectionStrip(hdc, rect{card.left + pad, code4.bottom + 12, card.right - pad, code4.bottom + 60}, view)
+	// The other destination lives on the same card: a nearby PC, or the
+	// state of a PC send already in progress.
+	w.dropBeamRow(hdc, rect{card.left + pad, code4.bottom + 64, card.right - pad, code4.bottom + 92}, state, drop)
 	drawText(hdc, hint, rect{card.left + pad, card.bottom - 30, card.right - pad, card.bottom - 10},
 		w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtEndEllipse|dtNoPrefix)
 
@@ -234,7 +262,7 @@ func crossMark(hdc uintptr, box rect, color uintptr, width int32) {
 
 func (w *Window) pickHeader(hdc uintptr, box rect) {
 	fill(hdc, rect{box.left, box.top + 7, box.left + 22, box.top + 9}, accent)
-	drawText(hdc, "Files for your phone", rect{box.left + 30, box.top, box.left + 250, box.top + 20},
+	drawText(hdc, "Files for your phone or another PC", rect{box.left + 30, box.top, box.left + 290, box.top + 20},
 		w.fonts.smallBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
 
 	meta := "Any file · up to 2 GB"
@@ -293,7 +321,7 @@ func (w *Window) dropCard(hdc uintptr, box rect) {
 		{".", w.fonts.display, accent},
 	})
 
-	drawText(hdc, "Click anywhere in this box, or drop a selection in.",
+	drawText(hdc, "Click anywhere in this box, or drop files or a folder in.",
 		rect{box.left + 24, top + 142, box.right - 24, top + 166}, w.fonts.small, muted,
 		dtSingleLine|dtVCenter|dtCenter|dtEndEllipse|dtNoPrefix)
 
@@ -861,17 +889,35 @@ func (w *Window) arrivals(hdc uintptr, box rect, state snapshot) {
 			} else if failed[i] {
 				drawReceivedFailure(hdc, tile)
 			} else {
-				drawText(hdc, "IMG", rect{tile.left + 1, tile.top, tile.right - 1, tile.bottom}, w.fonts.mono, muted,
+				tileLabel := "FILE"
+				switch classifyName(item.Name, item.Type) {
+				case "photo":
+					tileLabel = "IMG"
+				case "video":
+					tileLabel = "VID"
+				case "audio":
+					tileLabel = "AUD"
+				case "archive":
+					tileLabel = "ZIP"
+				default:
+					if dot := strings.LastIndex(item.Name, "."); dot >= 0 && len(item.Name)-dot-1 >= 1 && len(item.Name)-dot-1 <= 4 {
+						tileLabel = strings.ToUpper(item.Name[dot+1:])
+					}
+				}
+				drawText(hdc, tileLabel, rect{tile.left + 1, tile.top, tile.right - 1, tile.bottom}, w.fonts.mono, muted,
 					dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 			}
 
 			actionRight := box.right - 20
-			for _, action := range []struct {
-				id, label string
-			}{
-				{"received:reveal:" + item.ID, "Reveal"},
-				{"received:open:" + item.ID, "Open"},
-			} {
+			actions := make([]struct{ id, label string }, 0, 3)
+			if classifyName(item.Name, item.Type) == "video" {
+				actions = append(actions, struct{ id, label string }{"received:preview:" + item.ID, "Preview"})
+			}
+			actions = append(actions,
+				struct{ id, label string }{"received:reveal:" + item.ID, "Reveal"},
+				struct{ id, label string }{"received:open:" + item.ID, "Open"},
+			)
+			for _, action := range actions {
 				label := action.label
 				wide := textWidth(hdc, label, w.fonts.smallBold)
 				rectBox := rect{actionRight - wide, rowTop + 5, actionRight, rowTop + 25}

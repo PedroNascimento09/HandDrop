@@ -22,6 +22,11 @@ type Service struct {
 	PIN     string
 	Version string
 	URL     string
+	// ID is the PC's stable beam identity and Beam marks a build that can
+	// receive a direct PC-to-PC batch. Both are optional; older builds omit
+	// them and still advertise the same service.
+	ID   string
+	Beam bool
 }
 
 type Advertiser struct {
@@ -46,6 +51,12 @@ func Advertise(info Service) (*Advertiser, error) {
 	text := []string{
 		"name=" + info.Name,
 		"version=" + info.Version,
+	}
+	if info.ID != "" {
+		text = append(text, "id="+info.ID)
+	}
+	if info.Beam {
+		text = append(text, "beam=1")
 	}
 
 	server, err := zeroconf.Register(info.Name, ServiceType, "local.", info.Port, text, nil)
@@ -226,6 +237,10 @@ func toService(entry *zeroconf.ServiceEntry) Service {
 			service.Version = value
 		case "url":
 			service.URL = value
+		case "id":
+			service.ID = value
+		case "beam":
+			service.Beam = value == "1"
 		case "name":
 			if service.Name == "" {
 				service.Name = value

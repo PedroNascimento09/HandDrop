@@ -111,6 +111,7 @@ const (
 	cfDIB       = 8
 	cfDIBV5     = 17
 	cfHDrop     = 15
+	cfUnicode   = 13
 
 	// Clipboard writing and the PC's receive confirmation.
 	gmemMoveable    = 0x0002
@@ -2767,4 +2768,62 @@ func copyTo(target []uint16, value string) {
 		encoded = encoded[:len(target)]
 	}
 	copy(target[:], encoded)
+}
+
+// ClipboardText returns the clipboard's plain Unicode text, or "" when the
+// clipboard holds something else. Appui uses it to paste a Beam invite.
+func ClipboardText() (string, error) {
+	if opened, _, _ := procOpenClipboard.Call(0); opened == 0 {
+		return "", errors.New("clipboard is busy")
+	}
+	defer procCloseClipboard.Call()
+	if available, _, _ := procIsFormatAvailable.Call(cfUnicode); available == 0 {
+		return "", nil
+	}
+	handle, _, _ := procGetClipboardData.Call(cfUnicode)
+	if handle == 0 {
+		return "", nil
+	}
+	pointer, _, _ := procGlobalLock.Call(handle)
+	if pointer == 0 {
+		return "", errors.New("clipboard is busy")
+	}
+	defer procGlobalUnlock.Call(handle)
+	size, _, _ := procGlobalSize.Call(handle)
+	if size < 2 {
+		return "", nil
+	}
+	raw := clipboardBytes(pointer, int(size))
+	units := make([]uint16, 0, len(raw)/2)
+	for i := 0; i+1 < len(raw); i += 2 {
+		unit := uint16(raw[i]) | uint16(raw[i+1])<<8
+		if unit == 0 {
+			break
+		}
+		units = append(units, unit)
+	}
+	return syscall.UTF16ToString(units), nil
+}
+
+// SetClipboardText puts one plain Unicode string on the clipboard.
+func SetClipboardText(text string) error {
+	if text == "" {
+		return errors.New("nothing to copy")
+	}
+	units, err := syscall.UTF16FromString(text)
+	if err != nil {
+		return errors.New("that text cannot be copied")
+	}
+	data := make([]byte, 0, len(units)*2)
+	for _, unit := range units {
+		data = append(data, byte(unit), byte(unit>>8))
+	}
+	if !openClipboardForWrite() {
+		return errors.New("clipboard is busy")
+	}
+	defer procCloseClipboard.Call()
+	if ok, _, _ := procEmptyClipboard.Call(); ok == 0 {
+		return errors.New("could not clear the clipboard")
+	}
+	return setClipboardBytes(cfUnicode, data)
 }

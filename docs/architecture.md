@@ -40,6 +40,7 @@ pane itself. The browser is only the phone's side of the hand-off.
 | `internal/storage` | Streaming writes, preview thumbnails, magic byte detection, duplicate hashing |
 | `internal/netif` | Chooses a private IPv4 address and ignores virtual adapters |
 | `internal/hotspot` | Windows Mobile Hotspot lifecycle, random WPA2 credentials and the Wi-Fi QR payload |
+| `internal/beam` | PC-to-PC offers in memory and hashed pairings in `beam.json`; see [PC to PC](pc-to-pc.md) |
 | `internal/connection` | Transport-independent phases (`waiting`, `connected`, `transferring`, `ready`, `handoff`, `done`) |
 | `internal/qr` | PNG encoding and the terminal ASCII code |
 | `internal/imageconv` | HEIC to JPEG, container and EXIF orientation |
@@ -135,6 +136,8 @@ reachable from a phone page. `POST /api/hotspot/stop`, app shutdown, or a
 detected external stop restores the last LAN URL. Requests from the hotspot
 subnet are tagged `hotspot` in their drop/receive state, so the window says
 **CONNECTED · HANDDROP HOTSPOT** instead of mislabelling them as LAN. Start does not answer until the direct address accepts a TCP connection, so a QR is never painted for an interface that is still coming up. A `HandDrop-*` network from a previous run is reported as stale: `Start` stops it before creating a fresh one, and `Stop` can take it down even though the current process does not own it.
+
+**PC to PC (Beam).** Two HandDrop PCs on the same network see each other over mDNS (`beam=1` plus a stable id). The Send tab posts to `POST /api/beam`; the sender offers metadata to `POST /api/beam/offer`, waits for Accept unless already paired, then streams the originals as one multipart body to `POST /api/beam/offer/{id}/files` — no ZIP on the wire. The receiver places them with the same folder, ZIP preference and duplicate check as a phone batch. Across different Wi-Fi networks, a **Beam link** reuses the Windows hotspot: the host copies an `HDB1|…` invite, the other PC joins the private Wi-Fi, registers at `POST /api/beam/join`, and then uses the same Beam paths. Full detail in [docs/pc-to-pc.md](pc-to-pc.md).
 
 **A receive code for the PC.** The Receive tab's **Generate a code**, the tray icon
 and `Ctrl+Shift+R` post to `POST /api/receive` over loopback. The server

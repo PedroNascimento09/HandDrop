@@ -72,15 +72,15 @@ func (w *Window) dropped(drop syscall.Handle) {
 // acceptFiles is the one entrance for files that arrive without a dialog:
 // Explorer's drop on the window and a drop on the tray icon land here.
 func (w *Window) acceptFiles(paths []string) {
-	// Explorer gives us folders as readily as files; expandPaths is what makes
-	// a dropped folder a batch instead of an upload error.
-	files := expandPaths(paths)
-	if len(files) == 0 {
+	// Explorer gives us folders as readily as files; expandItems is what makes
+	// a dropped folder a batch instead of an upload error, and keeps its tree.
+	items := expandItems(paths)
+	if len(items) == 0 {
 		w.setNotice("Nothing to send in that drop.")
 		w.repaint()
 		return
 	}
-	go w.deliver(files)
+	go w.deliver(items)
 }
 
 // AcceptFiles hands a drop from another surface of the app, such as the tray

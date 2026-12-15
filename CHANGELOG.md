@@ -5,6 +5,44 @@ semantic versioning.
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-15
+
+### Added
+
+- **PC to PC (Beam).** Two HandDrop PCs on the same network see each other by
+  name over mDNS. Drop files in Send and click a nearby PC — done. The first
+  contact asks for one Accept on the receiving PC; accepting pairs the two
+  PCs (128-bit token, stored as a SHA-256 hash), so every later send needs no
+  click, even after both apps restart.
+- **Send to several PCs at once.** Choose… ticks one or many nearby PCs; each
+  PC gets its own independent job and its own Accept, so one refusal never
+  stops the rest. Two PCs with the same name stay distinguishable by address.
+- **Folders keep their shape PC to PC.** Dropping a folder walks it and sends
+  each file with its relative path; the receiver rebuilds the tree in its own
+  folder, under the same ZIP preference and duplicate check as a phone batch.
+- **Beam link across different Wi-Fi networks.** One Windows PC starts a
+  private HandDrop network and copies one invite code (`HDB1|…`); the other PC
+  pastes it, joins the Wi-Fi, registers with the host, and appears in Send as
+  a normal chip. Several PCs can join one link (up to 32). Joining never saves
+  anything by itself: the host validates the invite against its live hotspot,
+  and the usual Accept and pairing rules still apply. No cloud, no relay.
+- **Received video preview.** A received video gets a Preview action that
+  opens the loopback viewer (`/view`): scrubber, carousel across the batch,
+  fullscreen, and the original Download / Open in player / Show in folder.
+  The viewer streams the original with HTTP Range — nothing is re-encoded.
+- **Every content kind says what it is.** Live batches and incoming offers
+  name their composition ("5 photos · 1 video", "Folder “Trip” · 12 photos");
+  received tiles are labelled IMG / VID / AUD / ZIP by kind.
+
+### Fixed
+
+- **The updater accepts the newest release even when its version number is
+  lower.** The newest published release by date is offered, not the highest
+  version number, so a lower-numbered newer build is never skipped.
+- **Faster file copies.** Uploads and PC-to-PC sends stream through a larger
+  buffer, so a transfer is bounded by the network, not by copy calls.
+
+
 ## [0.1.4] - 2026-12-02
 
 ### Added

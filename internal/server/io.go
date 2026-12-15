@@ -17,6 +17,16 @@ import (
 	"github.com/PedroNascimento09/handdrop/internal/storage"
 )
 
+// copyBufferSize is the streaming copy buffer for file bytes: large enough
+// that a Wi-Fi transfer is bounded by the network, not by syscalls, small
+// enough that several concurrent uploads stay cheap in memory.
+const copyBufferSize = 256 << 10
+
+func copyStream(dst io.Writer, src io.Reader) (int64, error) {
+	buf := make([]byte, copyBufferSize)
+	return io.CopyBuffer(dst, src, buf)
+}
+
 func (s *Server) saveShared(source io.Reader, original string) (session.File, error) {
 	return s.saveInto(s.tempDir, source, original)
 }
@@ -24,13 +34,35 @@ func (s *Server) saveShared(source io.Reader, original string) (session.File, er
 // saveInto writes one uploaded file into dir, never trusting the client's
 // name and never letting two parts overwrite each other.
 func (s *Server) saveInto(dir string, source io.Reader, original string) (session.File, error) {
+	return s.saveIntoRel(dir, "", source, original)
+}
+
+// saveIntoRel is saveInto with an optional folder-relative path. The path is
+// validated first and the file lands under that subfolder of dir, so a folder
+// sent from another PC keeps its shape.
+func (s *Server) saveIntoRel(dir, rel string, source io.Reader, original string) (session.File, error) {
 	s.mu.Lock()
 	s.counter++
 	index := s.counter
 	s.mu.Unlock()
 
 	name := storage.SafeBase(original)
-	tmp, err := os.CreateTemp(dir, ".part-*")
+	targetDir := dir
+	cleanRel := ""
+	if strings.TrimSpace(rel) != "" {
+		if clean, err := storage.SafeRel(rel); err == nil {
+			cleanRel = clean
+			targetDir = filepath.Join(dir, filepath.Dir(clean))
+			if filepath.Dir(clean) == "." {
+				targetDir = dir
+			}
+			if err := os.MkdirAll(targetDir, 0o700); err != nil {
+				return session.File{}, err
+			}
+			name = storage.SafeBase(filepath.Base(clean))
+		}
+	}
+	tmp, err := os.CreateTemp(targetDir, ".part-*")
 	if err != nil {
 		return session.File{}, err
 	}
@@ -40,7 +72,7 @@ func (s *Server) saveInto(dir string, source io.Reader, original string) (sessio
 		os.Remove(tmpName)
 	}
 
-	size, err := io.Copy(tmp, source)
+	size, err := copyStream(tmp, source)
 	if err != nil {
 		cleanup()
 		return session.File{}, err
@@ -60,15 +92,15 @@ func (s *Server) saveInto(dir string, source io.Reader, original string) (sessio
 
 	ext := filepath.Ext(name)
 	base := strings.TrimSuffix(name, ext)
-	final := filepath.Join(dir, name)
+	final := filepath.Join(targetDir, name)
 	if _, err := os.Stat(final); err == nil {
-		final = filepath.Join(dir, base+"-"+strconv.Itoa(index)+ext)
+		final = filepath.Join(targetDir, base+"-"+strconv.Itoa(index)+ext)
 	}
 	for attempt := 0; attempt < 100; attempt++ {
 		if _, err := os.Stat(final); os.IsNotExist(err) {
 			break
 		}
-		final = filepath.Join(dir, base+"-"+strconv.Itoa(index+attempt+1)+ext)
+		final = filepath.Join(targetDir, base+"-"+strconv.Itoa(index+attempt+1)+ext)
 	}
 	if _, err := os.Stat(final); err == nil {
 		os.Remove(tmpName)
@@ -85,6 +117,7 @@ func (s *Server) saveInto(dir string, source io.Reader, original string) (sessio
 		Path: final,
 		Size: size,
 		Type: storage.ContentTypeFor(final),
+		Rel:  cleanRel,
 		At:   time.Now(),
 	}, nil
 }
