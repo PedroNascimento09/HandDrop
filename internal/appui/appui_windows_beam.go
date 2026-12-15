@@ -782,6 +782,24 @@ func (w *Window) confirmBeamPick() {
 	w.chooseFiles()
 }
 
+// beamPeerAt names the nearby PC whose chip is under a design-unit point, so
+// a file drop over that chip can address the batch to it without a click.
+func (w *Window) beamPeerAt(x, y int32) string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	id := hoveredID(w.hits, x, y)
+	if !strings.HasPrefix(id, "beam:peer:") {
+		return ""
+	}
+	peerID := strings.TrimPrefix(id, "beam:peer:")
+	for _, peer := range w.state.Beam.Peers {
+		if peer.ID == peerID {
+			return peerID
+		}
+	}
+	return ""
+}
+
 // startBeamToPeer is the one click on a quick peer chip. With an open drop it
 // beams at once; without one it remembers the PC and opens the picker, so
 // choosing the files sends them there directly.

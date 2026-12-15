@@ -432,3 +432,20 @@ func TestBeamLinkDialogTalksBothSides(t *testing.T) {
 		}
 	}
 }
+
+// Dropping files on a nearby PC chip picks that PC for the new batch without
+// a second click; a drop anywhere else leaves the target empty.
+func TestDropOnPeerChipPicksThatPC(t *testing.T) {
+	w := beamProofWindow(paneSend, false)
+	proofFrame(t, w, 1000, 680, 1)
+	dump := w.layoutSnapshot()
+	box := dumpHotspot(t, dump, "beam:peer:pc-office")
+	center := func(b rect) (int32, int32) { return (b.left + b.right) / 2, (b.top + b.bottom) / 2 }
+	x, y := center(box)
+	if got := w.beamPeerAt(x, y); got != "pc-office" {
+		t.Fatalf("drop on the Office Desktop chip picked %q, want pc-office", got)
+	}
+	if got := w.beamPeerAt(8, 8); got != "" {
+		t.Fatalf("drop on empty space picked %q, want no PC", got)
+	}
+}

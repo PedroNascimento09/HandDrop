@@ -12,8 +12,14 @@ var (
 	procDragAcceptFiles = shell32.NewProc("DragAcceptFiles")
 	procDragQueryFileW  = shell32.NewProc("DragQueryFileW")
 	procDragFinish      = shell32.NewProc("DragFinish")
+	procDragQueryPoint  = shell32.NewProc("DragQueryPoint")
 	procSetCursor       = user32.NewProc("SetCursor")
 )
+
+// dropPoint receives the client point of the drop in physical pixels.
+type dropPoint struct {
+	X, Y int32
+}
 
 // point tracks which button the pointer is over, so the window can show a
 // hand cursor and a lighter button, like every other desktop app.
@@ -53,7 +59,14 @@ func hoveredID(hits []hotspot, x, y int32) string {
 }
 
 // dropped takes the files Explorer handed over and sends them as one drop.
+// When the pointer let go over a nearby PC chip in Send, the batch goes
+// straight to that PC instead of waiting for a second click.
 func (w *Window) dropped(drop syscall.Handle) {
+	var point dropPoint
+	procDragQueryPoint.Call(uintptr(drop), uintptr(unsafe.Pointer(&point)))
+	zoom := w.clientZoom()
+	peerID := w.beamPeerAt(designPixels(point.X, zoom), designPixels(point.Y, zoom))
+
 	count, _, _ := procDragQueryFileW.Call(uintptr(drop), ^uintptr(0), 0, 0)
 	paths := make([]string, 0, count)
 	for i := uintptr(0); i < count; i++ {
@@ -66,12 +79,19 @@ func (w *Window) dropped(drop syscall.Handle) {
 		paths = append(paths, syscall.UTF16ToString(buffer))
 	}
 	procDragFinish.Call(uintptr(drop))
-	w.acceptFiles(paths)
+	w.acceptFilesFor(paths, peerID)
 }
 
 // acceptFiles is the one entrance for files that arrive without a dialog:
 // Explorer's drop on the window and a drop on the tray icon land here.
 func (w *Window) acceptFiles(paths []string) {
+	w.acceptFilesFor(paths, "")
+}
+
+// acceptFilesFor is acceptFiles with an optional nearby PC already chosen:
+// a drop on that PC's chip addresses the new batch to it, so the files are
+// on their way as soon as the upload finishes.
+func (w *Window) acceptFilesFor(paths []string, peerID string) {
 	// Explorer gives us folders as readily as files; expandItems is what makes
 	// a dropped folder a batch instead of an upload error, and keeps its tree.
 	items := expandItems(paths)
@@ -79,6 +99,16 @@ func (w *Window) acceptFiles(paths []string) {
 		w.setNotice("Nothing to send in that drop.")
 		w.repaint()
 		return
+	}
+	if peerID != "" {
+		w.mu.Lock()
+		for _, peer := range w.state.Beam.Peers {
+			if peer.ID == peerID {
+				w.beamTargets = []peerInfo{peer}
+				break
+			}
+		}
+		w.mu.Unlock()
 	}
 	go w.deliver(items)
 }
