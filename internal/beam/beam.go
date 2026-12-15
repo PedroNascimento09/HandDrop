@@ -29,6 +29,9 @@ const (
 	StateRefused  = "refused"
 	StateDone     = "done"
 	StateFailed   = "failed"
+	// StateUploading means accepted bytes are arriving file by file; the
+	// sender can keep resuming until the offer is finished.
+	StateUploading = "uploading"
 )
 
 const (
@@ -290,7 +293,7 @@ func (s *Store) Authorize(id, secret string) (Offer, bool) {
 	now := time.Now()
 	s.expireLocked(now)
 	offer, ok := s.offers[id]
-	if !ok || offer.State != StateAccepted {
+	if !ok || (offer.State != StateAccepted && offer.State != StateUploading) {
 		return Offer{}, false
 	}
 	if subtle.ConstantTimeCompare([]byte(offer.secret), []byte(secret)) != 1 {

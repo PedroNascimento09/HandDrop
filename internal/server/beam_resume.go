@@ -1,0 +1,366 @@
+// Resumable Beam uploads: one file per request, kept as a partial on the
+// receiving PC, so a Wi-Fi drop mid-file continues from the byte already
+// received instead of starting the batch again.
+
+package server
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path"
+	"path/filepath"
+	"strconv"
+	"time"
+
+	"github.com/PedroNascimento09/handdrop/internal/beam"
+	"github.com/PedroNascimento09/handdrop/internal/session"
+	"github.com/PedroNascimento09/handdrop/internal/storage"
+)
+
+const beamUploadAttempts = 8
+
+// beamTransferClient is the one client for Beam uploads. A large file can
+// take hours over slow Wi-Fi, so only connection setup has a timeout.
+var beamTransferClient = &http.Client{Transport: &http.Transport{
+	DialContext:           (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
+	ResponseHeaderTimeout: 2 * time.Hour,
+}}
+
+// beamRetryPause backs off gently: quick after a hiccup, never longer than
+// three seconds between attempts.
+func beamRetryPause(attempt int) time.Duration {
+	pause := time.Duration(attempt) * 300 * time.Millisecond
+	if pause > 3*time.Second {
+		pause = 3 * time.Second
+	}
+	return pause
+}
+
+func (s *Server) beamStage(id string) string {
+	return filepath.Join(s.tempDir, "beam", id)
+}
+
+// beamPartPath is where one file of an offer waits until every file is whole.
+// It lives under the offer's stage folder, so the existing cleanup paths keep
+// working and a restart of the offer never touches another offer's bytes.
+func (s *Server) beamPartPath(id string, index int) string {
+	return filepath.Join(s.beamStage(id), "parts", strconv.Itoa(index)+".part")
+}
+
+func (s *Server) beamPartReceived(id string, offer beam.Offer, index int) int64 {
+	info, err := os.Stat(s.beamPartPath(id, index))
+	if err != nil || !info.Mode().IsRegular() {
+		return 0
+	}
+	size := info.Size()
+	if expected := offer.Files[index].Size; size > expected {
+		size = expected
+	}
+	return size
+}
+
+// handleBeamFilePart takes the bytes of one file, starting at ?offset=. A
+// second call with the offset the receiver reports continues the same partial;
+// an interrupted call keeps what arrived and answers with how much is on disk.
+func (s *Server) handleBeamFilePart(w http.ResponseWriter, r *http.Request) {
+	if s.pauseRefuses(w) {
+		return
+	}
+	id := path.Base(r.PathValue("id"))
+	index, err := strconv.Atoi(r.PathValue("index"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid file index"})
+		return
+	}
+
+	s.tempMu.RLock()
+	defer s.tempMu.RUnlock()
+
+	offer, ok := s.beam.Authorize(id, r.Header.Get("X-Beam-Token"))
+	if !ok {
+		writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "not accepted"})
+		return
+	}
+	if index < 0 || index >= len(offer.Files) {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid file index"})
+		return
+	}
+	expected := offer.Files[index].Size
+	if expected <= 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "empty file"})
+		return
+	}
+	s.beam.SetState(id, beam.StateUploading)
+
+	offset, _ := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 64)
+	if offset < 0 {
+		offset = 0
+	}
+	part := s.beamPartPath(id, index)
+	if err := os.MkdirAll(filepath.Dir(part), 0o700); err != nil {
+		writeUploadFailure(w, err, true)
+		return
+	}
+	current := int64(0)
+	if info, statErr := os.Stat(part); statErr == nil {
+		current = info.Size()
+	}
+	if offset != current {
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"ok": false, "error": "offset mismatch", "received": current, "retryable": true,
+		})
+		return
+	}
+	if offset == expected {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "received": expected, "complete": true})
+		return
+	}
+
+	file, err := os.OpenFile(part, os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		writeUploadFailure(w, err, true)
+		return
+	}
+	if err := file.Truncate(offset); err != nil {
+		file.Close()
+		writeUploadFailure(w, err, true)
+		return
+	}
+	if _, err := file.Seek(offset, io.SeekStart); err != nil {
+		file.Close()
+		writeUploadFailure(w, err, true)
+		return
+	}
+	remaining := expected - offset
+	written, copyErr := copyStream(file, io.LimitReader(r.Body, remaining))
+	closeErr := file.Close()
+	got := offset + written
+	if copyErr != nil || closeErr != nil || written != remaining {
+		// Keep the partial: the next request resumes from "received".
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"ok": false, "error": "upload interrupted", "received": got, "retryable": true,
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "received": got, "complete": true})
+}
+
+// handleBeamProgress tells the sender how many bytes of each file are already
+// on disk, so a retry asks for the exact remaining range.
+func (s *Server) handleBeamProgress(w http.ResponseWriter, r *http.Request) {
+	id := path.Base(r.PathValue("id"))
+	s.tempMu.RLock()
+	defer s.tempMu.RUnlock()
+	offer, ok := s.beam.Authorize(id, r.Header.Get("X-Beam-Token"))
+	if !ok {
+		writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "not accepted"})
+		return
+	}
+	received := make([]int64, len(offer.Files))
+	for i := range offer.Files {
+		received[i] = s.beamPartReceived(id, offer, i)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "state": offer.State, "received": received,
+	})
+}
+
+// handleBeamFinish places the whole files with the receiver's folder and ZIP
+// preference, records history, and removes the staging folder.
+func (s *Server) handleBeamFinish(w http.ResponseWriter, r *http.Request) {
+	id := path.Base(r.PathValue("id"))
+	s.tempMu.RLock()
+	defer s.tempMu.RUnlock()
+	offer, ok := s.beam.Authorize(id, r.Header.Get("X-Beam-Token"))
+	if !ok {
+		writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "not accepted"})
+		return
+	}
+
+	stage := s.beamStage(id)
+	files := make([]session.File, 0, len(offer.Files))
+	for index, meta := range offer.Files {
+		part := s.beamPartPath(id, index)
+		info, err := os.Stat(part)
+		if err != nil || !info.Mode().IsRegular() || meta.Size <= 0 || info.Size() != meta.Size {
+			writeJSON(w, http.StatusConflict, map[string]any{
+				"ok": false, "error": "file incomplete", "index": index, "retryable": true,
+			})
+			return
+		}
+		contentType := meta.Type
+		if contentType == "" {
+			contentType = storage.ContentTypeFor(meta.Name)
+		}
+		files = append(files, session.File{
+			ID: strconv.Itoa(index), Name: meta.Name, Path: part, Size: meta.Size,
+			Type: contentType, Rel: meta.Rel, At: time.Now(),
+		})
+	}
+
+	folder := s.receiveFolder()
+	placed, cleanup, duplicates, placeErr := s.placeReceived(files, folder, s.receiveZip.Load(), nil)
+	if placeErr != nil {
+		log.Printf("beam save: %v", placeErr)
+		_ = os.RemoveAll(stage)
+		s.beam.SetState(id, beam.StateFailed)
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not save"})
+		return
+	}
+	if len(placed) > 0 {
+		s.session.AddReceived(placed...)
+		s.warmReceived(placed)
+		s.recordHistory(placed, folder, offer.FromName)
+	}
+	for _, source := range cleanup {
+		_ = os.Remove(source)
+	}
+	_ = os.RemoveAll(stage)
+	s.beam.SetState(id, beam.StateDone)
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":         true,
+		"state":      beam.StateDone,
+		"saved":      len(placed),
+		"duplicates": duplicates,
+		"folder":     folder,
+	})
+}
+
+// sendBeamPart streams the not-yet-received bytes of one file. It reports the
+// count the receiver confirmed and whether a failure is worth retrying.
+func sendBeamPart(client *http.Client, base, offerID, token string, index int, sourcePath string, size, offset int64, progress func(int64)) (int64, bool, error) {
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > size {
+		offset = size
+	}
+	source, err := os.Open(sourcePath)
+	if err != nil {
+		return offset, false, err
+	}
+	defer source.Close()
+	if offset > 0 {
+		if _, err := source.Seek(offset, io.SeekStart); err != nil {
+			return offset, false, err
+		}
+	}
+	remaining := size - offset
+	target := base + "/api/beam/offer/" + url.PathEscape(offerID) + "/file/" + strconv.Itoa(index) +
+		"?offset=" + strconv.FormatInt(offset, 10)
+	reader := &beamPartReader{src: io.LimitReader(source, remaining), report: progress}
+	req, err := http.NewRequest(http.MethodPost, target, reader)
+	if err != nil {
+		return offset, false, err
+	}
+	req.ContentLength = remaining
+	req.Header.Set("Content-Type", "application/octet-stream")
+	req.Header.Set("X-Beam-Token", token)
+	resp, err := client.Do(req)
+	if err != nil {
+		return offset, true, err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
+	var reply struct {
+		OK        bool   `json:"ok"`
+		Received  int64  `json:"received"`
+		Error     string `json:"error"`
+		Retryable bool   `json:"retryable"`
+	}
+	_ = json.Unmarshal(raw, &reply)
+	if resp.StatusCode == http.StatusOK && reply.OK {
+		return size, false, nil
+	}
+	retryable := reply.Retryable || resp.StatusCode == http.StatusConflict ||
+		resp.StatusCode == http.StatusBadRequest || resp.StatusCode >= 500
+	message := reply.Error
+	if message == "" {
+		message = resp.Status
+	}
+	received := reply.Received
+	if received < 0 {
+		received = offset
+	}
+	return received, retryable, fmt.Errorf("receiver answered %d: %s", resp.StatusCode, message)
+}
+
+type beamPartReader struct {
+	src    io.Reader
+	report func(int64)
+	done   int64
+}
+
+func (p *beamPartReader) Read(b []byte) (int, error) {
+	n, err := p.src.Read(b)
+	p.done += int64(n)
+	if p.report != nil {
+		p.report(p.done)
+	}
+	return n, err
+}
+
+// beamReceived asks the receiver how much of one file it kept, so a retry
+// continues from the exact byte on disk.
+func beamReceived(client *http.Client, base, offerID, token string, index int) (int64, bool) {
+	target := base + "/api/beam/offer/" + url.PathEscape(offerID) + "/progress"
+	req, err := http.NewRequest(http.MethodGet, target, nil)
+	if err != nil {
+		return 0, false
+	}
+	req.Header.Set("X-Beam-Token", token)
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0, false
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if err != nil {
+		return 0, false
+	}
+	var reply struct {
+		OK       bool    `json:"ok"`
+		Received []int64 `json:"received"`
+	}
+	if json.Unmarshal(raw, &reply) != nil || !reply.OK || index < 0 || index >= len(reply.Received) {
+		return 0, false
+	}
+	return reply.Received[index], true
+}
+
+func finishBeam(client *http.Client, base, offerID, token string) error {
+	target := base + "/api/beam/offer/" + url.PathEscape(offerID) + "/finish"
+	req, err := http.NewRequest(http.MethodPost, target, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("X-Beam-Token", token)
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
+	var reply struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+	}
+	_ = json.Unmarshal(raw, &reply)
+	if resp.StatusCode != http.StatusOK || !reply.OK {
+		if reply.Error != "" {
+			return fmt.Errorf("receiver answered %d: %s", resp.StatusCode, reply.Error)
+		}
+		return fmt.Errorf("receiver answered %d", resp.StatusCode)
+	}
+	return nil
+}

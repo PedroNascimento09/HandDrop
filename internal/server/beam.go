@@ -13,8 +13,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"mime/multipart"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -521,77 +519,45 @@ func beamJSON(target string, body any, out any) error {
 	return nil
 }
 
-// uploadBeam streams the drop's originals as one multipart body. The files
-// are not zipped on the wire: both ends are PCs and the bytes already travel
-// as a stream, so deflate would cost CPU without saving time.
+// uploadBeam sends the drop's originals one file per request. Each file can
+// resume from the byte the receiver already kept, so a Wi-Fi drop mid-file
+// continues instead of starting the batch again. The files are not zipped on
+// the wire: both ends are PCs and the bytes already travel as a stream.
 func (s *Server) uploadBeam(base, offerID, token string, drop drops.Drop, progress func(int64)) error {
-	pr, pw := io.Pipe()
-	writer := multipart.NewWriter(pw)
-
-	go func() {
-		var sent int64
-		for _, file := range drop.Files {
-			// A file from a folder sends its relative path first, so the
-			// receiver rebuilds that folder instead of flattening it.
-			if file.Rel != "" {
-				if err := writer.WriteField("path", file.Rel); err != nil {
-					pw.CloseWithError(err)
-					return
-				}
+	var sent int64
+	for index, file := range drop.Files {
+		var offset int64
+		attempts := 0
+		for {
+			received, retryable, err := sendBeamPart(beamTransferClient, base, offerID, token, index, file.Path, file.Size, offset,
+				func(done int64) {
+					if progress != nil {
+						progress(sent + done)
+					}
+				})
+			if err == nil {
+				break
 			}
-			part, err := writer.CreateFormFile("file", file.Name)
-			if err != nil {
-				pw.CloseWithError(err)
-				return
+			if !retryable {
+				return err
 			}
-			source, err := os.Open(file.Path)
-			if err != nil {
-				pw.CloseWithError(err)
-				return
+			attempts++
+			if attempts > beamUploadAttempts {
+				return err
 			}
-			_, copyErr := copyStream(part, source)
-			source.Close()
-			if copyErr != nil {
-				pw.CloseWithError(copyErr)
-				return
-			}
-			sent += file.Size
-			if progress != nil {
-				progress(sent)
+			time.Sleep(beamRetryPause(attempts))
+			if got, ok := beamReceived(beamTransferClient, base, offerID, token, index); ok {
+				offset = got
+			} else if received > offset {
+				offset = received
 			}
 		}
-		if err := writer.Close(); err != nil {
-			pw.CloseWithError(err)
-			return
+		sent += file.Size
+		if progress != nil {
+			progress(sent)
 		}
-		pw.Close()
-	}()
-
-	client := &http.Client{
-		Transport: &http.Transport{
-			DialContext:           (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
-			ResponseHeaderTimeout: 2 * time.Hour,
-		},
 	}
-	target := base + "/api/beam/offer/" + url.PathEscape(offerID) + "/files"
-	req, err := http.NewRequest(http.MethodPost, target, pr)
-	if err != nil {
-		pr.Close()
-		return err
-	}
-	req.Header.Set("Content-Type", writer.FormDataContentType())
-	req.Header.Set("X-Beam-Token", token)
-	resp, err := client.Do(req)
-	if err != nil {
-		pr.Close()
-		return err
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("receiver answered %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
-	}
-	return nil
+	return finishBeam(beamTransferClient, base, offerID, token)
 }
 
 // handleBeamAccept is the one click on the receiving PC. It pairs the sender
