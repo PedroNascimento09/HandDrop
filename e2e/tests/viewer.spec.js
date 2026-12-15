@@ -36,19 +36,20 @@ test('a received video opens in the loopback viewer with its original offer', as
   await page.locator('#send').click();
   await expect(page.locator('#done')).toBeVisible({ timeout: 20_000 });
 
+  const before = await request.get('/api/received');
+  expect(before.ok()).toBeTruthy();
+  const known = new Set(((await before.json()).received || []).map((file) => file.id));
+
   const saved = await request.post(`/api/receive/${id}/save`, { data: {} });
   expect(saved.ok()).toBeTruthy();
-  const receipt = await saved.json();
-  expect(Array.isArray(receipt.received)).toBeTruthy();
-  const entry = receipt.received[0];
-  // The tiny fixture is not a decodable film: the server may class it by
-  // sniffing or by its extension, and the viewer lists it by .mp4 either way.
-  expect(entry.name.endsWith('.mp4') || String(entry.type).startsWith('video/'), 'saved entry: ' + JSON.stringify(entry)).toBeTruthy();
 
   const list = await request.get('/api/received');
   expect(list.ok()).toBeTruthy();
   const received = (await list.json()).received || [];
-  expect(received.some((file) => file.id === entry.id)).toBeTruthy();
+  const entry = received.find((file) => !known.has(file.id) && file.size === mp4.length);
+  expect(entry, 'saved video missing from: ' + JSON.stringify(received.map((file) => file.name))).toBeTruthy();
+  // The tiny fixture is not a decodable film; the server keeps its .mp4 name.
+  expect(entry.name.endsWith('.mp4') || String(entry.type).startsWith('video/'), 'saved entry: ' + JSON.stringify(entry)).toBeTruthy();
 
   await page.goto(`/view?id=${encodeURIComponent(entry.id)}`);
   await expect(page.locator('#viewer')).toBeVisible();
