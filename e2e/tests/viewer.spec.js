@@ -1,0 +1,69 @@
+const fs = require('fs');
+const path = require('path');
+const { test, expect } = require('@playwright/test');
+
+// Enough of an MP4 header for the server to class the file as a video. The
+// viewer test is about the page, not about decoding frames.
+const mp4 = Buffer.from([
+  0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d,
+  0x00, 0x00, 0x00, 0x01, 0x69, 0x73, 0x6f, 0x6d, 0x6d, 0x70, 0x34, 0x31,
+  0x00, 0x00, 0x00, 0x08, 0x66, 0x72, 0x65, 0x65, 0x00, 0x00, 0x00, 0x00,
+]);
+
+const folders = [];
+
+test.afterEach(() => {
+  for (const folder of folders.splice(0)) {
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test('a received video opens in the loopback viewer with its original offer', async ({ page, request }) => {
+  const tmp = path.join(__dirname, '..', '.tmp');
+  fs.mkdirSync(tmp, { recursive: true });
+  const folder = fs.mkdtempSync(path.join(tmp, 'viewer-'));
+  folders.push(folder);
+
+  const created = await request.post('/api/receive', { data: { folder } });
+  expect(created.ok()).toBeTruthy();
+  const { id } = await created.json();
+
+  const name = `viewer-clip-${Date.now()}.mp4`;
+  await page.goto(`/r/${id}`);
+  await expect(page.locator('#pick')).toBeVisible();
+  await page.setInputFiles('#picker', { name, mimeType: 'video/mp4', buffer: mp4 });
+  await expect(page.locator('#confirm')).toBeVisible();
+  await page.locator('#send').click();
+  await expect(page.locator('#done')).toBeVisible({ timeout: 20_000 });
+
+  const saved = await request.post(`/api/receive/${id}/save`, { data: {} });
+  expect(saved.ok()).toBeTruthy();
+  const receipt = await saved.json();
+  expect(Array.isArray(receipt.received)).toBeTruthy();
+  const entry = receipt.received[0];
+  expect(entry.type).toBe('video/mp4');
+
+  const list = await request.get('/api/received');
+  expect(list.ok()).toBeTruthy();
+  const received = (await list.json()).received || [];
+  expect(received.some((file) => file.id === entry.id)).toBeTruthy();
+
+  await page.goto(`/view?id=${encodeURIComponent(entry.id)}`);
+  await expect(page.locator('#viewer')).toBeVisible();
+  await expect(page.locator('#empty')).toBeHidden();
+  await expect(page.locator('#title')).toHaveText(entry.name);
+  await expect(page.locator('#meta')).toContainText('Original quality');
+  await expect(page.locator('#prevBtn')).toBeHidden();
+
+  const download = page.locator('#download');
+  await expect(download).toHaveAttribute('download', entry.name);
+  const wanted = '/received/' + encodeURIComponent(entry.id);
+  await expect(download).toHaveAttribute('href', wanted);
+
+  const src = await page.locator('#video').evaluate((video) => video.getAttribute('src'));
+  expect(src).toContain(wanted);
+
+  const response = await request.get(`/received/${encodeURIComponent(entry.id)}`);
+  expect(response.ok()).toBeTruthy();
+  expect((await response.body()).equals(mp4)).toBeTruthy();
+});
