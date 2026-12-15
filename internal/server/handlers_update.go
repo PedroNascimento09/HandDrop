@@ -4,9 +4,11 @@ package server
 
 import (
 	"context"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/PedroNascimento09/handdrop/internal/update"
@@ -48,6 +50,20 @@ func (s *Server) refreshUpdate(parent context.Context) {
 		s.updateRelease = info
 	}
 	s.updateMu.Unlock()
+	if err == nil && info != nil && info.Available && info.CanInstall {
+		go s.autoPrepare(info)
+	}
+}
+
+// autoPrepare downloads and verifies the new installer in the background as
+// soon as a release has one, so the update card only waits for the restart.
+func (s *Server) autoPrepare(info *update.Info) {
+	if info == nil || runtime.GOOS != "windows" {
+		return
+	}
+	if _, _, err := s.prepareUpdate(info); err != nil {
+		log.Printf("update download: %v", err)
+	}
 }
 
 func (s *Server) setUpdateProgress(progress update.Progress, message string) {
@@ -90,13 +106,18 @@ func (s *Server) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-
-	cache, err := os.UserCacheDir()
+	_, size, err := s.prepareUpdate(info)
 	if err != nil {
-		cache = os.TempDir()
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+		return
 	}
-	directory := filepath.Join(cache, "HandDrop", "updates")
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "stage": update.StageReady, "version": info.Version, "downloaded": size, "total": size})
+}
 
+// prepareUpdate downloads and verifies the installer once per release. The
+// background download and the Update now button share it: whoever arrives
+// second sees the verified file instead of starting the download again.
+func (s *Server) prepareUpdate(info *update.Info) (string, int64, error) {
 	s.updateApplyMu.Lock()
 	defer s.updateApplyMu.Unlock()
 
@@ -109,10 +130,15 @@ func (s *Server) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
 	if prepared != "" && preparedVersion == info.Version {
 		if stat, statErr := os.Stat(prepared); statErr == nil && stat.Mode().IsRegular() {
 			s.setUpdateProgress(update.Progress{Stage: update.StageReady, Downloaded: stat.Size(), Total: stat.Size()}, "")
-			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "stage": update.StageReady, "version": info.Version, "downloaded": stat.Size(), "total": stat.Size()})
-			return
+			return prepared, stat.Size(), nil
 		}
 	}
+
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		cache = os.TempDir()
+	}
+	directory := filepath.Join(cache, "HandDrop", "updates")
 
 	s.updateMu.Lock()
 	s.updateInstaller = ""
@@ -121,15 +147,14 @@ func (s *Server) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
 	s.updateProgress = update.Progress{Stage: update.StageChecking}
 	s.updateMu.Unlock()
 
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	installer, err := update.Prepare(ctx, &http.Client{Timeout: 10 * time.Minute}, info, directory, func(progress update.Progress) {
 		s.setUpdateProgress(progress, "")
 	})
 	if err != nil {
 		s.setUpdateProgress(update.Progress{Stage: update.StageFailed}, err.Error())
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
-		return
+		return "", 0, err
 	}
 
 	size := int64(0)
@@ -142,7 +167,7 @@ func (s *Server) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
 	s.updateProgress = update.Progress{Stage: update.StageReady, Downloaded: size, Total: size}
 	s.updateError = ""
 	s.updateMu.Unlock()
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "stage": update.StageReady, "version": info.Version, "downloaded": size, "total": size})
+	return installer, size, nil
 }
 
 func (s *Server) handleUpdateProgress(w http.ResponseWriter, r *http.Request) {
