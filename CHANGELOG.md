@@ -5,6 +5,24 @@ semantic versioning.
 
 ## [Unreleased]
 
+### Added
+
+- **Beam resumes a transfer cut mid-file.** Each original travels as its own
+  request and the receiver keeps the partial bytes. If the Wi-Fi drops, the
+  sender asks how much arrived and continues from that exact byte instead of
+  starting the batch again. Up to eight short retries per file; every file is
+  still placed byte for byte.
+- **Drop files on a nearby PC by name.** In Send, releasing a drag over a PC
+  chip addresses the new batch to that PC, so it uploads and leaves at once
+  with no second click. Dropping anywhere else keeps the normal QR flow.
+
+### Changed
+
+- **Updates download in the background.** When a published release has its
+  installer and checksum, HandDrop downloads and verifies it right away; the
+  update card then only asks to restart. The hash check and the unsigned-build
+  policy are unchanged.
+
 ## [0.1.5] - 2026-12-15
 
 ### Added

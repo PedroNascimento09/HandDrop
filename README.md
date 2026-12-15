@@ -62,8 +62,8 @@ Every batch gets its own 128-bit link. The QR lives for five minutes; an already
 ### PC → PC
 
 1. **Drop files in Send on both PCs running HandDrop.** The other PCs on the same network appear by name.
-2. **Click one nearby PC — or Choose… for several at once.** The first contact asks for one **Accept** on the other PC; after that the same pair needs no click again, even after restarts.
-3. **The receiver saves it like a phone batch:** its own folder, its ZIP preference, duplicates checked, folders kept in shape. Video arrives ready to preview in the loopback viewer.
+2. **Click one nearby PC — or Choose… for several at once.** The first contact asks for one **Accept** on the other PC; after that the same pair needs no click again, even after restarts. You can also drop files straight onto a PC's name: they upload and leave at once.
+3. **The receiver saves it like a phone batch:** its own folder, its ZIP preference, duplicates checked, folders kept in shape. Video arrives ready to preview in the loopback viewer. If the Wi-Fi drops mid-file, the transfer **resumes from the byte already received** — up to eight short retries per file.
 
 No PC on this Wi-Fi? **Different Wi-Fi? Beam link** creates a private HandDrop network on one Windows PC and pastes the invite on the other, so two — or more — PCs talk directly with no shared router and no relay. The deep dive is [docs/pc-to-pc.md](docs/pc-to-pc.md).
 
@@ -210,7 +210,7 @@ The best way to shape the roadmap is to [open an issue](https://github.com/Pedro
 - **Phones still have browser limits.** iOS and Android can block automatic downloads or a share sheet on a very large selection; HandDrop falls back to a ZIP or a button. See [docs/device-matrix.md](docs/device-matrix.md).
 - **Windows is the app; macOS and Linux are the server.** The direct hotspot and Beam link are Windows-only today.
 - **A phone that cannot connect has an answer.** Run `handdrop doctor` from a terminal: it prints the config path, the save folder and whether it is writable, the port, the LAN address that would go in the QR, and the log path — without starting the server or changing a setting.
-- **One request leaves your network, and it is the update check.** Every fifteen minutes the app asks GitHub for the latest release; no file, name or usage data is sent, and with no internet the check stays quiet while everything else keeps working.
+- **Two requests leave your network, and both are updates.** Every fifteen minutes the app asks GitHub for the latest release. When a newer release exists, it downloads the signed-off installer and its checksum list to verify the hash. No file, name or usage data is sent, and with no internet the check stays quiet while everything else keeps working.
 
 The full limits, preview cache rules and keyboard behaviour are in [docs/limits.md](docs/limits.md).
 

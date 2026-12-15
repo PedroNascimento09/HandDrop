@@ -65,9 +65,10 @@ None of the paths zip the files during the transfer:
 
 - **HTTP streams the bytes already.** Photos, videos and documents are
   compressed formats; deflating them again costs CPU and saves almost nothing.
-- **Each original is sent as one multipart part**, in the same order as the
-  offer. The receiver streams each part to a staging file, hashes it while
-  writing, and never loads the whole batch in memory.
+- **Each original is sent as its own streaming request**, in the same order
+  as the offer. The receiver streams it to a staging file and never loads the
+  whole batch in memory, and a cut connection can continue from the bytes
+  already on disk.
 - **ZIP is a save choice, not a transport choice.** The receiver's existing
   setting **Settings → One ZIP file** (`receive_zip`) decides how the batch
   lands in its folder. Off: loose originals in the receive folder. On: one
@@ -106,7 +107,10 @@ LAN:
 | `POST /api/beam/join` | Beam link registration: `{invite, id, name, port}` from a PC on the private Wi-Fi. The host checks the invite against its live hotspot and adds the PC to its peer list. |
 | `POST /api/beam/offer` | Offer metadata plus `fromId`, sender name and optional pairing token. A valid token is auto-accepted; otherwise the offer waits as `pending`. |
 | `GET /api/beam/offer/{id}` | Sender polls while PC B waits for the Accept click. Returns the upload secret once accepted. |
-| `POST /api/beam/offer/{id}/files` | One multipart body with header `X-Beam-Token`. The receiver checks the secret, streams into `<temp>/beam/<offer>/`, then places the files. |
+| `POST /api/beam/offer/{id}/file/{index}?offset=N` | Streams the bytes of one file from byte N, header `X-Beam-Token`. The receiver checks the secret, appends to `<temp>/beam/<offer>/parts/` and answers how many bytes it holds. |
+| `GET /api/beam/offer/{id}/progress` | How many bytes of each file the receiver already has, so a retry continues from the exact byte. |
+| `POST /api/beam/offer/{id}/finish` | Every file is whole: the receiver applies its folder and ZIP preference, records history and clears the staging folder. |
+| `POST /api/beam/offer/{id}/files` | Older one-step multipart body; kept for compatibility with earlier builds. |
 
 Placing uses the same `placeReceived` as a phone batch: the receiver's folder,
 ZIP preference, duplicate check by size and SHA-256, Received list, previews
@@ -122,9 +126,23 @@ PC A                                        PC B
  |-- GET /api/beam/offer/{id} (poll) ------>|  waiting for Accept
  |   (user clicks Accept on PC B)           |
  |<-- {state:"accepted", uploadToken, ...} -|
- |-- POST /api/beam/offer/{id}/files ------>|  stream parts, place, done
+ |-- POST /api/beam/offer/{id}/file/0 ---->|  stream file 0 (kept as a partial)
+ |   (Wi-Fi drops mid-file)                |
+ |-- GET /api/beam/offer/{id}/progress --->|  how many bytes arrived
+ |<-- {received:[...]} --------------------|
+ |-- POST /api/beam/offer/{id}/file/0?offset=N ->|  continue from byte N
+ |-- POST /api/beam/offer/{id}/finish ---->|  place, record, done
  |<-- {ok:true, saved, folder} -------------|
 ```
+
+**Resuming a cut transfer.** Each original travels as its own request. The
+receiver keeps the partial bytes under `<temp>/beam/<offer>/parts/` and
+reports how many bytes of each file it holds. When the connection drops or a
+request ends short, the sender retries up to eight times with a short backoff,
+asks the receiver where it stopped, and continues from that exact offset. The
+first file is never sent again because the last one was cut. When every file
+is whole, `finish` places them. A file the receiver refuses (wrong token,
+expired offer) stops at once instead of retrying.
 
 The 128-bit offer id is the capability for polling; the separate random
 upload secret is required before any byte is accepted. A pending offer expires
@@ -142,6 +160,10 @@ transfer. Pausing the receiver refuses new offers (`503 paused`).
 - The receiver still enforces the same batch limits: 1,000 files and 2 GiB.
 
 ## In the window
+
+Drop files over a nearby PC's chip in **Send** and the batch is addressed to
+that PC at once: it uploads and leaves with no second click. A drop anywhere
+else opens the usual QR card, and the PC chips stay there for the next click.
 
 - **Send, empty:** the heading says "Files for your phone or another PC" and
   the drop box says a folder can be dropped as well as files. Under the box,
