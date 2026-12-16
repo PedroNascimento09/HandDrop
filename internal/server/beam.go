@@ -394,26 +394,47 @@ func (s *Server) deliver(drop drops.Drop, peer discovery.Service, key string) {
 	}
 	base := beamURL(peer)
 
+	// Fresh ephemeral key material for this transfer only. The file key is
+	// derived from X25519 with the receiver's answer, never from a value on
+	// the wire.
+	priv, senderEph, senderNonce, err := newBeamEphemeral()
+	if err != nil {
+		s.setOutbound(key, func(job *outboundBeam) {
+			job.State = "failed"
+			job.Error = "could not start the encrypted transfer"
+		})
+		return
+	}
 	offerBody := map[string]any{
 		"fromId":   s.beam.ID(),
 		"fromName": s.session.Name(),
 		"files":    files,
 		// The sender requires the encrypted protocol. A receiver that does not
 		// confirm it is never sent plaintext.
-		"e2e": beamE2EVersion,
+		"e2e":   beamE2EVersion,
+		"eph":   senderEph,
+		"nonce": senderNonce,
 	}
+	// A paired sender proves it knows the pairing key; the raw token never
+	// leaves this PC.
+	var pairKey []byte
 	if known, ok := s.beam.Known(peer.ID); ok && known.URL == base {
-		offerBody["token"] = known.Token
+		if derived := beamPairKeyFromToken(known.Token); len(derived) > 0 {
+			pairKey = derived
+			offerTranscript := beamOfferTranscript(s.beam.ID(), peer.ID, senderEph, senderNonce, beamFilesDigest(files))
+			offerBody["auth"] = beamMAC(pairKey, "offer", offerTranscript)
+		}
 	}
 
 	var created struct {
-		OK          bool   `json:"ok"`
-		Error       string `json:"error"`
-		ID          string `json:"id"`
-		Accepted    bool   `json:"accepted"`
-		UploadToken string `json:"uploadToken"`
-		PairToken   string `json:"pairToken"`
-		E2E         string `json:"e2e"`
+		OK       bool   `json:"ok"`
+		Error    string `json:"error"`
+		ID       string `json:"id"`
+		Accepted bool   `json:"accepted"`
+		E2E      string `json:"e2e"`
+		Eph      string `json:"eph"`
+		Nonce    string `json:"nonce"`
+		AuthAck  string `json:"authAck"`
 	}
 	if err := beamJSON(base+"/api/beam/offer", offerBody, &created); err != nil || !created.OK {
 		reason := "the other PC did not answer"
@@ -435,40 +456,60 @@ func (s *Server) deliver(drop drops.Drop, peer discovery.Service, key string) {
 		})
 		return
 	}
-	if created.PairToken != "" {
-		if err := s.beam.Remember(peer.ID, peer.Name, base, created.PairToken); err != nil {
-			log.Printf("beam pairing save: %v", err)
-		}
+	sessionTranscript := beamSessionTranscript(created.ID, s.beam.ID(), peer.ID, senderEph, created.Eph, senderNonce, created.Nonce)
+	sessionKey, deriveErr := beamSessionKey(priv, created.Eph, sessionTranscript)
+	if deriveErr != nil {
+		s.setOutbound(key, func(job *outboundBeam) {
+			job.State = "failed"
+			job.Error = "the other PC sent an invalid key exchange"
+		})
+		return
 	}
+	// A paired sender authenticates the receiver before a byte is sent, so an
+	// impostor answering the offer cannot harvest the file.
+	if len(pairKey) > 0 && !beamMACMatches(pairKey, "accept", sessionTranscript, created.AuthAck) {
+		s.setOutbound(key, func(job *outboundBeam) {
+			job.State = "failed"
+			job.Error = "the other PC could not prove the pairing. Pair the PCs again."
+		})
+		return
+	}
+	uploadToken := beamUploadToken(sessionKey, sessionTranscript)
 
-	uploadToken := created.UploadToken
 	if !created.Accepted {
 		s.setOutbound(key, func(job *outboundBeam) { job.State = "waiting" })
 		deadline := time.Now().Add(beamAcceptWait)
-		for uploadToken == "" {
+		accepted := false
+		for !accepted {
 			if time.Now().After(deadline) {
 				s.setOutbound(key, func(job *outboundBeam) { job.State = "failed"; job.Error = "no answer on the other PC" })
 				return
 			}
 			time.Sleep(beamPollEvery)
 			var status struct {
-				OK          bool   `json:"ok"`
-				State       string `json:"state"`
-				UploadToken string `json:"uploadToken"`
-				PairToken   string `json:"pairToken"`
-				Error       string `json:"error"`
+				OK    bool   `json:"ok"`
+				State string `json:"state"`
+				Grant string `json:"grant"`
+				Error string `json:"error"`
 			}
 			if err := beamJSON(base+"/api/beam/offer/"+url.PathEscape(created.ID), nil, &status); err != nil {
 				continue
 			}
-			if status.PairToken != "" {
-				if err := s.beam.Remember(peer.ID, peer.Name, base, status.PairToken); err != nil {
-					log.Printf("beam pairing save: %v", err)
-				}
-			}
 			switch status.State {
 			case beam.StateAccepted:
-				uploadToken = status.UploadToken
+				if status.Grant == "" {
+					s.setOutbound(key, func(job *outboundBeam) { job.State = "failed"; job.Error = "the other PC did not send a pairing grant" })
+					return
+				}
+				token, openErr := decryptBeamGrant(sessionKey, status.Grant)
+				if openErr != nil {
+					s.setOutbound(key, func(job *outboundBeam) { job.State = "failed"; job.Error = "the other PC sent an invalid pairing grant" })
+					return
+				}
+				if err := s.beam.Remember(peer.ID, peer.Name, base, token); err != nil {
+					log.Printf("beam pairing save: %v", err)
+				}
+				accepted = true
 			case beam.StateRefused:
 				s.setOutbound(key, func(job *outboundBeam) { job.State = "refused"; job.Error = "refused on the other PC" })
 				return
@@ -480,10 +521,7 @@ func (s *Server) deliver(drop drops.Drop, peer discovery.Service, key string) {
 	}
 
 	s.setOutbound(key, func(job *outboundBeam) { job.State = "sending" })
-	// The upload token is the shared secret both PCs already hold; the file
-	// key is derived from it, so no new manual step is needed.
-	fileKey := beamE2EKey(uploadToken)
-	err := s.uploadBeam(base, created.ID, uploadToken, fileKey, drop, func(sent int64) {
+	err = s.uploadBeam(base, created.ID, uploadToken, sessionKey, drop, func(sent int64) {
 		s.setOutbound(key, func(job *outboundBeam) { job.Sent = sent })
 	})
 	if err != nil {
@@ -587,12 +625,17 @@ func (s *Server) handleBeamAccept(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusGone, map[string]any{"ok": false, "error": "expired"})
 		return
 	}
-	if !s.beam.HasDevice(offer.FromID) {
-		token, err := s.beam.Issue(offer.FromID, offer.FromName)
-		if err != nil {
-			log.Printf("beam pairing: %v", err)
+	// Accept is the trust click: issue a fresh pairing token and send it to
+	// the sender encrypted under this offer's session key, so the raw token
+	// never appears on the wire.
+	token, err := s.beam.Issue(offer.FromID, offer.FromName)
+	if err != nil {
+		log.Printf("beam pairing: %v", err)
+	} else if sessionKey, ok := s.beam.SessionKey(id); ok {
+		if grant, grantErr := encryptBeamGrant(sessionKey, token); grantErr != nil {
+			log.Printf("beam pairing grant: %v", grantErr)
 		} else {
-			s.beam.SetPairToken(id, token)
+			s.beam.SetPairGrant(id, grant)
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id, "state": beam.StateAccepted})
@@ -607,7 +650,8 @@ func (s *Server) handleBeamRefuse(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "state": beam.StateRefused})
 }
 
-// handleBeamOffer is the receiving PC's LAN door for a new offer.
+// handleBeamOffer is the receiving PC's LAN door for a new offer. It runs the
+// receiver half of the authenticated key exchange before creating anything.
 func (s *Server) handleBeamOffer(w http.ResponseWriter, r *http.Request) {
 	if s.pauseRefuses(w) {
 		return
@@ -615,9 +659,11 @@ func (s *Server) handleBeamOffer(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		FromID   string      `json:"fromId"`
 		FromName string      `json:"fromName"`
-		Token    string      `json:"token"`
 		Files    []beam.File `json:"files"`
 		E2E      string      `json:"e2e"`
+		Eph      string      `json:"eph"`
+		Nonce    string      `json:"nonce"`
+		Auth     string      `json:"auth"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid offer"})
@@ -628,13 +674,18 @@ func (s *Server) handleBeamOffer(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid sender"})
 		return
 	}
-	// Refuse plaintext peers up front with a message the sender can show.
+	// Refuse plaintext or older peers up front with a message the sender can
+	// show.
 	if body.E2E != beamE2EVersion {
 		message := "this PC requires encrypted Beam transfers. Update HandDrop on the sending PC."
 		if body.E2E != "" {
 			message = "unsupported encrypted transfer version; update HandDrop on both PCs."
 		}
 		writeJSON(w, http.StatusUpgradeRequired, map[string]any{"ok": false, "error": message})
+		return
+	}
+	if !validBeamPublicKey(strings.TrimSpace(body.Eph)) || !validBeamNonce(strings.TrimSpace(body.Nonce)) {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid key exchange"})
 		return
 	}
 	if len(body.Files) == 0 || len(body.Files) > config.MaxBatchFiles {
@@ -654,18 +705,58 @@ func (s *Server) handleBeamOffer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	paired := s.beam.Validate(body.FromID, body.Token)
-	offer, secret, ok := s.beam.Create(body.FromID, body.FromName, body.Files, paired, total)
+	// Pairing is proven with an HMAC under the pair key, never by sending the
+	// pairing token itself.
+	paired := false
+	var pairKey []byte
+	if auth := strings.TrimSpace(body.Auth); auth != "" {
+		hash, known := s.beam.DeviceHash(body.FromID)
+		if !known {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "this PC is not paired with that sender. Pair the PCs again."})
+			return
+		}
+		key, keyErr := beamPairKeyFromHash(hash)
+		if keyErr != nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "pairing authentication failed. Pair the PCs again."})
+			return
+		}
+		offerTranscript := beamOfferTranscript(body.FromID, s.beam.ID(), strings.TrimSpace(body.Eph), strings.TrimSpace(body.Nonce), beamFilesDigest(body.Files))
+		if !beamMACMatches(key, "offer", offerTranscript, auth) {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "pairing authentication failed. Pair the PCs again."})
+			return
+		}
+		pairKey = key
+		paired = true
+	}
+
+	receiverPriv, receiverEph, receiverNonce, ephErr := newBeamEphemeral()
+	if ephErr != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not start the encrypted transfer"})
+		return
+	}
+	offer, _, ok := s.beam.Create(body.FromID, body.FromName, body.Files, paired, total)
 	if !ok {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not create the offer"})
+		return
+	}
+	sessionTranscript := beamSessionTranscript(offer.ID, body.FromID, s.beam.ID(), strings.TrimSpace(body.Eph), receiverEph, strings.TrimSpace(body.Nonce), receiverNonce)
+	sessionKey, keyErr := beamSessionKey(receiverPriv, strings.TrimSpace(body.Eph), sessionTranscript)
+	if keyErr != nil {
+		s.beam.SetState(offer.ID, beam.StateFailed)
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid key exchange"})
+		return
+	}
+	if !s.beam.SetE2E(offer.ID, sessionKey, beamUploadToken(sessionKey, sessionTranscript)) {
+		s.beam.SetState(offer.ID, beam.StateFailed)
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not create the offer"})
 		return
 	}
 	payload := map[string]any{
 		"ok": true, "id": offer.ID, "accepted": paired, "expiresAt": offer.ExpiresAt,
-		"e2e": beamE2EVersion,
+		"e2e": beamE2EVersion, "eph": receiverEph, "nonce": receiverNonce,
 	}
 	if paired {
-		payload["uploadToken"] = secret
+		payload["authAck"] = beamMAC(pairKey, "accept", sessionTranscript)
 	}
 	writeJSON(w, http.StatusOK, payload)
 }
@@ -673,17 +764,14 @@ func (s *Server) handleBeamOffer(w http.ResponseWriter, r *http.Request) {
 // handleBeamOfferStatus is polled by the sender while the receiving PC waits
 // for the Accept click. The 128-bit offer id is the capability.
 func (s *Server) handleBeamOfferStatus(w http.ResponseWriter, r *http.Request) {
-	offer, secret, pairToken, ok := s.beam.Status(path.Base(r.PathValue("id")))
+	offer, _, grant, ok := s.beam.Status(path.Base(r.PathValue("id")))
 	if !ok {
 		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "unknown offer"})
 		return
 	}
 	payload := map[string]any{"ok": true, "id": offer.ID, "state": offer.State, "e2e": beamE2EVersion}
-	if secret != "" {
-		payload["uploadToken"] = secret
-	}
-	if pairToken != "" {
-		payload["pairToken"] = pairToken
+	if grant != "" {
+		payload["grant"] = grant
 	}
 	writeJSON(w, http.StatusOK, payload)
 }

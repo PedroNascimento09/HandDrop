@@ -131,7 +131,7 @@ func TestBeamPartReportsOffsetAndKeepsPartial(t *testing.T) {
 	pattern := []byte("partes-da-transferencia-cifrada-")
 	wholeSize := 2*beamChunkSize + 1000
 	whole := bytes.Repeat(pattern, wholeSize/len(pattern)+1)[:wholeSize]
-	offerID, token := createBeamOfferForTest(t, receiver, receiverHTTP.URL, "partes.bin", len(whole))
+	offerID, sessionKey, token := newTestOffer(t, receiver, receiverHTTP.URL, "partes.bin", len(whole))
 
 	post := func(index int, offset int64, body []byte) (*http.Response, map[string]any) {
 		t.Helper()
@@ -139,7 +139,7 @@ func TestBeamPartReportsOffsetAndKeepsPartial(t *testing.T) {
 	}
 
 	firstChunkFrame := beamFrameHeader + beamChunkSize + beamFrameTag
-	firstEncrypted := encryptBeamForTest(t, token, offerID, 0, 0, whole)
+	firstEncrypted := encryptBeamForTest(t, sessionKey, offerID, 0, 0, whole)
 	// A first attempt that stops inside the second frame keeps the first
 	// chunk's plaintext and reports it.
 	first, reply := post(0, 0, firstEncrypted[:firstChunkFrame+100])
@@ -160,7 +160,7 @@ func TestBeamPartReportsOffsetAndKeepsPartial(t *testing.T) {
 	}
 
 	// The right offset from where the first attempt stopped finishes it.
-	rest := encryptBeamForTest(t, token, offerID, 0, 1, whole[beamChunkSize:])
+	rest := encryptBeamForTest(t, sessionKey, offerID, 0, 1, whole[beamChunkSize:])
 	done, doneReply := post(0, int64(beamChunkSize), rest)
 	if done.StatusCode != http.StatusOK || doneReply["complete"] != true {
 		t.Fatalf("resumed part = %d %v, want 200 complete", done.StatusCode, doneReply)

@@ -61,10 +61,12 @@ type Offer struct {
 	ExpiresAt time.Time `json:"expiresAt"`
 	State     string    `json:"state"`
 
-	// secret authorises the byte upload once the offer is accepted. pairToken
-	// is the one-time pairing token handed back to the sender on first accept.
-	secret    string
-	pairToken string
+	// secret authorises the byte upload once the offer is accepted. pairGrant
+	// is the encrypted pairing token handed back to the sender on first
+	// accept; it can only be opened with the offer's session key.
+	secret     string
+	pairGrant  string
+	sessionKey []byte
 }
 
 // Device is one paired PC kept by the receiver. Hash is the stored form of
@@ -254,19 +256,63 @@ func (s *Store) SetState(id, state string) bool {
 	return true
 }
 
-// SetPairToken remembers the one-time token the sender must collect.
-func (s *Store) SetPairToken(id, token string) bool {
+// SetPairGrant remembers the encrypted pairing token the sender must collect.
+// The stored value is ciphertext under the offer's session key, never the raw
+// token, so the status response can carry it safely.
+func (s *Store) SetPairGrant(id, grant string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	offer, ok := s.offers[id]
 	if !ok {
 		return false
 	}
-	offer.pairToken = token
+	offer.pairGrant = grant
 	return true
 }
 
-// Status returns the offer state and, once, the pairing token after Accept.
+// SetE2E records the derived session key and replaces the random upload
+// secret with the token derived from that session key. Both values stay in
+// memory and are never returned to a client.
+func (s *Store) SetE2E(id string, sessionKey []byte, uploadToken string) bool {
+	if len(sessionKey) != 32 || uploadToken == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	offer, ok := s.offers[id]
+	if !ok {
+		return false
+	}
+	offer.sessionKey = append([]byte(nil), sessionKey...)
+	offer.secret = uploadToken
+	return true
+}
+
+// SessionKey returns the offer's session key for decrypting file frames and
+// sealing the pairing grant. It never leaves the process.
+func (s *Store) SessionKey(id string) ([]byte, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	offer, ok := s.offers[id]
+	if !ok || len(offer.sessionKey) == 0 {
+		return nil, false
+	}
+	return append([]byte(nil), offer.sessionKey...), true
+}
+
+// DeviceHash returns the stored pairing hash for a paired sender. The hash is
+// the input of the pair authentication key, and it never leaves this PC.
+func (s *Store) DeviceHash(fromID string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	device, ok := s.devices[strings.TrimSpace(fromID)]
+	if !ok || device.Hash == "" {
+		return "", false
+	}
+	return device.Hash, true
+}
+
+// Status returns the offer state and the encrypted pairing grant after Accept.
 func (s *Store) Status(id string) (Offer, string, string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -275,11 +321,7 @@ func (s *Store) Status(id string) (Offer, string, string, bool) {
 	if !ok {
 		return Offer{}, "", "", false
 	}
-	secret := ""
-	if offer.State == StateAccepted {
-		secret = offer.secret
-	}
-	return cloneOffer(offer), secret, offer.pairToken, true
+	return cloneOffer(offer), "", offer.pairGrant, true
 }
 
 // Authorize checks the upload secret before bytes are accepted. An accepted
@@ -301,20 +343,6 @@ func (s *Store) Authorize(id, secret string) (Offer, bool) {
 	}
 	offer.ExpiresAt = now.Add(acceptedTTL)
 	return cloneOffer(offer), true
-}
-
-// Secret returns the upload secret of an accepted offer so the server can
-// derive the Beam transfer key. It never leaves the process: the sender
-// already holds the same value as its upload token.
-func (s *Store) Secret(id string) (string, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.expireLocked(time.Now())
-	offer, ok := s.offers[id]
-	if !ok || offer.secret == "" || (offer.State != StateAccepted && offer.State != StateUploading) {
-		return "", false
-	}
-	return offer.secret, true
 }
 
 // Issue pairs a sending PC and returns the raw token once.
@@ -483,8 +511,9 @@ func (s *Store) saveLocked() error {
 func cloneOffer(offer *Offer) Offer {
 	cloned := *offer
 	cloned.Files = append([]File(nil), offer.Files...)
-	cloned.pairToken = ""
+	cloned.pairGrant = ""
 	cloned.secret = ""
+	cloned.sessionKey = nil
 	return cloned
 }
 

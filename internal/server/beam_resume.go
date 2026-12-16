@@ -104,12 +104,12 @@ func (s *Server) handleBeamFilePart(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	secret, ok := s.beam.Secret(id)
+	sessionKey, ok := s.beam.SessionKey(id)
 	if !ok {
 		writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "not accepted"})
 		return
 	}
-	aead, err := newBeamAEAD(beamE2EKey(secret))
+	aead, err := newBeamAEAD(sessionKey)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "encryption unavailable"})
 		return

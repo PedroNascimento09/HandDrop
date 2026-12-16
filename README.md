@@ -204,7 +204,7 @@ HandDrop is deliberately focused: any file, with the same private, QR-first flow
 - [x] **Installable phone page.** The linked `/phone` page is a PWA with a service worker; add it to the home screen.
 - [x] **Byte-level phone resume.** The linked phone sends each file in chunks through `POST /api/phone/chunk`; a dropped Wi-Fi continues from the last byte the PC holds.
 - [x] **Share into HandDrop from the phone.** The PWA is a share target (`/phone/share`), so text and links from the system share sheet open in the note box ready to send.
-- [x] **End-to-end encrypted Beam transfers.** File bytes travel in authenticated AES-256-GCM frames keyed from the existing upload secret; a peer without the encrypted protocol is refused with a clear message.
+- [x] **End-to-end encrypted Beam transfers.** File bytes travel in authenticated AES-256-GCM frames with a per-transfer session key from an authenticated ephemeral X25519 exchange tied to the existing pairing identity; a peer without the encrypted protocol is refused with a clear message.
 - [ ] **More direct-link platforms.** Bring the no-router path to macOS and Linux.
 - [ ] **Background transfers on the phone.** Keep a transfer running with the page closed, without adding a native app.
 

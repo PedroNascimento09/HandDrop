@@ -131,36 +131,58 @@ and history (source = sender PC name). A failed placement marks the offer
 
 ```
 PC A                                        PC B
- |-- POST /api/beam/offer {e2e:"v1"} ------>|  pending (or accepted if paired)
- |<-- {id, accepted, e2e:"v1", uploadToken?}|
- |-- GET /api/beam/offer/{id} (poll) ------>|  waiting for Accept
- |   (user clicks Accept on PC B)           |
- |<-- {state:"accepted", uploadToken, ...} -|
- |-- POST /api/beam/offer/{id}/file/0 ---->|  encrypted frames (kept as partial plaintext)
- |   (Wi-Fi drops mid-file)                |
- |-- GET /api/beam/offer/{id}/progress --->|  how many plaintext bytes arrived
- |<-- {received:[...]} --------------------|
- |-- POST /api/beam/offer/{id}/file/0?offset=N ->|  continue from byte N
- |-- POST /api/beam/offer/{id}/finish ---->|  place, record, done
- |<-- {ok:true, saved, folder} -------------|
+ |-- POST /api/beam/offer {e2e:"v2", eph:S, nonce:Cs, auth?} -->|  verifies auth; pending or accepted
+ |<-- {id, accepted, e2e:"v2", eph:R, nonce:Cr, authAck?} -------|
+ |    (both derive the session key with X25519 + HKDF)            |
+ |-- GET /api/beam/offer/{id} (poll) ---------------------------->|  waiting for Accept
+ |   (user clicks Accept on PC B)                                 |
+ |<-- {state:"accepted", grant} ---------------------------------|  grant = pairing token encrypted
+ |-- POST /api/beam/offer/{id}/file/0 ---------------------------->|  encrypted frames (kept as partial plaintext)
+ |   (Wi-Fi drops mid-file)                                       |
+ |-- GET /api/beam/offer/{id}/progress -------------------------->|  how many plaintext bytes arrived
+ |<-- {received:[...]} -------------------------------------------|
+ |-- POST /api/beam/offer/{id}/file/0?offset=N ------------------>|  continue from byte N
+ |-- POST /api/beam/offer/{id}/finish ---------------------------->|  place, record, done
+ |<-- {ok:true, saved, folder} -----------------------------------|
 ```
 
 **Encrypted transfers.** Every file travels in AES-256-GCM frames, each one
-`[4-byte length][ciphertext + 16-byte tag]`. Both PCs already hold the same
-per-offer upload secret, so each side derives the same file key from it with
-HKDF-SHA256: no new manual step. The nonce binds a frame to its file index
-and chunk number, and the additional authenticated data binds it to the offer
-id, so a flipped byte, a reordered frame, a frame from another offer or a
-wrong key fails authentication before any plaintext is written. A tampered
-frame ends the offer and the receiver deletes the staged bytes. The staged
-part is the decrypted original, so resume offsets stay plaintext byte counts
-and the saved file is byte-for-byte identical to the source.
+`[4-byte length][ciphertext + 16-byte tag]`. The session key comes from an
+authenticated ephemeral X25519 exchange, never from a value sent on the wire:
 
-**No silent downgrade.** An offer must announce `e2e:"v1"`. A new sender
+- **Pair identity.** Beam already shares a 128-bit pairing token: the receiver
+  stores `sha256(token)` (`Device.Hash`), the sender stores the raw token
+  (`Known.Token`). Both derive the pair authentication key with
+  `HKDF-SHA256(sha256(token), "handdrop-beam-pair-v1")`. The raw token is not
+  sent again; existing pairs work with no migration.
+- **Offer.** The sender sends a fresh ephemeral public key `S`, a 16-byte
+  nonce and, when paired, an HMAC with the pair key over the sender id,
+  receiver id, `S`, nonce and file-list digest. The receiver verifies the HMAC
+  before auto-accepting; a forged one is refused (`401`).
+- **Answer.** The receiver sends its own ephemeral key `R`, a nonce and, when
+  paired, an HMAC with the pair key over the full transcript. The sender
+  verifies it before sending any byte, so an impostor cannot harvest the file.
+- **Session key and upload token.** Both derive
+  `HKDF-SHA256(X25519(ephemeral keys), transcript hash)`. The upload bearer
+  token is derived one-way from that session key, so it cannot be turned back
+  into the key. A passive observer sees only public keys, nonces, MACs and
+  the one-way bearer token.
+- **First Accept.** The receiver issues the new pairing token and sends it
+  encrypted under the session key (`grant`), so the raw token never travels in
+  clear either.
+- **Frames.** The nonce binds a frame to its file index and chunk number, the
+  key is unique per transfer, and the additional authenticated data binds it
+  to the offer id. A flipped byte, a reordered frame, a frame from another
+  offer or a wrong key fails authentication before any plaintext is written.
+  A tampered frame ends the offer and the receiver deletes the staged bytes.
+  The staged part is the decrypted original, so resume offsets stay plaintext
+  byte counts and the saved file is byte-for-byte identical to the source.
+
+**No silent downgrade.** An offer must announce `e2e:"v2"`. A new sender
 refuses to upload when the receiver does not confirm it, and a new receiver
 refuses an offer without it (`426`, with a clear message telling the person
 to update HandDrop on the other PC). The old multipart door
-(`/api/beam/offer/{id}/files`) and any upload without `X-Beam-E2E: v1` are
+(`/api/beam/offer/{id}/files`) and any upload without `X-Beam-E2E: v2` are
 closed too.
 
 **Resuming a cut transfer.** Each original travels as its own request. The
@@ -186,9 +208,11 @@ transfer. Pausing the receiver refuses new offers (`503 paused`).
 - Upload secrets are separate from pairing tokens and never appear in the
   local state payload.
 - File content is authenticated and encrypted end to end on the wire
-  (`X-Beam-E2E: v1`, AES-256-GCM per 256 KiB frame, key derived from the
-  upload secret). Old peers that cannot speak the encrypted protocol are
-  refused instead of receiving clear bytes.
+  (`X-Beam-E2E: v2`, AES-256-GCM per 256 KiB frame). The session key is
+  negotiated by an authenticated ephemeral X25519 exchange whose HMACs use a
+  key derived from the existing pairing identity; no secret that can derive
+  the session key travels in clear. Old peers that cannot speak the encrypted
+  protocol are refused instead of receiving clear bytes.
 - The receiver still enforces the same batch limits: 1,000 files and 2 GiB.
 
 ## In the window

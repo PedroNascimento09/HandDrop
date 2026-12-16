@@ -1,38 +1,59 @@
 // End-to-end encryption for Beam file transfers.
 //
-// Both PCs already share a per-offer upload secret: the receiver creates it
-// when the offer is accepted and the sender reads the same value as its
-// upload token. Each side derives the same AES-256-GCM key from that secret
-// with HKDF, so there is no new manual step for the user and no key material
-// beyond the existing pairing flow.
+// The file key is never derived from a value that travels in clear. Each
+// transfer runs an authenticated ephemeral X25519 key exchange:
 //
-// Every file travels as a sequence of authenticated frames:
+//   - Both sides derive a pair authentication key from the pairing material
+//     Beam already stores: K_pair = HKDF-SHA256(sha256(pairing token)).
+//     The receiver keeps sha256(token) on disk; the sender keeps the raw token
+//     it got when the pair was accepted. The raw token is never sent again.
+//   - The sender offers an ephemeral public key and a nonce, plus an HMAC
+//     with K_pair over the offer transcript (sender id, receiver id, key,
+//     nonce, file list digest). The receiver verifies it before auto-accepting.
+//   - The receiver answers with its own ephemeral public key, a nonce and an
+//     HMAC with K_pair over the full transcript. The sender verifies it before
+//     sending a byte.
+//   - The session key is HKDF-SHA256(X25519(ephemeral keys), transcript hash).
+//     A passive observer sees only public keys, nonces and MACs.
+//   - On the first Accept the receiver sends the new pairing token encrypted
+//     under a key derived from the session key, so it also stays off the wire.
+//
+// Every file then travels as a sequence of authenticated frames:
 //
 //	[4-byte big-endian ciphertext length][ciphertext + 16-byte GCM tag]
 //
-// The nonce binds the frame to its file index and chunk number, and the
-// additional authenticated data binds it to the offer id. A flipped byte, a
-// reordered frame, a frame from another offer or a wrong key all fail the GCM
-// check before a single plaintext byte is written to disk.
+// The nonce binds the frame to its file index and chunk number, the key is
+// unique per transfer session, and the additional authenticated data binds it
+// to the offer id. A flipped byte, a reordered frame, a frame from another
+// offer or a wrong key all fail the GCM check before a single plaintext byte
+// is written to disk.
 
 package server
 
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/ecdh"
 	"crypto/hkdf"
+	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"strings"
+
+	"github.com/PedroNascimento09/handdrop/internal/beam"
 )
 
 const (
 	// beamE2EVersion is announced in offers and required on every file part.
 	// A peer that does not announce it is refused instead of receiving
 	// plaintext.
-	beamE2EVersion = "v1"
+	beamE2EVersion = "v2"
 
 	// beamChunkSize is the plaintext size of one authenticated frame. Small
 	// enough that a dropped Wi-Fi resumes close to the cut, large enough that
@@ -45,15 +66,162 @@ const (
 
 var errBeamTampered = errors.New("encrypted frame failed authentication")
 
-// beamE2EKey derives the per-offer file key from the shared upload secret.
-func beamE2EKey(secret string) []byte {
-	key, err := hkdf.Key(sha256.New, []byte(secret), []byte("handdrop-beam-e2e-v1"), "beam file key", 32)
-	if err != nil || len(key) != 32 {
-		sum := sha256.Sum256([]byte("handdrop-beam-e2e-v1\x00" + secret))
-		return sum[:]
+// ----------------------------------------------------------------- handshake
+
+// beamPairKeyFromHash derives the pair authentication key from the stored
+// hex hash of the pairing token (receiver side).
+func beamPairKeyFromHash(hashHex string) ([]byte, error) {
+	raw, err := hex.DecodeString(hashHex)
+	if err != nil || len(raw) != sha256.Size {
+		return nil, errors.New("invalid pairing identity")
+	}
+	return hkdf.Key(sha256.New, raw, []byte("handdrop-beam-pair-v1"), "pair auth key", 32)
+}
+
+// beamPairKeyFromToken derives the same key from the raw pairing token the
+// sender stored when the pair was accepted.
+func beamPairKeyFromToken(token string) []byte {
+	if token == "" {
+		return nil
+	}
+	sum := sha256.Sum256([]byte(token))
+	key, err := beamPairKeyFromHash(hex.EncodeToString(sum[:]))
+	if err != nil {
+		return nil
 	}
 	return key
 }
+
+func beamFilesDigest(files []beam.File) string {
+	h := sha256.New()
+	for _, file := range files {
+		fmt.Fprintf(h, "%s\x00%d\x00%s\x00", file.Name, file.Size, file.Rel)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// beamOfferTranscript binds the offer to both identities, the file list and
+// the sender's fresh key material.
+func beamOfferTranscript(fromID, toID, senderEph, senderNonce, filesDigest string) []byte {
+	return []byte(strings.Join([]string{
+		"handdrop-beam-v2-offer", fromID, toID, senderEph, senderNonce, filesDigest,
+	}, "\x00"))
+}
+
+// beamSessionTranscript binds the session key to the offer id and both halves
+// of the key exchange.
+func beamSessionTranscript(offerID, fromID, toID, senderEph, receiverEph, senderNonce, receiverNonce string) []byte {
+	return []byte(strings.Join([]string{
+		"handdrop-beam-v2-session", offerID, fromID, toID, senderEph, receiverEph, senderNonce, receiverNonce,
+	}, "\x00"))
+}
+
+func beamMAC(key []byte, label string, transcript []byte) string {
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(label))
+	mac.Write([]byte{0})
+	mac.Write(transcript)
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func beamMACMatches(key []byte, label string, transcript []byte, got string) bool {
+	if len(key) == 0 || got == "" {
+		return false
+	}
+	want := beamMAC(key, label, transcript)
+	return hmac.Equal([]byte(want), []byte(got))
+}
+
+// newBeamEphemeral creates one fresh X25519 key pair and a random nonce for a
+// single transfer.
+func newBeamEphemeral() (*ecdh.PrivateKey, string, string, error) {
+	priv, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, "", "", err
+	}
+	nonce := make([]byte, 16)
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, "", "", err
+	}
+	return priv, base64.RawURLEncoding.EncodeToString(priv.PublicKey().Bytes()), base64.RawURLEncoding.EncodeToString(nonce), nil
+}
+
+func validBeamPublicKey(value string) bool {
+	raw, err := base64.RawURLEncoding.DecodeString(value)
+	return err == nil && len(raw) == 32
+}
+
+func validBeamNonce(value string) bool {
+	raw, err := base64.RawURLEncoding.DecodeString(value)
+	return err == nil && len(raw) == 16
+}
+
+func beamSessionKey(priv *ecdh.PrivateKey, peerEph string, transcript []byte) ([]byte, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(peerEph)
+	if err != nil || len(raw) != 32 {
+		return nil, errors.New("invalid peer key")
+	}
+	pub, err := ecdh.X25519().NewPublicKey(raw)
+	if err != nil {
+		return nil, errors.New("invalid peer key")
+	}
+	shared, err := priv.ECDH(pub)
+	if err != nil {
+		return nil, errors.New("invalid peer key")
+	}
+	salt := sha256.Sum256(transcript)
+	key, err := hkdf.Key(sha256.New, shared, salt[:], "handdrop-beam-v2 session key", 32)
+	if err != nil || len(key) != 32 {
+		return nil, errors.New("could not derive the session key")
+	}
+	return key, nil
+}
+
+// beamUploadToken derives the bearer token that authorises upload requests
+// from the session key. It is one-way: a bearer token on the wire cannot be
+// turned back into the session key, and every transfer gets a different one.
+func beamUploadToken(sessionKey, transcript []byte) string {
+	salt := sha256.Sum256(transcript)
+	token, err := hkdf.Key(sha256.New, sessionKey, salt[:], "handdrop-beam-v2 upload token", 32)
+	if err != nil || len(token) != 32 {
+		// HKDF only fails on an invalid length, which cannot happen here.
+		return base64.RawURLEncoding.EncodeToString(sessionKey)
+	}
+	return base64.RawURLEncoding.EncodeToString(token)
+}
+
+// encryptBeamGrant seals the new pairing token so only the sender holding the
+// session key can read it.
+func encryptBeamGrant(sessionKey []byte, token string) (string, error) {
+	aead, err := newBeamAEAD(sessionKey)
+	if err != nil {
+		return "", err
+	}
+	nonce := make([]byte, 12)
+	if _, err := rand.Read(nonce); err != nil {
+		return "", err
+	}
+	sealed := aead.Seal(nonce, nonce, []byte(token), []byte("handdrop-beam-v2-pair-grant"))
+	return base64.RawURLEncoding.EncodeToString(sealed), nil
+}
+
+func decryptBeamGrant(sessionKey []byte, grant string) (string, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(grant)
+	if err != nil || len(raw) < 12+16 {
+		return "", errors.New("invalid pairing grant")
+	}
+	aead, err := newBeamAEAD(sessionKey)
+	if err != nil {
+		return "", err
+	}
+	plain, err := aead.Open(nil, raw[:12], raw[12:], []byte("handdrop-beam-v2-pair-grant"))
+	if err != nil {
+		return "", errors.New("invalid pairing grant")
+	}
+	return string(plain), nil
+}
+
+// ------------------------------------------------------------- frame crypto
 
 func newBeamAEAD(key []byte) (cipher.AEAD, error) {
 	block, err := aes.NewCipher(key)
@@ -63,8 +231,8 @@ func newBeamAEAD(key []byte) (cipher.AEAD, error) {
 	return cipher.NewGCM(block)
 }
 
-// beamNonce is unique per offer (the key is per offer) and per frame: the
-// file index and the chunk number within that file.
+// beamNonce is unique per (session, file index, chunk number): the key is
+// unique per session, and the nonce carries the file index and chunk number.
 func beamNonce(fileIndex int, chunk uint64) []byte {
 	nonce := make([]byte, 12)
 	binary.BigEndian.PutUint32(nonce[0:4], uint32(fileIndex))
@@ -75,7 +243,7 @@ func beamNonce(fileIndex int, chunk uint64) []byte {
 // beamAAD ties a frame to this offer and this file, so frames cannot be
 // replayed into another transfer.
 func beamAAD(offerID string, fileIndex int) []byte {
-	return []byte(fmt.Sprintf("handdrop-beam-e2e-v1|%s|%d", offerID, fileIndex))
+	return []byte(fmt.Sprintf("handdrop-beam-v2|%s|%d", offerID, fileIndex))
 }
 
 // beamEncryptedSize is the exact wire length of the encrypted form of plain
