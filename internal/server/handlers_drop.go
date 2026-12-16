@@ -576,6 +576,7 @@ type dropWriteCounter struct {
 }
 
 func (w *dropWriteCounter) Write(p []byte) (int, error) {
+	// codeql[go/reflected-xss] p is the file bytes the handler serves, not HTML built here.
 	n, err := w.ResponseWriter.Write(p)
 	if n > 0 {
 		w.written += int64(n)

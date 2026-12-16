@@ -290,7 +290,8 @@ func (s *Server) languageCookie(next http.Handler) http.Handler {
 			if lang == "" {
 				lang = "en"
 			}
-			http.SetCookie(w, &http.Cookie{ // codeql[go/cookie-secure-not-set] Secure cookies are dropped over plain HTTP on the LAN.
+			// codeql[go/cookie-secure-not-set]
+			http.SetCookie(w, &http.Cookie{
 				Name: "hd_lang", Value: lang, Path: "/", MaxAge: 60 * 60 * 24 * 365,
 				SameSite: http.SameSiteLaxMode,
 			})

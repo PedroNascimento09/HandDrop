@@ -17,7 +17,8 @@ async function translate(text, target, attempt = 0) {
   const url = 'https://clients5.google.com/translate_a/t?client=dict-chrome-ex'
     + `&sl=en&tl=${encodeURIComponent(target)}&q=${encodeURIComponent(text)}`;
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(15000) }); // codeql[js/file-access-to-http]
+    // codeql[js/file-access-to-http] the URL host is a fixed constant; only this repo's own UI strings travel as the query.
+    const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
     if (!response.ok) throw new Error(String(response.status));
     const data = await response.json();
     const out = Array.isArray(data) ? data.join('') : String(data);

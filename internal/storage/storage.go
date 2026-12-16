@@ -340,7 +340,7 @@ func (s *Store) save(root string, r io.Reader, device, original string, trackDup
 		if dirRel := filepath.Dir(rel); dirRel != "." {
 			dir = filepath.Join(dir, dirRel)
 			// codeql[go/path-injection]
-			if err := os.MkdirAll(dir, 0o700); err != nil { // codeql[go/path-injection]
+			if err := os.MkdirAll(dir, 0o700); err != nil {
 				os.Remove(tmpName)
 				return Saved{}, err
 			}

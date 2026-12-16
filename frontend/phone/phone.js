@@ -142,6 +142,7 @@
     // a remote address it would fetch instead.
     if (!url.startsWith('blob:')) return;
     state.objects.push(url);
+    // codeql[js/xss-through-dom] url is a blob: URL from createObjectURL of the user's own file, not markup.
     img.src = url;
     figure.append(img);
   };

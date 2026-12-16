@@ -231,7 +231,7 @@ func (s *Server) handleBeamLinkJoin(w http.ResponseWriter, r *http.Request) {
 		if requestErr == nil {
 			request.Header.Set("Content-Type", "application/json")
 			// codeql[go/request-forgery]
-			response, callErr := client.Do(request) // codeql[go/request-forgery]
+			response, callErr := client.Do(request)
 			if callErr == nil {
 				_ = json.NewDecoder(http.MaxBytesReader(nil, response.Body, 16<<10)).Decode(&registered)
 				response.Body.Close()

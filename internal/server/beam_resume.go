@@ -258,7 +258,7 @@ func (s *Server) handleBeamFinish(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, source := range cleanup {
 		// codeql[go/path-injection]
-		_ = os.Remove(source) // codeql[go/path-injection]
+		_ = os.Remove(source)
 	}
 	_ = os.RemoveAll(stage)
 	s.beam.SetState(id, beam.StateDone)

@@ -169,7 +169,8 @@ func (index *destinationIndex) digest(path string) ([sha256.Size]byte, bool) {
 // contains reports whether path holds the same bytes as a file already in the
 // destination folder.
 func (index *destinationIndex) contains(path string) bool {
-	info, err := os.Stat(path) // codeql[go/path-injection]
+	// codeql[go/path-injection]
+	info, err := os.Stat(path)
 	if err != nil || info.Size() == 0 {
 		return false
 	}
@@ -236,7 +237,8 @@ func zipReceived(files []session.File, folder string) ([]session.File, bool) {
 		if err != nil {
 			return nil, false
 		}
-		source, err := os.Open(file.Path) // codeql[go/path-injection]
+		// codeql[go/path-injection]
+		source, err := os.Open(file.Path)
 		if err != nil {
 			return nil, false
 		}
@@ -275,11 +277,13 @@ func moveFile(source, target string) error {
 	if source == target {
 		return nil
 	}
-	if err := os.Rename(source, target); err == nil { // codeql[go/path-injection]
+	// codeql[go/path-injection]
+	if err := os.Rename(source, target); err == nil {
 		return nil
 	}
 
-	in, err := os.Open(source) // codeql[go/path-injection]
+	// codeql[go/path-injection]
+	in, err := os.Open(source)
 	if err != nil {
 		return err
 	}
@@ -312,7 +316,8 @@ func moveFile(source, target string) error {
 	// Windows a scanner or the indexer can hold the fresh source for a moment,
 	// so a refused delete must not turn a completed save into an error.
 	for attempt := 0; attempt < 5; attempt++ {
-		if err := os.Remove(source); err == nil || os.IsNotExist(err) { // codeql[go/path-injection]
+		// codeql[go/path-injection]
+		if err := os.Remove(source); err == nil || os.IsNotExist(err) {
 			return nil
 		}
 		time.Sleep(time.Duration(attempt+1) * 40 * time.Millisecond)
@@ -350,7 +355,8 @@ func uniquePath(folder, name string) string {
 // name is free, or stat failed for a reason (permissions, a parent that is not
 // a directory) that will fail identically every time.
 func nameSettled(path string) bool {
-	_, err := os.Stat(path) // codeql[go/path-injection]
+	// codeql[go/path-injection]
+	_, err := os.Stat(path)
 	return err != nil
 }
 
@@ -603,7 +609,8 @@ func (s *Server) folderTarget(root, rel string) (string, error) {
 	current := rootAbs
 	for _, part := range strings.Split(inside, string(os.PathSeparator)) {
 		current = filepath.Join(current, part)
-		info, statErr := os.Lstat(current) // codeql[go/path-injection]
+		// codeql[go/path-injection]
+		info, statErr := os.Lstat(current)
 		if errors.Is(statErr, os.ErrNotExist) {
 			break
 		}
@@ -614,7 +621,8 @@ func (s *Server) folderTarget(root, rel string) (string, error) {
 			return "", storage.ErrUnsafePath
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil { // codeql[go/path-injection]
+	// codeql[go/path-injection]
+	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 		return "", err
 	}
 	return uniqueRawPath(filepath.Dir(target), filepath.Base(target)), nil
