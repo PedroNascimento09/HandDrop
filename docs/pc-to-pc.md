@@ -131,19 +131,37 @@ and history (source = sender PC name). A failed placement marks the offer
 
 ```
 PC A                                        PC B
- |-- POST /api/beam/offer ----------------->|  pending (or accepted if paired)
- |<-- {id, accepted, uploadToken?} ---------|
+ |-- POST /api/beam/offer {e2e:"v1"} ------>|  pending (or accepted if paired)
+ |<-- {id, accepted, e2e:"v1", uploadToken?}|
  |-- GET /api/beam/offer/{id} (poll) ------>|  waiting for Accept
  |   (user clicks Accept on PC B)           |
  |<-- {state:"accepted", uploadToken, ...} -|
- |-- POST /api/beam/offer/{id}/file/0 ---->|  stream file 0 (kept as a partial)
+ |-- POST /api/beam/offer/{id}/file/0 ---->|  encrypted frames (kept as partial plaintext)
  |   (Wi-Fi drops mid-file)                |
- |-- GET /api/beam/offer/{id}/progress --->|  how many bytes arrived
+ |-- GET /api/beam/offer/{id}/progress --->|  how many plaintext bytes arrived
  |<-- {received:[...]} --------------------|
  |-- POST /api/beam/offer/{id}/file/0?offset=N ->|  continue from byte N
  |-- POST /api/beam/offer/{id}/finish ---->|  place, record, done
  |<-- {ok:true, saved, folder} -------------|
 ```
+
+**Encrypted transfers.** Every file travels in AES-256-GCM frames, each one
+`[4-byte length][ciphertext + 16-byte tag]`. Both PCs already hold the same
+per-offer upload secret, so each side derives the same file key from it with
+HKDF-SHA256: no new manual step. The nonce binds a frame to its file index
+and chunk number, and the additional authenticated data binds it to the offer
+id, so a flipped byte, a reordered frame, a frame from another offer or a
+wrong key fails authentication before any plaintext is written. A tampered
+frame ends the offer and the receiver deletes the staged bytes. The staged
+part is the decrypted original, so resume offsets stay plaintext byte counts
+and the saved file is byte-for-byte identical to the source.
+
+**No silent downgrade.** An offer must announce `e2e:"v1"`. A new sender
+refuses to upload when the receiver does not confirm it, and a new receiver
+refuses an offer without it (`426`, with a clear message telling the person
+to update HandDrop on the other PC). The old multipart door
+(`/api/beam/offer/{id}/files`) and any upload without `X-Beam-E2E: v1` are
+closed too.
 
 **Resuming a cut transfer.** Each original travels as its own request. The
 receiver keeps the partial bytes under `<temp>/beam/<offer>/parts/` and
@@ -167,6 +185,10 @@ transfer. Pausing the receiver refuses new offers (`503 paused`).
   sender's stable id. Pairings expire after `remember_days` without use.
 - Upload secrets are separate from pairing tokens and never appear in the
   local state payload.
+- File content is authenticated and encrypted end to end on the wire
+  (`X-Beam-E2E: v1`, AES-256-GCM per 256 KiB frame, key derived from the
+  upload secret). Old peers that cannot speak the encrypted protocol are
+  refused instead of receiving clear bytes.
 - The receiver still enforces the same batch limits: 1,000 files and 2 GiB.
 
 ## In the window

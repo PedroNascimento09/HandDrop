@@ -1444,7 +1444,3 @@ func (w *Window) hotkeyLine(hdc uintptr, line rect, hotkey string) {
 	}
 	w.drawHotkeyCaps(hdc, hotkey, capsLeft, line.top+2, line.bottom-line.top-4)
 }
-
-// dashedBorder traces a rounded rectangle in even dashes. GDI's dash pens
-// smear on the corners, so the outline is walked as short chords: it stays
-// crisp at any zoom and costs one extra pass over the edge.

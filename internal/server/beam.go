@@ -10,14 +10,13 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"net/url"
-	"os"
 	"path"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -26,7 +25,6 @@ import (
 	"github.com/PedroNascimento09/handdrop/internal/config"
 	"github.com/PedroNascimento09/handdrop/internal/discovery"
 	"github.com/PedroNascimento09/handdrop/internal/drops"
-	"github.com/PedroNascimento09/handdrop/internal/session"
 )
 
 const (
@@ -400,6 +398,9 @@ func (s *Server) deliver(drop drops.Drop, peer discovery.Service, key string) {
 		"fromId":   s.beam.ID(),
 		"fromName": s.session.Name(),
 		"files":    files,
+		// The sender requires the encrypted protocol. A receiver that does not
+		// confirm it is never sent plaintext.
+		"e2e": beamE2EVersion,
 	}
 	if known, ok := s.beam.Known(peer.ID); ok && known.URL == base {
 		offerBody["token"] = known.Token
@@ -412,6 +413,7 @@ func (s *Server) deliver(drop drops.Drop, peer discovery.Service, key string) {
 		Accepted    bool   `json:"accepted"`
 		UploadToken string `json:"uploadToken"`
 		PairToken   string `json:"pairToken"`
+		E2E         string `json:"e2e"`
 	}
 	if err := beamJSON(base+"/api/beam/offer", offerBody, &created); err != nil || !created.OK {
 		reason := "the other PC did not answer"
@@ -422,6 +424,15 @@ func (s *Server) deliver(drop drops.Drop, peer discovery.Service, key string) {
 			log.Printf("beam offer to %s: %v", logLine.Replace(base), err)
 		}
 		s.setOutbound(key, func(job *outboundBeam) { job.State = "failed"; job.Error = reason })
+		return
+	}
+	// No silent downgrade: an older receiver that cannot confirm the
+	// encrypted protocol never gets the file, not even in clear text.
+	if created.E2E != beamE2EVersion {
+		s.setOutbound(key, func(job *outboundBeam) {
+			job.State = "failed"
+			job.Error = "that PC does not support encrypted transfers. Update HandDrop on both PCs."
+		})
 		return
 	}
 	if created.PairToken != "" {
@@ -469,12 +480,19 @@ func (s *Server) deliver(drop drops.Drop, peer discovery.Service, key string) {
 	}
 
 	s.setOutbound(key, func(job *outboundBeam) { job.State = "sending" })
-	err := s.uploadBeam(base, created.ID, uploadToken, drop, func(sent int64) {
+	// The upload token is the shared secret both PCs already hold; the file
+	// key is derived from it, so no new manual step is needed.
+	fileKey := beamE2EKey(uploadToken)
+	err := s.uploadBeam(base, created.ID, uploadToken, fileKey, drop, func(sent int64) {
 		s.setOutbound(key, func(job *outboundBeam) { job.Sent = sent })
 	})
 	if err != nil {
 		log.Printf("beam upload: %v", err)
-		s.setOutbound(key, func(job *outboundBeam) { job.State = "failed"; job.Error = "the transfer stopped" })
+		message := "the transfer stopped"
+		if errors.Is(err, errBeamTampered) {
+			message = "the other PC rejected a frame that failed authentication"
+		}
+		s.setOutbound(key, func(job *outboundBeam) { job.State = "failed"; job.Error = message })
 		return
 	}
 	s.setOutbound(key, func(job *outboundBeam) { job.State = "done"; job.Sent = job.Total })
@@ -523,13 +541,13 @@ func beamJSON(target string, body any, out any) error {
 // resume from the byte the receiver already kept, so a Wi-Fi drop mid-file
 // continues instead of starting the batch again. The files are not zipped on
 // the wire: both ends are PCs and the bytes already travel as a stream.
-func (s *Server) uploadBeam(base, offerID, token string, drop drops.Drop, progress func(int64)) error {
+func (s *Server) uploadBeam(base, offerID, token string, key []byte, drop drops.Drop, progress func(int64)) error {
 	var sent int64
 	for index, file := range drop.Files {
 		var offset int64
 		attempts := 0
 		for {
-			received, retryable, err := sendBeamPart(beamTransferClient, base, offerID, token, index, file.Path, file.Size, offset,
+			received, retryable, err := sendBeamPart(beamTransferClient, base, offerID, token, key, index, file.Path, file.Size, offset,
 				func(done int64) {
 					if progress != nil {
 						progress(sent + done)
@@ -599,6 +617,7 @@ func (s *Server) handleBeamOffer(w http.ResponseWriter, r *http.Request) {
 		FromName string      `json:"fromName"`
 		Token    string      `json:"token"`
 		Files    []beam.File `json:"files"`
+		E2E      string      `json:"e2e"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid offer"})
@@ -607,6 +626,15 @@ func (s *Server) handleBeamOffer(w http.ResponseWriter, r *http.Request) {
 	body.FromID = strings.TrimSpace(body.FromID)
 	if body.FromID == "" || body.FromID == s.beam.ID() {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid sender"})
+		return
+	}
+	// Refuse plaintext peers up front with a message the sender can show.
+	if body.E2E != beamE2EVersion {
+		message := "this PC requires encrypted Beam transfers. Update HandDrop on the sending PC."
+		if body.E2E != "" {
+			message = "unsupported encrypted transfer version; update HandDrop on both PCs."
+		}
+		writeJSON(w, http.StatusUpgradeRequired, map[string]any{"ok": false, "error": message})
 		return
 	}
 	if len(body.Files) == 0 || len(body.Files) > config.MaxBatchFiles {
@@ -632,7 +660,10 @@ func (s *Server) handleBeamOffer(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not create the offer"})
 		return
 	}
-	payload := map[string]any{"ok": true, "id": offer.ID, "accepted": paired, "expiresAt": offer.ExpiresAt}
+	payload := map[string]any{
+		"ok": true, "id": offer.ID, "accepted": paired, "expiresAt": offer.ExpiresAt,
+		"e2e": beamE2EVersion,
+	}
 	if paired {
 		payload["uploadToken"] = secret
 	}
@@ -647,7 +678,7 @@ func (s *Server) handleBeamOfferStatus(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "unknown offer"})
 		return
 	}
-	payload := map[string]any{"ok": true, "id": offer.ID, "state": offer.State}
+	payload := map[string]any{"ok": true, "id": offer.ID, "state": offer.State, "e2e": beamE2EVersion}
 	if secret != "" {
 		payload["uploadToken"] = secret
 	}
@@ -675,53 +706,8 @@ func (s *Server) handleBeamFiles(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "not accepted"})
 		return
 	}
-	s.beam.SetState(id, "uploading")
-
-	stage := filepath.Join(s.tempDir, "beam", id)
-	if err := os.MkdirAll(stage, 0o700); err != nil {
-		writeUploadFailure(w, err, true)
-		return
-	}
-	uploaded, err := s.receiveParts(w, r, stage)
-	if err != nil {
-		_ = os.RemoveAll(stage)
-		s.beam.SetState(id, beam.StateFailed)
-		writeUploadFailure(w, err, true)
-		return
-	}
-
-	staged := make([]session.File, 0, len(uploaded))
-	for _, file := range uploaded {
-		staged = append(staged, session.File{
-			ID: file.ID, Name: file.Name, Path: file.Path, Size: file.Size,
-			Type: file.Type, Rel: file.Rel, At: time.Now(),
-		})
-	}
-	folder := s.receiveFolder()
-	placed, cleanup, duplicates, placeErr := s.placeReceived(staged, folder, s.receiveZip.Load(), nil)
-	if placeErr != nil {
-		log.Printf("beam save: %v", placeErr)
-		_ = os.RemoveAll(stage)
-		s.beam.SetState(id, beam.StateFailed)
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not save"})
-		return
-	}
-	if len(placed) > 0 {
-		s.session.AddReceived(placed...)
-		s.warmReceived(placed)
-		s.recordHistory(placed, folder, offer.FromName)
-	}
-	for _, source := range cleanup {
-		_ = os.Remove(source)
-	}
-	_ = os.RemoveAll(stage)
-	s.beam.SetState(id, beam.StateDone)
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":         true,
-		"state":      beam.StateDone,
-		"saved":      len(placed),
-		"duplicates": duplicates,
-		"folder":     folder,
-	})
+	_ = offer
+	// This legacy multipart door has no encryption; every new transfer goes
+	// through the authenticated frames of /file/{index}.
+	writeJSON(w, http.StatusUpgradeRequired, map[string]any{"ok": false, "error": "this PC requires encrypted Beam transfers"})
 }

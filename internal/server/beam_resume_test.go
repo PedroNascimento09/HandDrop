@@ -2,7 +2,6 @@ package server
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -11,7 +10,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -128,90 +126,48 @@ func TestBeamPartReportsOffsetAndKeepsPartial(t *testing.T) {
 	receiverHTTP := httptest.NewServer(receiver.server.Handler())
 	defer receiverHTTP.Close()
 
-	half := []byte("first-half-of-the-original-")
-	rest := []byte("second-half")
-	whole := append(append([]byte{}, half...), rest...)
-
-	offerBody, _ := json.Marshal(map[string]any{
-		"fromId": "sender-pc", "fromName": "Sender",
-		"files": []map[string]any{{"name": "partes.bin", "size": len(whole), "type": "application/octet-stream"}},
-	})
-	resp, err := http.Post(receiverHTTP.URL+"/api/beam/offer", "application/json", bytes.NewReader(offerBody))
-	if err != nil {
-		t.Fatalf("offer: %v", err)
-	}
-	var created struct {
-		ID string `json:"id"`
-	}
-	decodeErr := json.NewDecoder(resp.Body).Decode(&created)
-	resp.Body.Close()
-	if decodeErr != nil || created.ID == "" {
-		t.Fatalf("offer was not created: %+v %v", created, decodeErr)
-	}
-
-	if rec := receiver.local(http.MethodPost, "/api/beam/offers/"+created.ID+"/accept", nil, nil); rec.Code != http.StatusOK {
-		t.Fatalf("accept: %d %s", rec.Code, rec.Body.String())
-	}
-	status, err := http.Get(receiverHTTP.URL + "/api/beam/offer/" + created.ID)
-	if err != nil {
-		t.Fatalf("status: %v", err)
-	}
-	var accepted struct {
-		UploadToken string `json:"uploadToken"`
-	}
-	decodeErr = json.NewDecoder(status.Body).Decode(&accepted)
-	status.Body.Close()
-	if decodeErr != nil || accepted.UploadToken == "" {
-		t.Fatalf("status gave no upload token: %+v %v", accepted, decodeErr)
-	}
+	// Two full chunks plus a tail: the first request stops inside the second
+	// authenticated frame, so only the first chunk reaches disk.
+	pattern := []byte("partes-da-transferencia-cifrada-")
+	wholeSize := 2*beamChunkSize + 1000
+	whole := bytes.Repeat(pattern, wholeSize/len(pattern)+1)[:wholeSize]
+	offerID, token := createBeamOfferForTest(t, receiver, receiverHTTP.URL, "partes.bin", len(whole))
 
 	post := func(index int, offset int64, body []byte) (*http.Response, map[string]any) {
 		t.Helper()
-		target := receiverHTTP.URL + "/api/beam/offer/" + created.ID + "/file/" + strconv.Itoa(index) +
-			"?offset=" + strconv.FormatInt(offset, 10)
-		req, err := http.NewRequest(http.MethodPost, target, bytes.NewReader(body))
-		if err != nil {
-			t.Fatalf("request: %v", err)
-		}
-		req.Header.Set("X-Beam-Token", accepted.UploadToken)
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatalf("part: %v", err)
-		}
-		var reply map[string]any
-		defer resp.Body.Close()
-		if err := json.NewDecoder(resp.Body).Decode(&reply); err != nil {
-			t.Fatalf("part reply: %v", err)
-		}
-		return resp, reply
+		return postBeamFrames(t, receiverHTTP.URL, offerID, token, beamE2EVersion, index, offset, body)
 	}
 
-	// A first attempt that stops short keeps its bytes and reports them.
-	first, reply := post(0, 0, half)
+	firstChunkFrame := beamFrameHeader + beamChunkSize + beamFrameTag
+	firstEncrypted := encryptBeamForTest(t, token, offerID, 0, 0, whole)
+	// A first attempt that stops inside the second frame keeps the first
+	// chunk's plaintext and reports it.
+	first, reply := post(0, 0, firstEncrypted[:firstChunkFrame+100])
 	if first.StatusCode != http.StatusBadRequest {
 		t.Fatalf("short part = %d, want 400: %v", first.StatusCode, reply)
 	}
-	if got := int64(reply["received"].(float64)); got != int64(len(half)) {
-		t.Fatalf("short part reported %d bytes, want %d", got, len(half))
+	if got := int64(reply["received"].(float64)); got != int64(beamChunkSize) {
+		t.Fatalf("short part reported %d bytes, want %d", got, beamChunkSize)
 	}
 
 	// A wrong offset is refused with the count on disk.
-	wrong, mismatch := post(0, int64(len(half))+5, rest)
+	wrong, mismatch := post(0, int64(beamChunkSize)+5, firstEncrypted[firstChunkFrame:])
 	if wrong.StatusCode != http.StatusConflict {
 		t.Fatalf("wrong offset = %d, want 409: %v", wrong.StatusCode, mismatch)
 	}
-	if got := int64(mismatch["received"].(float64)); got != int64(len(half)) {
-		t.Fatalf("mismatch reported %d bytes, want %d", got, len(half))
+	if got := int64(mismatch["received"].(float64)); got != int64(beamChunkSize) {
+		t.Fatalf("mismatch reported %d bytes, want %d", got, beamChunkSize)
 	}
 
 	// The right offset from where the first attempt stopped finishes it.
-	done, doneReply := post(0, int64(len(half)), rest)
+	rest := encryptBeamForTest(t, token, offerID, 0, 1, whole[beamChunkSize:])
+	done, doneReply := post(0, int64(beamChunkSize), rest)
 	if done.StatusCode != http.StatusOK || doneReply["complete"] != true {
 		t.Fatalf("resumed part = %d %v, want 200 complete", done.StatusCode, doneReply)
 	}
 
-	finishReq, _ := http.NewRequest(http.MethodPost, receiverHTTP.URL+"/api/beam/offer/"+created.ID+"/finish", nil)
-	finishReq.Header.Set("X-Beam-Token", accepted.UploadToken)
+	finishReq, _ := http.NewRequest(http.MethodPost, receiverHTTP.URL+"/api/beam/offer/"+offerID+"/finish", nil)
+	finishReq.Header.Set("X-Beam-Token", token)
 	finishResp, err := http.DefaultClient.Do(finishReq)
 	if err != nil {
 		t.Fatalf("finish: %v", err)

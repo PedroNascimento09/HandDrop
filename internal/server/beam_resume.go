@@ -96,6 +96,24 @@ func (s *Server) handleBeamFilePart(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "empty file"})
 		return
 	}
+	// Plaintext bytes are never accepted: a peer that does not speak the
+	// encrypted protocol gets a clear refusal instead of a silent downgrade.
+	if r.Header.Get("X-Beam-E2E") != beamE2EVersion {
+		writeJSON(w, http.StatusUpgradeRequired, map[string]any{
+			"ok": false, "error": "this PC requires encrypted Beam transfers", "retryable": false,
+		})
+		return
+	}
+	secret, ok := s.beam.Secret(id)
+	if !ok {
+		writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "not accepted"})
+		return
+	}
+	aead, err := newBeamAEAD(beamE2EKey(secret))
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "encryption unavailable"})
+		return
+	}
 	s.beam.SetState(id, beam.StateUploading)
 
 	offset, _ := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 64)
@@ -121,6 +139,12 @@ func (s *Server) handleBeamFilePart(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "received": expected, "complete": true})
 		return
 	}
+	if offset%beamChunkSize != 0 {
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"ok": false, "error": "offset mismatch", "received": current, "retryable": true,
+		})
+		return
+	}
 
 	file, err := os.OpenFile(part, os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -138,9 +162,19 @@ func (s *Server) handleBeamFilePart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	remaining := expected - offset
-	written, copyErr := copyStream(file, io.LimitReader(r.Body, remaining))
+	written, copyErr := decryptBeamFrames(aead, r.Body, file, id, index, uint64(offset/beamChunkSize), remaining)
 	closeErr := file.Close()
 	got := offset + written
+	if copyErr == errBeamTampered {
+		// A forged or altered frame ends the offer: nothing from this batch
+		// is kept, and the sender is told the frame did not authenticate.
+		_ = os.RemoveAll(s.beamStage(id))
+		s.beam.SetState(id, beam.StateFailed)
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"ok": false, "error": errBeamTampered.Error(), "retryable": false,
+		})
+		return
+	}
 	if copyErr != nil || closeErr != nil || written != remaining {
 		// Keep the partial: the next request resumes from "received".
 		writeJSON(w, http.StatusBadRequest, map[string]any{
@@ -233,14 +267,20 @@ func (s *Server) handleBeamFinish(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// sendBeamPart streams the not-yet-received bytes of one file. It reports the
-// count the receiver confirmed and whether a failure is worth retrying.
-func sendBeamPart(client *http.Client, base, offerID, token string, index int, sourcePath string, size, offset int64, progress func(int64)) (int64, bool, error) {
+// sendBeamPart streams the not-yet-received bytes of one file as encrypted
+// frames. It reports the count the receiver confirmed and whether a failure
+// is worth retrying.
+func sendBeamPart(client *http.Client, base, offerID, token string, key []byte, index int, sourcePath string, size, offset int64, progress func(int64)) (int64, bool, error) {
 	if offset < 0 {
 		offset = 0
 	}
 	if offset > size {
 		offset = size
+	}
+	// Only whole frames are written on the receiver, so a resume always starts
+	// at a chunk boundary.
+	if offset%beamChunkSize != 0 {
+		offset -= offset % beamChunkSize
 	}
 	source, err := os.Open(sourcePath)
 	if err != nil {
@@ -252,17 +292,22 @@ func sendBeamPart(client *http.Client, base, offerID, token string, index int, s
 			return offset, false, err
 		}
 	}
+	aead, err := newBeamAEAD(key)
+	if err != nil {
+		return offset, false, err
+	}
 	remaining := size - offset
 	target := base + "/api/beam/offer/" + url.PathEscape(offerID) + "/file/" + strconv.Itoa(index) +
 		"?offset=" + strconv.FormatInt(offset, 10)
-	reader := &beamPartReader{src: io.LimitReader(source, remaining), report: progress}
+	reader := newBeamEncryptReader(aead, io.LimitReader(source, remaining), offerID, index, uint64(offset/beamChunkSize), progress)
 	req, err := http.NewRequest(http.MethodPost, target, reader)
 	if err != nil {
 		return offset, false, err
 	}
-	req.ContentLength = remaining
+	req.ContentLength = beamEncryptedSize(remaining)
 	req.Header.Set("Content-Type", "application/octet-stream")
 	req.Header.Set("X-Beam-Token", token)
+	req.Header.Set("X-Beam-E2E", beamE2EVersion)
 	resp, err := client.Do(req)
 	if err != nil {
 		return offset, true, err
@@ -279,6 +324,9 @@ func sendBeamPart(client *http.Client, base, offerID, token string, index int, s
 	if resp.StatusCode == http.StatusOK && reply.OK {
 		return size, false, nil
 	}
+	if reply.Error == errBeamTampered.Error() {
+		return offset, false, errBeamTampered
+	}
 	retryable := reply.Retryable || resp.StatusCode == http.StatusConflict ||
 		resp.StatusCode == http.StatusBadRequest || resp.StatusCode >= 500
 	message := reply.Error
@@ -290,21 +338,6 @@ func sendBeamPart(client *http.Client, base, offerID, token string, index int, s
 		received = offset
 	}
 	return received, retryable, fmt.Errorf("receiver answered %d: %s", resp.StatusCode, message)
-}
-
-type beamPartReader struct {
-	src    io.Reader
-	report func(int64)
-	done   int64
-}
-
-func (p *beamPartReader) Read(b []byte) (int, error) {
-	n, err := p.src.Read(b)
-	p.done += int64(n)
-	if p.report != nil {
-		p.report(p.done)
-	}
-	return n, err
 }
 
 // beamReceived asks the receiver how much of one file it kept, so a retry

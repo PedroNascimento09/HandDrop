@@ -303,6 +303,20 @@ func (s *Store) Authorize(id, secret string) (Offer, bool) {
 	return cloneOffer(offer), true
 }
 
+// Secret returns the upload secret of an accepted offer so the server can
+// derive the Beam transfer key. It never leaves the process: the sender
+// already holds the same value as its upload token.
+func (s *Store) Secret(id string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.expireLocked(time.Now())
+	offer, ok := s.offers[id]
+	if !ok || offer.secret == "" || (offer.State != StateAccepted && offer.State != StateUploading) {
+		return "", false
+	}
+	return offer.secret, true
+}
+
 // Issue pairs a sending PC and returns the raw token once.
 func (s *Store) Issue(fromID, label string) (string, error) {
 	fromID = strings.TrimSpace(fromID)
