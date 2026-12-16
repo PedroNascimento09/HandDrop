@@ -39,7 +39,7 @@ func (s *Server) handleLanguage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ // codeql[go/cookie-secure-not-set] Secure cookies are dropped over plain HTTP on the LAN.
 		Name: "hd_lang", Value: code, Path: "/", MaxAge: 60 * 60 * 24 * 365,
 		SameSite: http.SameSiteLaxMode,
 	})

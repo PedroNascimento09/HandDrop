@@ -7,12 +7,9 @@ exactly what is protected and what is not.
 
 ## Reporting a problem
 
-Open a private report through GitHub Security Advisories, or email the address
-listed on the repository profile. Please do not open a public issue for
-something that lets another device read files it should not.
+Open a private report through [GitHub Security Advisories](https://github.com/PedroNascimento09/HandDrop/security/advisories/new), or email the address listed on the repository profile. Please do not open a public issue for something that lets another device read files it should not. That keeps the vulnerability report private until a fix ships.
 
-Include the version, the operating system, and the smallest reproduction you
-can manage.
+Include the version, the operating system, and the smallest reproduction you can manage. We treat vulnerability reports as confidential until the disclosure note ships with the fix, and we aim to acknowledge a report within three days.
 
 ## Threat model
 

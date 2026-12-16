@@ -77,17 +77,22 @@ func (s *Store) Add(entries []Entry) error {
 	if err != nil {
 		return err
 	}
-	defer file.Close()
-	for _, entry := range fresh {
-		line, err := json.Marshal(entry)
-		if err != nil {
-			return err
+	writeErr := func() error {
+		for _, entry := range fresh {
+			line, err := json.Marshal(entry)
+			if err != nil {
+				return err
+			}
+			if _, err := file.Write(append(line, '\n')); err != nil {
+				return err
+			}
 		}
-		if _, err := file.Write(append(line, '\n')); err != nil {
-			return err
-		}
+		return file.Sync()
+	}()
+	if closeErr := file.Close(); writeErr == nil {
+		return closeErr
 	}
-	return file.Sync()
+	return writeErr
 }
 
 // List returns the newest entries first. A line cut short by a crash is

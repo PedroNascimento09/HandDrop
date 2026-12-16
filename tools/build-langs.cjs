@@ -2,7 +2,6 @@
 // carry counts and names, and writes frontend/i18n.langs.js. The app only ever
 // reads the generated file.
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 
 const meta = {
@@ -105,7 +104,7 @@ async function pool(items, size, work) {
   await Promise.all(Array.from({ length: size }, async () => {
     while (next < items.length) {
       const index = next++;
-      out[index] = await work(items[index], index);
+      out[index] = await work(items[index]);
     }
   }));
   return out;
@@ -114,12 +113,15 @@ async function pool(items, size, work) {
 (async () => {
   const languages = {};
   for (const [code, [name, dir]] of Object.entries(meta)) {
-    const file = path.join(os.tmpdir(), `hd-lang-${code}.json`);
-    if (!fs.existsSync(file)) {
+    const cacheDir = path.join('tools', '.cache');
+    const file = path.join(cacheDir, `hd-lang-${code}.json`);
+    let raw;
+    try {
+      raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch {
       console.log('missing', code);
       continue;
     }
-    const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
     const dict = {};
     for (const [key, value] of Object.entries(raw)) {
       let text = String(value).trim();
@@ -129,11 +131,12 @@ async function pool(items, size, work) {
       }
       dict[key] = text;
     }
-    const ruleFile = path.join(os.tmpdir(), `hd-rules-${code}.json`);
+    const ruleFile = path.join(cacheDir, `hd-rules-${code}.json`);
     let extra;
-    if (fs.existsSync(ruleFile)) {
+    try {
       extra = JSON.parse(fs.readFileSync(ruleFile, 'utf8'));
-    } else {
+    } catch { }
+    if (!extra) {
       const jobs = templates.map((text) => ['template', text])
         .concat(Object.entries(nouns).flatMap(([key, pair]) => pair.map((text) => [`noun:${key}`, text])))
         .concat(Object.entries(themes).map(([key, text]) => [`theme:${key}`, text]));

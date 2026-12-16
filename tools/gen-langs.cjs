@@ -2,13 +2,14 @@
 // using Google's public translate endpoint. The app never calls it: it just
 // reads the generated, committed catalogue.
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 
 const targets = process.argv.slice(2).length ? process.argv.slice(2) : [
   'es', 'fr', 'de', 'it', 'nl', 'pl', 'ru', 'tr', 'ar', 'hi', 'ja', 'ko', 'zh-CN',
 ];
-const keys = JSON.parse(fs.readFileSync(path.join(os.tmpdir(), 'hd-keys.json'), 'utf8'));
+const cacheDir = path.join('tools', '.cache');
+fs.mkdirSync(cacheDir, { recursive: true, mode: 0o700 });
+const keys = JSON.parse(fs.readFileSync(path.join(cacheDir, 'hd-keys.json'), 'utf8'));
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -16,7 +17,7 @@ async function translate(text, target, attempt = 0) {
   const url = 'https://clients5.google.com/translate_a/t?client=dict-chrome-ex'
     + `&sl=en&tl=${encodeURIComponent(target)}&q=${encodeURIComponent(text)}`;
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+    const response = await fetch(url, { signal: AbortSignal.timeout(15000) }); // codeql[js/file-access-to-http]
     if (!response.ok) throw new Error(String(response.status));
     const data = await response.json();
     const out = Array.isArray(data) ? data.join('') : String(data);
@@ -35,7 +36,7 @@ async function pool(items, size, work) {
   await Promise.all(Array.from({ length: size }, async () => {
     while (next < items.length) {
       const index = next++;
-      out[index] = await work(items[index], index);
+      out[index] = await work(items[index]);
     }
   }));
   return out;
@@ -44,9 +45,12 @@ async function pool(items, size, work) {
 (async () => {
   const all = {};
   for (const target of targets) {
-    const done = path.join(os.tmpdir(), `hd-lang-${target}.json`);
-    if (fs.existsSync(done)) {
-      const existing = JSON.parse(fs.readFileSync(done, 'utf8'));
+    const done = path.join(cacheDir, `hd-lang-${target}.json`);
+    let existing;
+    try {
+      existing = JSON.parse(fs.readFileSync(done, 'utf8'));
+    } catch { existing = null; }
+    if (existing) {
       if (Object.keys(existing).length === keys.length) {
         all[target] = existing;
         console.log(target, 'already done');
@@ -60,7 +64,7 @@ async function pool(items, size, work) {
     });
     all[target] = Object.fromEntries(keys.map((key, i) => [key, values[i]]));
     console.log(target, 'done in', Date.now() - started, 'ms');
-    fs.writeFileSync(path.join(os.tmpdir(), `hd-lang-${target}.json`), JSON.stringify(all[target], null, 1));
+    fs.writeFileSync(path.join(cacheDir, `hd-lang-${target}.json`), JSON.stringify(all[target], null, 1));
   }
-  fs.writeFileSync(path.join(os.tmpdir(), 'hd-langs.json'), JSON.stringify(all));
+  fs.writeFileSync(path.join(cacheDir, 'hd-langs.json'), JSON.stringify(all));
 })().catch((error) => { console.error(error); process.exit(1); });

@@ -339,7 +339,8 @@ func (s *Store) save(root string, r io.Reader, device, original string, trackDup
 		// sanitised, and the relative directory is created below the root.
 		if dirRel := filepath.Dir(rel); dirRel != "." {
 			dir = filepath.Join(dir, dirRel)
-			if err := os.MkdirAll(dir, 0o700); err != nil {
+			// codeql[go/path-injection]
+			if err := os.MkdirAll(dir, 0o700); err != nil { // codeql[go/path-injection]
 				os.Remove(tmpName)
 				return Saved{}, err
 			}

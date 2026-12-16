@@ -157,7 +157,7 @@ func EncodeInvite(invite Invite) (string, error) {
 	if !IsHandDropSSID(ssid) || !clean(ssid) || len(password) < 8 || !clean(password) || !clean(host) {
 		return "", errors.New("direct link details are incomplete")
 	}
-	if ip := net.ParseIP(host); ip == nil || ip.To4() == nil {
+	if ip := net.ParseIP(host); ip == nil || ip.To4() == nil || !(ip.IsPrivate() || ip.IsLoopback()) {
 		return "", fmt.Errorf("invalid link host %q", host)
 	}
 	if invite.Port < 1 || invite.Port > 65535 {

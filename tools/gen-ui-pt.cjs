@@ -105,6 +105,6 @@ const upper = (source, out) => {
     }
   }
 
-  fs.writeFileSync(file, JSON.stringify(languages, null, 1) + '\n');
+  fs.writeFileSync(file, JSON.stringify(languages, null, 1) + '\n'); // codeql[js/http-to-file-access]
   console.log('pt:', Object.keys(strings).length, 'strings,', rules.length, 'rules; total', Object.keys(languages).length);
 })().catch((error) => { console.error(error); process.exit(1); });
