@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="marketing.css">
+<title>HandDrop demo</title>
+<style>
+  html, body { width: 1280px; height: 720px; overflow: hidden; background: #F2F4F7; }
+  .demo-canvas { position: relative; width: 1280px; height: 720px; overflow: hidden; }
+  .backdrop { z-index: 0; }
+
+  .topbar, .foot, .caption, .endcard { position: absolute; z-index: 20; }
+  .topbar {
+    right: 44px; top: 30px;
+    display: flex; align-items: center; justify-content: flex-end;
+  }
+  .topbar .brand { display: flex; align-items: center; gap: 9px; }
+  .topbar .brand img { width: 26px; height: 26px; }
+  .topbar .brand span {
+    font-family: 'Newsreader', Georgia, serif; font-size: 21px; font-weight: 560;
+    letter-spacing: -.02em; color: var(--ink);
+  }
+  .topbar .brand em { font-style: italic; font-weight: 420; color: var(--accent); }
+  .topbar .tag {
+    font-size: 9.5px; font-weight: 650; letter-spacing: .18em; text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .foot {
+    right: 44px; bottom: 28px;
+    font-size: 9.5px; font-weight: 650; letter-spacing: .18em; text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .caption { left: 44px; bottom: 24px; height: 16px; }
+  .caption span {
+    position: absolute; left: 0; bottom: 0; white-space: nowrap;
+    font-size: 10px; font-weight: 700; letter-spacing: .18em; text-transform: uppercase;
+    color: var(--accent);
+  }
+
+  .scene { position: absolute; inset: 0; z-index: 5; }
+
+  .win {
+    position: absolute; left: 0; top: 0; width: 860px;
+    padding: 8px; background: #fff; border: 1px solid rgba(14, 26, 47, .07);
+    border-radius: 18px; transform-origin: 0 0;
+    box-shadow:
+      0 50px 100px -42px rgba(11, 25, 56, .40),
+      0 18px 40px -24px rgba(11, 25, 56, .22);
+  }
+  .win-screen { position: relative; width: 100%; aspect-ratio: 64 / 45; border-radius: 11px; overflow: hidden; background: #F2F4F6; }
+  .win-screen img { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+  .phone {
+    position: absolute; left: 0; top: 0; width: 250px;
+    padding: 7px; background: #0E1A2F; border-radius: 34px; transform-origin: 0 0;
+    box-shadow:
+      0 42px 80px -30px rgba(11, 25, 56, .55),
+      0 12px 28px -14px rgba(11, 25, 56, .32);
+  }
+  .phone-screen { position: relative; width: 100%; aspect-ratio: 22 / 45; border-radius: 27px; overflow: hidden; background: #F2F4F7; }
+  .phone-screen img { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+  .cursor { position: absolute; left: 0; top: 0; width: 26px; height: 30px; z-index: 30; transform-origin: 4px 3px; filter: drop-shadow(0 3px 4px rgba(11, 25, 56, .28)); }
+  .touch { position: absolute; left: 0; top: 0; width: 30px; height: 30px; margin: -15px 0 0 -15px; z-index: 30; pointer-events: none; }
+  .touch::before {
+    content: ''; position: absolute; inset: 0; border-radius: 50%;
+    background: rgba(255, 255, 255, .55); border: 1.6px solid rgba(14, 26, 47, .38);
+    box-shadow: 0 2px 8px rgba(11, 25, 56, .2);
+  }
+  .ripple {
+    position: absolute; left: 0; top: 0; width: 44px; height: 44px; margin: -22px 0 0 -22px;
+    border-radius: 50%; border: 2px solid var(--accent); z-index: 29; opacity: 0;
+  }
+
+  .endcard {
+    inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; z-index: 25; padding-bottom: 6px;
+  }
+  .endcard .mark { display: flex; align-items: center; gap: 14px; margin-bottom: 26px; }
+  .endcard .mark img { width: 58px; height: 58px; }
+  .endcard .mark span {
+    font-family: 'Newsreader', Georgia, serif; font-size: 54px; font-weight: 560;
+    letter-spacing: -.025em; color: var(--ink);
+  }
+  .endcard .mark em { font-style: italic; font-weight: 420; color: var(--accent); }
+  .endcard h1 {
+    margin: 0; font-family: 'Newsreader', Georgia, serif; font-weight: 470;
+    font-size: 50px; line-height: 1; letter-spacing: -.022em; color: var(--ink);
+  }
+  .endcard h1 em { font-style: italic; font-weight: 420; color: var(--accent); }
+  .endcard p {
+    margin: 24px 0 0; font-size: 15px; line-height: 1.5; color: var(--muted);
+  }
+  .endcard .rule { width: 46px; height: 2px; border-radius: 2px; background: var(--accent); margin: 30px 0 22px; opacity: .85; }
+  .endcard .facts {
+    font-size: 9.5px; font-weight: 650; letter-spacing: .2em; text-transform: uppercase; color: var(--ink-2);
+  }
+</style>
+</head>
+<body>
+<div class="demo-canvas">
+  <div class="backdrop"></div>
+
+  <div class="topbar" id="topbar">
+    <div class="tag">Local file transfer</div>
+  </div>
+
+  <div class="scene" id="scene">
+    <div class="win" id="win">
+      <div class="win-screen">
+        <img id="pcHome" src="../../docs/marketing/source/desktop-home.png" alt="">
+        <img id="pcRecv" src="../../docs/marketing/source/desktop-receive.png" alt="">
+        <img id="pcScan" src="../../docs/marketing/source/desktop-receive-scanned.png" alt="">
+        <img id="pcSave" src="../../docs/marketing/source/desktop-receive-save.png" alt="">
+        <img id="pcDone" src="../../docs/marketing/source/desktop-received.png" alt="">
+      </div>
+    </div>
+
+    <div class="phone" id="phone">
+      <div class="phone-screen">
+        <img id="phPick" src="../../docs/marketing/source/phone-pick.png" alt="">
+        <img id="phConfirm" src="../../docs/marketing/source/phone-confirm.png" alt="">
+        <img id="phSending" src="../../docs/marketing/source/phone-sending.png" alt="">
+        <img id="phDone" src="../../docs/marketing/source/phone-done.png" alt="">
+      </div>
+    </div>
+
+    <div class="ripple" id="ripple"></div>
+
+    <div class="cursor" id="cursor">
+      <svg viewBox="0 0 26 30" width="26" height="30" aria-hidden="true">
+        <path d="M3 2.5 L3 24.2 L9.3 18.4 L13.4 27.2 L17.2 25.5 L13.1 16.9 L21.6 16.4 Z"
+              fill="#0E1A2F" stroke="#FFFFFF" stroke-width="1.7" stroke-linejoin="round"/>
+      </svg>
+    </div>
+
+    <div class="touch" id="touch"></div>
+  </div>
+
+  <div class="caption" id="captions">
+    <span data-cap="scan">01 — Receive on your PC</span>
+    <span data-cap="pick">02 — Pick on your phone</span>
+    <span data-cap="save">03 — Save the originals</span>
+    <span data-cap="done">Done — byte for byte</span>
+  </div>
+
+  <div class="foot" id="foot">No app &nbsp;·&nbsp; No account &nbsp;·&nbsp; No cloud</div>
+
+  <div class="endcard" id="endcard">
+    <div class="mark">
+      <img src="../../frontend/icon.svg" alt="">
+      <span>Hand<em>Drop</em></span>
+    </div>
+    <h1>Send anything.<br><em>Keep it local.</em></h1>
+    <p>Phone to PC. PC to PC. No app, no account, no cloud.</p>
+    <div class="rule"></div>
+    <div class="facts">Free &amp; open source &nbsp;·&nbsp; Windows &nbsp;·&nbsp; Works offline</div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const seg = (t, a, b) => (b === a ? (t >= b ? 1 : 0) : clamp((t - a) / (b - a), 0, 1));
+  const easeInOut = (t) => (t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+  const easeOut = (t) => 1 - Math.pow(1 - t, 3);
+  const easeIn = (t) => t * t * t;
+  const fade = (t, inA, inB, outA, outB) => Math.min(seg(t, inA, inB), 1 - seg(t, outA, outB));
+
+  // Crossfade a stack of <img> across boundary times (new state starts at each boundary).
+  function stack(imgs, boundaries, t, dur) {
+    let idx = 0;
+    for (let i = 0; i < boundaries.length; i++) if (t >= boundaries[i]) idx = i;
+    const inStart = idx === 0 ? -1 : boundaries[idx - 1];
+    const e = idx === 0 ? 1 : seg(t, inStart, inStart + dur);
+    imgs.forEach((img, i) => {
+      let op = 0;
+      if (i === idx) op = idx === 0 ? 1 : e;
+      else if (i === idx - 1) op = 1 - e;
+      img.style.opacity = op.toFixed(3);
+    });
+  }
+
+  const pcImgs = [$('pcHome'), $('pcRecv'), $('pcScan'), $('pcSave'), $('pcDone')];
+  const pcBounds = [0, 1650, 2650, 5250, 7700];
+  const phImgs = [$('phPick'), $('phConfirm'), $('phSending'), $('phDone')];
+  const phBounds = [0, 3450, 4550, 5700];
+
+  // Geometry.
+  const WIN_X = 28, WIN_Y = 40, WIN_PAD = 9, WIN_W = 842, WIN_H = 842 * 45 / 64;
+  const PH_X = 992, PH_Y = 112, PH_PAD = 7, PH_W = 236, PH_H = 236 * 45 / 22;
+
+  // Click targets, taken from the real app hotspots and phone DOM boxes.
+  const HOME_CLICK = { x: WIN_X + WIN_PAD + 0.5 * WIN_W, y: WIN_Y + WIN_PAD + 0.7511 * WIN_H };
+  const CHOOSE = { x: PH_X + PH_PAD + 0.5 * PH_W, y: PH_Y + PH_PAD + 0.43826 * PH_H };
+  const SEND = { x: PH_X + PH_PAD + 0.5 * PH_W, y: PH_Y + PH_PAD + 0.61703 * PH_H };
+
+  // Window zoom target.
+  const ZOOM = 0.16, ZX = 101, ZY = -84;
+  const SAVE_CLICK = { x: ZX + (WIN_PAD + 0.5 * WIN_W) * (1 + ZOOM), y: ZY + (WIN_PAD + 0.62 * WIN_H) * (1 + ZOOM) };
+
+  function windowPose(t) {
+    const z = easeInOut(seg(t, 6200, 7100)) - easeInOut(seg(t, 8300, 9700));
+    const s = 1 + ZOOM * z;
+    const tx = lerp(WIN_X, ZX, z);
+    const ty = lerp(WIN_Y, ZY, z) + lerp(12, 0, easeOut(seg(t, 0, 800)));
+    const op = Math.min(seg(t, 0, 650), 1 - seg(t, 10100, 10600));
+    return { s, tx, ty, op };
+  }
+
+  function phonePose(t) {
+    const inE = easeOut(seg(t, 2400, 2950));
+    const outE = easeIn(seg(t, 6200, 6800));
+    return {
+      dx: lerp(84, 0, inE) + lerp(0, 96, outE),
+      dy: lerp(26, 0, inE),
+      s: lerp(0.965, 1, inE) * lerp(1, 0.955, outE),
+      op: Math.min(seg(t, 2400, 2750), 1 - seg(t, 6200, 6800)),
+    };
+  }
+
+  function move(t, a, b, from, to, fn) {
+    const e = fn(seg(t, a, b));
+    return { x: lerp(from.x, to.x, e), y: lerp(from.y, to.y, e) };
+  }
+
+  const caps = [...document.querySelectorAll('#captions span')];
+  const capWindows = {
+    scan: [350, 700, 1850, 2100],
+    pick: [2450, 2750, 4950, 5200],
+    save: [5350, 5650, 8250, 8500],
+    done: [8650, 8900, 10000, 10250],
+  };
+
+  window.seek = function (t) {
+    // PC window.
+    const wp = windowPose(t);
+    const win = $('win');
+    win.style.opacity = wp.op.toFixed(3);
+    win.style.transform = `translate(${wp.tx.toFixed(2)}px, ${wp.ty.toFixed(2)}px) scale(${wp.s.toFixed(4)})`;
+    stack(pcImgs, pcBounds, t, 210);
+
+    // Phone.
+    const pp = phonePose(t);
+    const phone = $('phone');
+    phone.style.opacity = pp.op.toFixed(3);
+    phone.style.transform = `translate(${(PH_X + pp.dx).toFixed(2)}px, ${(PH_Y + pp.dy).toFixed(2)}px) scale(${pp.s.toFixed(4)})`;
+    stack(phImgs, phBounds, t, 190);
+
+    // Cursor: first click on Receive, then Save.
+    let cur = null;
+    if (t >= 640 && t < 2250) {
+      cur = move(t, 760, 1450, { x: 760, y: 520 }, HOME_CLICK, easeInOut);
+      const a = fade(t, 640, 850, 1950, 2250);
+      cur.a = a;
+    } else if (t >= 6600 && t < 8300) {
+      cur = move(t, 6900, 7450, { x: 900, y: 510 }, SAVE_CLICK, easeInOut);
+      cur.a = fade(t, 6600, 6850, 7950, 8300);
+    }
+    const cursor = $('cursor');
+    if (cur) {
+      const clickAt = (t >= 1450 && t < 1950) ? 1600 : SAVE_CLICK_TIME;
+      const press = Math.abs(t - clickAt) < 70 ? 0.86 : 1;
+      cursor.style.opacity = cur.a.toFixed(3);
+      cursor.style.transform = `translate(${(cur.x - 4).toFixed(2)}px, ${(cur.y - 4).toFixed(2)}px) scale(${press})`;
+    } else {
+      cursor.style.opacity = '0';
+    }
+
+    // Touch dot on the phone.
+    let touch = null;
+    if (t >= 2700 && t < 5200) {
+      const offset = { x: pp.dx, y: pp.dy };
+      const pChoose = { x: CHOOSE.x + offset.x, y: CHOOSE.y + offset.y };
+      const pSend = { x: SEND.x + offset.x, y: SEND.y + offset.y };
+      if (t < 3650) touch = move(t, 2750, 3300, pChoose, pChoose, easeInOut);
+      else touch = move(t, 3700, 4350, pChoose, pSend, easeInOut);
+      touch.a = fade(t, 2700, 2900, 4850, 5200);
+    }
+    const touchEl = $('touch');
+    if (touch) {
+      const press = Math.abs(t - 3400) < 70 || Math.abs(t - 4500) < 70 ? 0.72 : 1;
+      touchEl.style.opacity = touch.a.toFixed(3);
+      touchEl.style.transform = `translate(${touch.x.toFixed(2)}px, ${touch.y.toFixed(2)}px) scale(${press})`;
+    } else {
+      touchEl.style.opacity = '0';
+    }
+
+    // Click ripples.
+    const taps = [
+      { t: 1600, x: HOME_CLICK.x, y: HOME_CLICK.y },
+      { t: 3400, x: CHOOSE.x, y: CHOOSE.y },
+      { t: 4500, x: SEND.x, y: SEND.y },
+      { t: 7660, x: SAVE_CLICK.x, y: SAVE_CLICK.y },
+    ];
+    const rip = $('ripple');
+    let active = null;
+    for (const tap of taps) if (t >= tap.t && t < tap.t + 420) active = tap;
+    if (active) {
+      const e = easeOut((t - active.t) / 420);
+      rip.style.opacity = (0.45 * (1 - e)).toFixed(3);
+      rip.style.transform = `translate(${active.x}px, ${active.y}px) scale(${(0.35 + 0.8 * e).toFixed(2)})`;
+    } else {
+      rip.style.opacity = '0';
+    }
+
+    // Chrome: brand, foot and step captions.
+    const chrome = Math.min(fade(t, 250, 700, 10100, 10400), 1);
+    const zoomHide = Math.min(seg(t, 6200, 6600), 1 - seg(t, 9000, 9500));
+    $('topbar').style.opacity = (chrome * (1 - zoomHide)).toFixed(3);
+    $('foot').style.opacity = chrome.toFixed(3);
+    for (const span of caps) {
+      const w = capWindows[span.dataset.cap];
+      span.style.opacity = fade(t, w[0], w[1], w[2], w[3]).toFixed(3);
+    }
+
+    // End card.
+    const endIn = easeOut(seg(t, 10300, 10900));
+    const endOp = Math.min(seg(t, 10300, 10850), 1 - seg(t, 13600, 14300));
+    const end = $('endcard');
+    end.style.opacity = endOp.toFixed(3);
+    end.style.transform = `translateY(${lerp(14, 0, endIn).toFixed(2)}px)`;
+  };
+
+  const SAVE_CLICK_TIME = 7660;
+  window.DURATION = 14600;
+})();
+</script>
+</body>
+</html>

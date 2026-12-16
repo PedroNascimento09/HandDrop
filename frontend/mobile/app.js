@@ -186,7 +186,7 @@
 
   const health = async () => {
     try {
-      const { status, body } = await json('/health', { signal: timeoutSignal(4000) });
+      const { status } = await json('/health', { signal: timeoutSignal(4000) });
       if (status !== 200) throw new Error();
       setStatus('online', state.pc || 'PC');
       return true;

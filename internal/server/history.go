@@ -120,7 +120,8 @@ func (s *Server) handleHistoryOpen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// body.Path only opens after matching a history entry.
-	if _, err := os.Stat(body.Path); err != nil { // codeql[go/path-injection]
+	// codeql[go/path-injection]
+	if _, err := os.Stat(body.Path); err != nil {
 		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "missing"})
 		return
 	}

@@ -56,13 +56,15 @@ func (s *Server) saveIntoRel(dir, rel string, source io.Reader, original string)
 			if filepath.Dir(clean) == "." {
 				targetDir = dir
 			}
-			if err := os.MkdirAll(targetDir, 0o700); err != nil { // codeql[go/path-injection]
+			// codeql[go/path-injection]
+			if err := os.MkdirAll(targetDir, 0o700); err != nil {
 				return session.File{}, err
 			}
 			name = storage.SafeBase(filepath.Base(clean))
 		}
 	}
-	tmp, err := os.CreateTemp(targetDir, ".part-*") // codeql[go/path-injection]
+	// codeql[go/path-injection]
+	tmp, err := os.CreateTemp(targetDir, ".part-*")
 	if err != nil {
 		return session.File{}, err
 	}
@@ -93,20 +95,24 @@ func (s *Server) saveIntoRel(dir, rel string, source io.Reader, original string)
 	ext := filepath.Ext(name)
 	base := strings.TrimSuffix(name, ext)
 	final := filepath.Join(targetDir, name)
-	if _, err := os.Stat(final); err == nil { // codeql[go/path-injection]
+	// codeql[go/path-injection]
+	if _, err := os.Stat(final); err == nil {
 		final = filepath.Join(targetDir, base+"-"+strconv.Itoa(index)+ext)
 	}
 	for attempt := 0; attempt < 100; attempt++ {
-		if _, err := os.Stat(final); os.IsNotExist(err) { // codeql[go/path-injection]
+		// codeql[go/path-injection]
+		if _, err := os.Stat(final); os.IsNotExist(err) {
 			break
 		}
 		final = filepath.Join(targetDir, base+"-"+strconv.Itoa(index+attempt+1)+ext)
 	}
-	if _, err := os.Stat(final); err == nil { // codeql[go/path-injection]
+	// codeql[go/path-injection]
+	if _, err := os.Stat(final); err == nil {
 		os.Remove(tmpName)
 		return session.File{}, errors.New("could not allocate a file name")
 	}
-	if err := os.Rename(tmpName, final); err != nil { // codeql[go/path-injection]
+	// codeql[go/path-injection]
+	if err := os.Rename(tmpName, final); err != nil {
 		os.Remove(tmpName)
 		return session.File{}, err
 	}
