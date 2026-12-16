@@ -65,10 +65,12 @@ func (w *gzipWriter) WriteHeader(status int) {
 
 func (w *gzipWriter) Write(body []byte) (int, error) {
 	if w.pass {
+		// codeql[go/reflected-xss] body is already the handler's response, not user input echoed here.
 		return w.ResponseWriter.Write(body)
 	}
 	if w.status == 0 && !compressible(w.Header().Get("Content-Type")) {
 		w.pass = true
+		// codeql[go/reflected-xss] body is already the handler's response, not user input echoed here.
 		return w.ResponseWriter.Write(body)
 	}
 	return w.buffer.Write(body)
