@@ -35,7 +35,7 @@ The winget package is in review ([microsoft/winget-pkgs#491946](https://github.c
 
 [Windows x64](https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.5/handdrop-setup_0.1.5_windows_amd64.exe) &nbsp;·&nbsp; [Windows arm64](https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.5/handdrop-setup_0.1.5_windows_arm64.exe) &nbsp;·&nbsp; [Portable x64](https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.5/handdrop_0.1.5_windows_amd64.zip) &nbsp;·&nbsp; [Portable arm64](https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.5/handdrop_0.1.5_windows_arm64.zip)
 
-No administrator rights. No browser engine, no Electron, no second process. A native window, a tray icon and two global shortcuts. Current builds are unsigned, so Windows shows its usual prompt; `.\\scripts\\verify-download.ps1` checks the hash, the build provenance and the signature in one go ([how verification works](docs/verifying-a-download.md)).
+No administrator rights. No browser engine, no Electron, no second process. A native window, a tray icon and two global shortcuts. Current builds are unsigned, so Windows shows its usual prompt; `.\scripts\verify-download.ps1` checks the hash, the build provenance and the signature in one go ([how verification works](docs/verifying-a-download.md)).
 
 macOS and Linux run the same server from source, with the phone page as the way in. See [Build from source](#build-from-source).
 
@@ -55,7 +55,7 @@ The phone stays a phone. Scan the code with the camera, pick photos, videos, fol
   <img src="docs/marketing/flow-beam.png" alt="PC to PC: pick a nearby PC, accept once, or create a Beam link across Wi-Fi networks" width="100%">
 </p>
 
-Open **To another PC** on both machines, click the other PC by name, pick the files. The first send asks for one **Accept**; after that the pair never asks again, even after restarts. Send to several PCs at once, drop folders straight onto a PC's name, and keep every subfolder intact. The first transfer negotiates a fresh session key with an authenticated X25519 exchange tied to the pairing, and file bytes travel in AES-256-GCM frames. If Wi-Fi drops mid-file, the transfer resumes from the block already received. The full protocol is in [docs/pc-to-pc.md](docs/pc-to-pc.md).
+Open **To another PC** on both machines, click the other PC by name, pick the files. The first send asks for one **Accept**; after that the pair never asks again, even after restarts. Send to several PCs at once, drop folders straight onto a PC's name, and keep every subfolder intact. Each transfer negotiates a fresh session key with an authenticated X25519 exchange tied to the pairing, and file bytes travel in AES-256-GCM frames. If Wi-Fi drops mid-file, the transfer resumes from the block already received. The full protocol is in [docs/pc-to-pc.md](docs/pc-to-pc.md).
 
 ### Offline by design.
 
@@ -85,7 +85,6 @@ The full threat model is in [SECURITY.md](SECURITY.md).
 |---|---|---|
 | LocalSend | An app on every device | Nobody installs anything on the phone |
 | PairDrop / Snapdrop | A browser on both sides | A native Windows app with organised Home cards, not another tab |
-| LocalSend (PC to PC) | An installed app on both PCs | Both PCs run HandDrop; no phone app, no account, no cloud |
 | qrcp | CLI, one file at a time | A live batch with many files and many phones |
 | AirDrop / Quick Share | One ecosystem | One QR works across iOS, Android, Windows, macOS and Linux |
 
