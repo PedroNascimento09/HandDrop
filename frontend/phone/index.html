@@ -79,13 +79,35 @@
     <button class="ghost" id="folder" type="button" hidden>Choose a folder</button>
 
     <details class="textBox">
-      <summary>Send text or a link</summary>
-      <textarea id="textInput" rows="3" maxlength="32000" placeholder="Paste a link or type a note for the PC"></textarea>
-      <button class="ghost" id="textSend" type="button">Send text</button>
+      <summary>
+        <span class="textBoxIcon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10.2 13.8a3.8 3.8 0 0 0 5.4 0l2.6-2.6a3.8 3.8 0 0 0-5.4-5.4l-1.5 1.5" />
+            <path d="M13.8 10.2a3.8 3.8 0 0 0-5.4 0l-2.6 2.6a3.8 3.8 0 0 0 5.4 5.4l1.5-1.5" />
+          </svg>
+        </span>
+        <span class="textBoxCopy">
+          <strong>Send text or a link</strong>
+          <small>Arrives as a .txt file</small>
+        </span>
+        <span class="textBoxChevron" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6" /></svg>
+        </span>
+      </summary>
+      <div class="textComposer">
+        <textarea id="textInput" rows="3" maxlength="32000" aria-label="Text or link" placeholder="Paste a link or type a note for the PC"></textarea>
+        <div class="textBar">
+          <span class="textCount" id="textCount">0 / 32,000</span>
+          <button class="ghost" id="pasteText" type="button">Paste</button>
+          <button class="primary textSend" id="textSend" type="button">Send text</button>
+        </div>
+        <p class="textHint">Links are sent as text. HandDrop does not open them.</p>
+      </div>
     </details>
 
     <p class="hint" id="limits">Up to 2 GB per send · 1,000 files</p>
     <p class="error" id="limitError" role="alert" hidden></p>
+    <p class="hint"><a href="/phone/history">History</a> — what this PC received.</p>
     <p class="hint">This phone stays linked for <span id="days">30</span> days. Add this page to your home screen for one-tap sending.</p>
   </section>
 

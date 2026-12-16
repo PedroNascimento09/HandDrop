@@ -16,7 +16,7 @@ var DropFS embed.FS
 //go:embed frontend/receive/index.html frontend/receive/receive.css frontend/receive/receive.js
 var ReceiveFS embed.FS
 
-//go:embed frontend/phone/index.html frontend/phone/phone.css frontend/phone/phone.js frontend/phone/phone.webmanifest
+//go:embed frontend/phone/index.html frontend/phone/phone.css frontend/phone/phone.js frontend/phone/phone.webmanifest frontend/phone/history.html frontend/phone/history.css frontend/phone/history.js frontend/phone/sw.js
 var PhoneFS embed.FS
 
 //go:embed frontend/icon.svg

@@ -1,9 +1,19 @@
-# Send from a terminal: curl instead of a `handdrop send` command
+# Send from a terminal: `handdrop send` or curl
 
-There is deliberately no `handdrop send` command or Explorer/Finder context
-menu item: each would need a separate installer per OS.
-Everything they would do is an HTTP POST, which `curl` can already do with no
-extra install.
+`handdrop send` creates the same PC-to-phone batch as dropping files on the
+window. HandDrop must be running on the PC.
+
+```bash
+handdrop send photo.jpg video.mp4
+# prints the phone URL and a QR in the terminal
+handdrop send --wait ./Trip
+# waits until the phone finishes (default timeout 5m, --timeout 10m)
+```
+
+For the Explorer right-click menu, run `scripts/install-context-menu.ps1`
+(user scope, no admin). Remove it with `-Remove`.
+
+Everything below is the curl equivalent, with no extra install.
 
 ## Find the PC
 

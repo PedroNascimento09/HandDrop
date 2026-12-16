@@ -93,27 +93,37 @@ PackageIdentifier: HandDrop.HandDrop
 PackageVersion: ${version}
 DefaultLocale: en-US
 ManifestType: version
-ManifestVersion: 1.6.0
+ManifestVersion: 1.10.0
 EOF
 
 cat > "packaging/winget/manifests/h/HandDrop/HandDrop/${version}/HandDrop.HandDrop.installer.yaml" <<EOF
 PackageIdentifier: HandDrop.HandDrop
 PackageVersion: ${version}
+InstallerLocale: en-US
+MinimumOSVersion: 10.0.0.0
 Platform:
   - Windows.Desktop
-MinimumOSVersion: 10.0.0.0
 InstallerType: inno
 Scope: user
+UpgradeBehavior: install
 ReleaseDate: ${release_date}
 Installers:
   - Architecture: x64
     InstallerUrl: ${base}/handdrop-setup_${version}_windows_amd64.exe
     InstallerSha256: ${setup_amd64}
+    ElevationRequirement: none
+    InstallerSwitches:
+      Silent: /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+      SilentWithProgress: /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
   - Architecture: arm64
     InstallerUrl: ${base}/handdrop-setup_${version}_windows_arm64.exe
     InstallerSha256: ${setup_arm64}
+    ElevationRequirement: none
+    InstallerSwitches:
+      Silent: /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+      SilentWithProgress: /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ManifestType: installer
-ManifestVersion: 1.6.0
+ManifestVersion: 1.10.0
 EOF
 
 cat > "packaging/winget/manifests/h/HandDrop/HandDrop/${version}/HandDrop.HandDrop.locale.en-US.yaml" <<EOF
@@ -127,8 +137,9 @@ PackageName: HandDrop
 PackageUrl: https://github.com/PedroNascimento09/HandDrop
 License: MIT
 LicenseUrl: https://github.com/PedroNascimento09/HandDrop/blob/main/LICENSE
+Copyright: Copyright (c) 2026 HandDrop contributors
 ShortDescription: Share files between your PC and phone over Wi-Fi.
-Description: HandDrop runs a tiny local server, shows a QR code and sends files straight to the phone: photos to the gallery, documents and archives to Files. No accounts, no cloud, no app to install on the phone.
+Description: HandDrop runs a tiny local server, shows a QR code and sends any file straight to the phone: photos to the gallery, documents and archives to Files. It also sends files PC to PC (Beam) and, on Windows, creates a private Wi-Fi link when there is no shared router. No accounts, no cloud, no app to install on the phone.
 Moniker: handdrop
 Tags:
   - photo
@@ -139,8 +150,9 @@ Tags:
   - wifi
   - privacy
   - file-transfer
+  - pc-to-pc
 ManifestType: defaultLocale
-ManifestVersion: 1.6.0
+ManifestVersion: 1.10.0
 EOF
 
 cat > packaging/flatpak/org.handdrop.HandDrop.yml <<EOF

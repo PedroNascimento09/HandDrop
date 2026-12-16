@@ -80,7 +80,7 @@
   place-items: center;
   gap: var(--space-3);
   padding: var(--space-8) var(--space-4);
-  border-style: dashed;
+  border-style: solid;
   border-color: var(--rule);
   background: transparent;
   box-shadow: none;
@@ -707,7 +707,7 @@ button:disabled {
   min-height: 11rem;
   padding: var(--space-7) var(--space-4);
   border-color: var(--rule);
-  border-style: dashed;
+  border-style: solid;
   border-radius: 10px;
   background: transparent;
   box-shadow: none;
@@ -1223,38 +1223,143 @@ h1 {
   text-transform: none;
 }
 
-/* Text and links: a note travels as a .txt, so the picker stays one door. */
+/* Text and links: a first-class composer on the pick screens, with its own
+   icon tile and a short explanation of what reaches the PC. */
+#pick > button + button { margin-top: 8px; }
 .textBox {
-  margin: 14px 0 2px;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  margin: 8px 0 0;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--paper) 65%, var(--paper-2));
+  overflow: hidden;
+  transition: border-color .2s var(--ease-out), background .2s var(--ease-out);
 }
+.textBox:hover { border-color: var(--ink); }
+.textBox[open] { border-color: var(--accent); }
 .textBox summary {
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+  min-height: 3.25rem;
+  padding: .5rem .65rem;
+  color: var(--ink);
   cursor: pointer;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-2);
   list-style: none;
+  -webkit-tap-highlight-color: transparent;
 }
 .textBox summary::-webkit-details-marker { display: none; }
-.textBox summary::after { content: " +"; color: var(--accent); }
-.textBox[open] summary::after { content: " −"; }
-.textBox textarea {
-  width: 100%;
-  margin: 10px 0 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--control-border);
-  border-radius: 10px;
-  background: var(--bg);
-  color: inherit;
-  font: inherit;
-  resize: vertical;
+.textBox summary::marker { content: ""; }
+.textBox summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -4px;
+  border-radius: var(--radius);
 }
+.textBoxIcon {
+  width: 2.25rem;
+  height: 2.25rem;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--accent-wash);
+  color: var(--accent);
+  transition: background .2s var(--ease-out), color .2s var(--ease-out);
+}
+.textBox[open] .textBoxIcon {
+  background: var(--accent);
+  color: var(--mark-ink);
+}
+.textBoxCopy {
+  display: flex;
+  flex-direction: column;
+  gap: .1rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.textBoxCopy strong {
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: .9375rem;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.textBoxCopy small {
+  color: var(--muted);
+  font-family: var(--sans);
+  font-size: .75rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.textBoxChevron {
+  width: 1.75rem;
+  height: 1.75rem;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  transition: transform .2s var(--ease-out), color .2s var(--ease-out);
+}
+.textBox[open] .textBoxChevron {
+  transform: rotate(180deg);
+  color: var(--accent);
+}
+.textComposer {
+  padding: .8rem .75rem .75rem;
+  border-top: 1px solid var(--rule);
+}
+.textBox textarea {
+  display: block;
+  width: 100%;
+  min-height: 5.5rem;
+  margin: 0;
+  padding: .7rem .8rem;
+  border: 1px solid var(--control-border);
+  border-radius: 8px;
+  background: var(--paper-2);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: .9375rem;
+  line-height: 1.5;
+  resize: vertical;
+  transition: border-color .18s ease, box-shadow .18s ease;
+}
+.textBox textarea::placeholder { color: var(--muted); opacity: .85; }
 .textBox textarea:focus {
   outline: none;
-  box-shadow: var(--focus-ring);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.textBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .6rem;
+  margin-top: .65rem;
+}
+.textCount {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: .72rem;
+  letter-spacing: .01em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.textCount.near { color: var(--accent); font-weight: 600; }
+.textSend {
+  width: auto;
+  min-height: 2.75rem;
+  margin-inline-start: auto;
+  padding: .55rem 1.3rem;
+  flex: 0 0 auto;
+}
+.textHint {
+  margin: .55rem 0 0;
+  color: var(--muted);
+  font-size: .75rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 .autoNote {
   color: var(--accent);

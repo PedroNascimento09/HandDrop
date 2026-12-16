@@ -51,6 +51,24 @@ func TestToServicePrefersIPv4AndReadsTheTXTRecord(t *testing.T) {
 	}
 }
 
+func TestToServiceMarksPrivateAdvertisementsForNameLookup(t *testing.T) {
+	entry := &zeroconf.ServiceEntry{}
+	entry.Instance = "HandDrop-abc12345"
+	entry.HostName = "pc.local."
+	entry.Port = 8778
+	entry.Text = []string{"private=1", "id=abc12345-full-id", "version=0.1.5"}
+	service := toService(entry)
+	if !service.Generic {
+		t.Fatal("a private advertisement was treated as a public name")
+	}
+	if service.Name != "HandDrop-abc12345" {
+		t.Fatalf("fallback name = %q, want the opaque instance", service.Name)
+	}
+	if service.ID != "abc12345-full-id" {
+		t.Fatalf("id = %q", service.ID)
+	}
+}
+
 func TestToServiceFallsBackToIPv6AndADefaultName(t *testing.T) {
 	entry := &zeroconf.ServiceEntry{AddrIPv6: []net.IP{net.ParseIP("fe80::1")}}
 	entry.HostName = "pc.local."

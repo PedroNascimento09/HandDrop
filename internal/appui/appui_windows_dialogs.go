@@ -270,7 +270,7 @@ func (w *Window) hotspotDialog(hdc uintptr, width, height int32, state snapshot,
 		case qr == nil:
 			drawText(hdc, "PREPARING…", open, w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 		default:
-			drawText(hdc, "START A CODE\nIN SEND OR\nRECEIVE", rect{open.left + 8, open.top, open.right - 8, open.bottom},
+			drawText(hdc, "START A CODE FROM HOME", rect{open.left + 8, open.top, open.right - 8, open.bottom},
 				w.fonts.monoBold, muted, dtWordBreak|dtVCenter|dtCenter|dtNoPrefix)
 		}
 		address := strings.TrimPrefix(strings.TrimSuffix(state.URL, "/"), "http://")

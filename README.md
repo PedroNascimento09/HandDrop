@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/desktop-home.png" alt="The HandDrop window on Windows with the three Home cards" width="100%">
+  <img src="docs/screenshots/desktop-home.png" alt="The HandDrop window on Windows with five Home cards for each situation" width="100%">
 </p>
 
 > **Works offline — no internet connection required.**
@@ -33,10 +33,11 @@ HandDrop turns your PC into a small, private file server. The phone is only a br
 
 ## What's new in 0.1.5
 
-- **A Home that asks one question.** Three cards — **To your phone**, **To another PC** and **From your phone** — open the right tab in one click. When a code is already open, its card says **Continue where you left off**.
+- **A Home that asks one question.** Five cards cover each situation — **Send to your phone**, **To another PC**, **PC on another Wi-Fi**, **Phone on another Wi-Fi** and **Receive from your phone** — and each opens its own organised page. The top bar keeps only **Home** and **Settings**; when a code is already open, its card says **Continue where you left off**.
+- **Rename this PC privately.** Settings → **PC name** changes the name shown on your phone pages and to other HandDrop PCs. The name never goes on mDNS or `/health`; the mDNS instance is the neutral `HandDrop-<id>` and another HandDrop PC asks `GET /api/peer` for the friendly name.
 - **A guide only when you want it.** After a code appears, **Show tutorial** explains the batch in a few illustrated steps; **Not now** stays one click away, and the **?** button in the header brings the guide back. The window and the phone pages share a new ink-blue palette on cool paper, light and dark.
-- **PC to PC (Beam).** Drop files in Send, click a nearby PC by name — done. The first contact asks for one **Accept** on the other PC; after that the same pair needs no click again, even after restarts. Send to several PCs at once with **Choose…**; each PC gets its own independent job. Folders arrive as folders, and received video opens in the loopback viewer.
-- **Beam link across Wi-Fi networks.** No shared Wi-Fi? One Windows PC starts a private **Beam link** and copies one invite code; the other PC pastes it, joins, and appears in Send. Several PCs can join one link — files stay direct, with no cloud and no relay. See [Beam link between PCs](#beam-link-between-pcs) and [docs/pc-to-pc.md](docs/pc-to-pc.md).
+- **PC to PC (Beam).** Open **Home → To another PC**, click a nearby PC by name, then choose the files — done. The first contact asks for one **Accept** on the other PC; after that the same pair needs no click again, even after restarts. Send to several PCs at once with **Choose…**; each PC gets its own independent job. Folders arrive as folders, and received video opens in the loopback viewer.
+- **Beam link across Wi-Fi networks.** No shared Wi-Fi? One Windows PC starts a private **Beam link** and copies one invite code; the other PC pastes it, joins, and appears on the PC page. Several PCs can join one link — files stay direct, with no cloud and no relay. See [Beam link between PCs](#beam-link-between-pcs) and [docs/pc-to-pc.md](docs/pc-to-pc.md).
 - **The updater accepts the newest release.** A newer release is offered even when its version number is lower than an older build's.
 - **Any file, both ways.** PDFs, videos, audio, archives, documents and photos travel phone → PC and PC → phone, and the originals stay byte-for-byte.
 - **Whole folders keep their shape.** The phone sends the tree; the PC rebuilds every subfolder and refuses paths that try to escape the destination.
@@ -49,13 +50,13 @@ HandDrop turns your PC into a small, private file server. The phone is only a br
 
 ### Phone → PC
 
-1. **Receive → Generate a code.** The PC shows a QR with a five-minute timer.
+1. **Home → From your phone → Generate a code** (or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>). The PC shows a QR with a five-minute timer.
 2. **Scan it with the camera.** The phone opens the file picker directly; no app to install.
 3. **Save on the PC.** Review the staged files, then **Save** into the folder you picked. **Discard** drops the batch, and above twelve files one ZIP is offered.
 
 ### PC → phone
 
-1. **Drop files in Send**, or select them in Explorer and press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>.
+1. **Home → Send to your phone**, then drop or pick the files — or select them in Explorer and press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>. The QR appears once the files are added.
 2. **One QR for the whole batch.** Scan it with the phone; there is no countdown once the page is open.
 3. **Save to the phone.** Each file opens full size; **Save** hands it to the phone and the next one appears. A mixed batch is titled by composition and lists every file behind **See all**, and **Open** reads a PDF in the phone's viewer. Above twelve files HandDrop hands over one ZIP, with a link back to saving them one at a time. The native share sheet is used where a browser allows it — that means HTTPS or `localhost`, so a plain `http://` LAN page cannot offer it and says so instead.
 
@@ -63,11 +64,11 @@ Every batch gets its own 128-bit link. The QR lives for five minutes; an already
 
 ### PC → PC
 
-1. **Drop files in Send on both PCs running HandDrop.** The other PCs on the same network appear by name.
+1. **Open Home → To another PC on both PCs running HandDrop.** The other PCs on the same network appear by name.
 2. **Click one nearby PC — or Choose… for several at once.** The first contact asks for one **Accept** on the other PC; after that the same pair needs no click again, even after restarts. You can also drop files straight onto a PC's name: they upload and leave at once.
 3. **The receiver saves it like a phone batch:** its own folder, its ZIP preference, duplicates checked, folders kept in shape. Video arrives ready to preview in the loopback viewer. If the Wi-Fi drops mid-file, the transfer **resumes from the byte already received** — up to eight short retries per file.
 
-No PC on this Wi-Fi? **Different Wi-Fi? Beam link** creates a private HandDrop network on one Windows PC and pastes the invite on the other, so two — or more — PCs talk directly with no shared router and no relay. The deep dive is [docs/pc-to-pc.md](docs/pc-to-pc.md).
+No PC on this Wi-Fi? **Home → PC on another Wi-Fi** (or **Different Wi-Fi? Beam link** on the PC page) creates a private HandDrop network on one Windows PC and pastes the invite on the other, so two — or more — PCs talk directly with no shared router and no relay. The deep dive is [docs/pc-to-pc.md](docs/pc-to-pc.md).
 
 <p align="center">
   <img src="docs/screenshots/phone-save.png" width="310" alt="The phone save page for a batch of three photos">
@@ -81,7 +82,7 @@ No PC on this Wi-Fi? **Different Wi-Fi? Beam link** creates a private HandDrop n
 
 ## No shared router? Use the direct link.
 
-On Windows, **Settings → Direct link** creates a private network with a random name and password, shows a Wi-Fi QR, and points the next HandDrop code at that network. The phone does not need your router, the same network as the PC, or an internet connection. Stop the link — or quit the app — and the normal LAN address is restored.
+On Windows, **Home → Phone on another Wi-Fi** (or **Settings → Direct link**) creates a private network with a random name and password, shows a Wi-Fi QR, and points the next HandDrop code at that network; its page then offers **Send files** or **Receive files** in one click. The phone does not need your router, the same network as the PC, or an internet connection. Stop the link — or quit the app — and the normal LAN address is restored.
 
 This is the answer for a hotel, a venue or an isolated PC: connect the phone to the HandDrop network shown on screen, scan the HandDrop code, and send. Nothing is relayed through the internet.
 
@@ -89,7 +90,7 @@ A link left behind by a crash is recognised on the next run: you can stop it or 
 
 ### Beam link between PCs
 
-Windows PCs use the same private network for PC-to-PC: **Send → Different Wi-Fi? Beam link** creates the link and copies one invite code; the other PC pastes it and joins, so several PCs can send directly across different networks. Files stay direct — no internet, no relay, no ZIP on the wire. Joining never saves anything by itself; the normal Beam **Accept** and pairing rules still apply. See [PC → PC](#pc--pc).
+Windows PCs use the same private network for PC-to-PC: **Home → PC on another Wi-Fi** (or **To another PC → Different Wi-Fi? Beam link**) creates the link and copies one invite code; the other PC pastes it and joins, so several PCs can send directly across different networks. Files stay direct — no internet, no relay, no ZIP on the wire. Joining never saves anything by itself; the normal Beam **Accept** and pairing rules still apply. See [PC → PC](#pc--pc).
 
 <p align="center">
   <img src="docs/screenshots/direct-link.png" alt="The direct-link dialog with a Wi-Fi QR, network name and password" width="86%">
@@ -103,7 +104,7 @@ Windows PCs use the same private network for PC-to-PC: **Send → Different Wi-F
 winget install HandDrop.HandDrop
 ```
 
-The winget package is still in review (PR [microsoft/winget-pkgs#491946](https://github.com/microsoft/winget-pkgs/pull/491946), open since 28 Nov 2026). Until it lands, use the installer from the [latest release](https://github.com/PedroNascimento09/HandDrop/releases/latest):
+The winget package is still in review (PR [microsoft/winget-pkgs#491946](https://github.com/microsoft/winget-pkgs/pull/491946), open since 28 Nov 2026, validated and waiting for a moderator). Until it lands, use the installer from the [latest release](https://github.com/PedroNascimento09/HandDrop/releases/latest):
 
 - [Windows x64 installer](https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.5/handdrop-setup_0.1.5_windows_amd64.exe)
 - [Windows arm64 installer](https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.5/handdrop-setup_0.1.5_windows_arm64.exe)
@@ -145,6 +146,7 @@ The same server and phone pages build from source and run on macOS and Linux. Th
 - **The link is unguessable.** Each batch uses a 128-bit random token. An optional six-digit Access PIN is stored as a salted scrypt hash and required only when you turn on Security mode.
 - **The originals are canonical.** Uploads are streamed to disk exactly as received. Previews are separate files in a temporary cache and never replace what you saved.
 - **Local routes stay local.** Creating codes, opening folders and reading window state are loopback-only and check `Host`, `Origin` and `Sec-Fetch-Site`.
+- **The PC name is for HandDrop only.** The name you choose in Settings appears on your phone pages and to other HandDrop PCs (`GET /api/peer`). mDNS advertises only a neutral `HandDrop-<id>` instance, and `/health` and unauthenticated `/api/session` never carry it.
 - **The direct link is WPA2 at the Wi-Fi layer.** It is not end-to-end encryption: inside that private network HandDrop still speaks HTTP, and the PC terminates it. On a LAN you do not trust, treat it accordingly.
 
 Read the full threat model in [SECURITY.md](SECURITY.md).
@@ -154,7 +156,7 @@ Read the full threat model in [SECURITY.md](SECURITY.md).
 | Tool | Its model | What is different here |
 |---|---|---|
 | LocalSend | An app on every device | Nobody installs anything on the phone |
-| PairDrop / Snapdrop | A browser on both sides | A native Windows app and a two-tab window, not another tab |
+| PairDrop / Snapdrop | A browser on both sides | A native Windows app with organised Home cards, not another tab |
 | LocalSend (PC to PC) | An installed app on both PCs | Both PCs run HandDrop; no phone app, no account, no cloud |
 | qrcp | CLI, one file at a time | A live batch with many files and many phones |
 | AirDrop / Quick Share | One ecosystem | One QR works across iOS, Android, Windows, macOS and Linux |
@@ -163,13 +165,18 @@ Read the full threat model in [SECURITY.md](SECURITY.md).
 
 | Home | Optional tutorial |
 |---|---|
-| <img src="docs/screenshots/desktop-home.png" alt="The Home tab with cards for To your phone, To another PC and From your phone" width="460"> | <img src="docs/screenshots/desktop-tutorial.png" alt="The tutorial dialog for a mixed batch with one photo, two videos and one document" width="460"> |
-| <sub>Three cards, one click to the right tab.</sub> | <sub>The guide follows the batch; Not now skips it.</sub> |
+| <img src="docs/screenshots/desktop-home.png" alt="The Home tab with five cards: Send to your phone, To another PC, PC on another Wi-Fi, Phone on another Wi-Fi and Receive from your phone" width="460"> | <img src="docs/screenshots/desktop-tutorial.png" alt="The tutorial dialog for a mixed batch with one photo, two videos and one document" width="460"> |
+| <sub>Five cards, one click to the right page.</sub> | <sub>The guide follows the batch; Not now skips it.</sub> |
 
-| Send to another PC | Sending to a PC |
+| Send to your phone | Phone on another Wi-Fi |
 |---|---|
-| <img src="docs/screenshots/desktop-send.png" alt="The Send tab with nearby PCs" width="460"> | <img src="docs/screenshots/desktop-send-pc.png" alt="A mixed batch sending to a nearby PC" width="460"> |
-| <sub>Nearby PCs by name — one click sends.</sub> | <sub>Progress per PC; several PCs at once.</sub> |
+| <img src="docs/screenshots/desktop-send.png" alt="The phone Send page with a live batch and its QR code" width="460"> | <img src="docs/screenshots/desktop-direct.png" alt="The private Wi-Fi page with the Wi-Fi QR, credentials, Send files and Receive files" width="460"> |
+| <sub>Files for the phone get one QR; other PCs live on their own page.</sub> | <sub>Private Wi-Fi, Wi-Fi QR and the HandDrop code in one place.</sub> |
+
+| To another PC | Sending to a PC |
+|---|---|
+| <img src="docs/screenshots/desktop-pc.png" alt="The To another PC page listing nearby PCs with Choose and Beam link" width="460"> | <img src="docs/screenshots/desktop-send-pc.png" alt="The PC page showing a transfer in progress to a nearby PC" width="460"> |
+| <sub>Nearby PCs by name — one click opens the file picker.</sub> | <sub>Progress per PC on the same page; several PCs at once.</sub> |
 
 | Choose several PCs | Incoming offer |
 |---|---|
@@ -183,8 +190,8 @@ Read the full threat model in [SECURITY.md](SECURITY.md).
 
 | Receive on the PC | Settings |
 |---|---|
-| <img src="docs/screenshots/desktop-receive.png" alt="The Receive tab with a generated code and countdown" width="460"> | <img src="docs/screenshots/desktop-settings.png" alt="Settings with folder, ZIP, PIN and linked phones" width="460"> |
-| <sub>Generate a code, scan it, review the batch.</sub> | <sub>Folder, ZIP preference, Security mode and linked phones.</sub> |
+| <img src="docs/screenshots/desktop-receive.png" alt="The Receive tab with a generated code and countdown" width="460"> | <img src="docs/screenshots/desktop-settings.png" alt="Settings with PC name, folder, ZIP, PIN and linked phones" width="460"> |
+| <sub>Generate a code, scan it, review the batch.</sub> | <sub>PC name, folder, ZIP preference, Security mode and linked phones.</sub> |
 
 ## Roadmap
 
@@ -193,6 +200,9 @@ HandDrop is deliberately focused: any file, with the same private, QR-first flow
 - [x] **Any file type.** Send PDFs, videos, audio, archives and documents — not only photos. See [docs/any-file.md](docs/any-file.md) for the iPhone and Android matrix.
 - [x] **Folder transfers.** Keep a folder and its structure intact instead of selecting files one by one.
 - [x] **PC to PC (Beam) and Beam link.** Drop files, click the other PC — even across different Wi-Fi networks. See [docs/pc-to-pc.md](docs/pc-to-pc.md).
+- [x] **`handdrop send` CLI and Explorer context menu.** See [docs/sending-from-a-terminal.md](docs/sending-from-a-terminal.md).
+- [x] **Installable phone page.** The linked `/phone` page is a PWA with a service worker; add it to the home screen.
+- [ ] **E2E Beam encryption and byte-level phone resume.** Protocol work; Beam already resumes per file and phone retries are duplicate-safe.
 - [ ] **More direct-link platforms.** Bring the no-router path to macOS and Linux.
 - [ ] **More phone conveniences.** Improve native share and background transfers without adding an app.
 

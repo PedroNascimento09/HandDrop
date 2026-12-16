@@ -212,7 +212,7 @@ func TestTheAuditIsRecording(t *testing.T) {
 	for _, draw := range frame.audit.texts {
 		seen[draw.text] = true
 	}
-	for _, want := range []string{"Hand", "Drop", "Settings", "This PC", "Send"} {
+	for _, want := range []string{"Hand", "Drop", "Settings", "This PC", "Home"} {
 		if !seen[want] {
 			t.Fatalf("the audit never saw %q", want)
 		}
@@ -225,7 +225,7 @@ func TestTheAuditIsRecording(t *testing.T) {
 	for _, spot := range frame.audit.hotspots {
 		ids[spot.id] = true
 	}
-	for _, want := range []string{"tab:send", "tab:receive", "tab:settings", "settings:pin-edit"} {
+	for _, want := range []string{"tab:home", "tab:settings", "settings:pin-edit", "settings:name-edit"} {
 		if !ids[want] {
 			t.Fatalf("the audit never saw hotspot %q", want)
 		}

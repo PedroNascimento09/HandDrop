@@ -2,22 +2,23 @@
 
 package appui
 
-// The Home pane: one friendly question and three cards. Each card is one click
-// into the flow it names, so a person who has never seen HandDrop chooses a
-// destination instead of decoding a tab.
+// The Home pane: one friendly question and five destination cards. Every card
+// is one situation (same Wi-Fi or not, phone or PC, send or receive), so the
+// steps a person needs are already chosen before the next page opens.
 
 const (
 	homeMaxWidth  int32 = 1080
-	homeHeroH     int32 = 96
-	homeBlockGap  int32 = 26
-	homeLabelH    int32 = 20
-	homeLabelGap  int32 = 10
-	homeCardH     int32 = 128
-	homeCardsGap  int32 = 18
-	homeGroupsGap int32 = 24
+	homeHeroH     int32 = 84
+	homeBlockGap  int32 = 8
+	homeLabelH    int32 = 18
+	homeLabelGap  int32 = 4
+	homeCardH     int32 = 114
+	homeCardsGap  int32 = 10
+	homeWideH     int32 = 84
+	homeGroupsGap int32 = 10
 )
 
-func (w *Window) homePane(hdc uintptr, box rect, send *drop, request *request, focus int) {
+func (w *Window) homePane(hdc uintptr, box rect, send *drop, request *request, focus int, hotkey string) {
 	total := box.right - box.left
 	width := total
 	if width > homeMaxWidth {
@@ -27,9 +28,9 @@ func (w *Window) homePane(hdc uintptr, box rect, send *drop, request *request, f
 	right := left + width
 
 	blockH := homeHeroH + homeBlockGap +
-		homeLabelH + homeLabelGap + homeCardH +
+		homeLabelH + homeLabelGap + homeCardH + homeCardsGap + homeCardH +
 		homeGroupsGap +
-		homeLabelH + homeLabelGap + homeCardH
+		homeLabelH + homeLabelGap + homeWideH
 	top := box.top
 	if room := box.bottom - box.top; room > blockH {
 		top += (room - blockH) / 2
@@ -37,17 +38,18 @@ func (w *Window) homePane(hdc uintptr, box rect, send *drop, request *request, f
 	w.mark("home-block", blockH)
 
 	fill(hdc, rect{left, top + 6, left + 22, top + 8}, accent)
-	drawText(hdc, "START HERE", rect{left + 30, top, right, top + 18}, w.fonts.smallBold, accent,
+	drawText(hdc, "START HERE", rect{left + 30, top, right, top + 16}, w.fonts.smallBold, accent,
 		dtSingleLine|dtVCenter|dtNoPrefix)
-	drawText(hdc, "What do you want to do?", rect{left, top + 22, right, top + 68}, w.fonts.display, ink,
+	drawText(hdc, "What do you want to do?", rect{left, top + 12, right, top + 64}, w.fonts.display, ink,
 		dtSingleLine|dtVCenter|dtNoPrefix)
-	drawText(hdc, "Pick a card. HandDrop does the rest.", rect{left, top + 74, right, top + 96}, w.fonts.body, inkSoft,
+	drawText(hdc, "Pick a card. HandDrop does the rest.", rect{left, top + 64, right, top + 84}, w.fonts.body, inkSoft,
 		dtSingleLine|dtVCenter|dtNoPrefix)
+	w.homeShortcut(hdc, rect{left, top, right, top + homeHeroH}, right, hotkey)
 
 	// An open code turns its card into a continue shortcut instead of promising
 	// a fresh start: the card already reopens the live drop or request.
-	phoneDesc := "Choose files, then scan the code with your phone."
-	receiveDesc := "Show a code, scan it, and pick files on your phone."
+	phoneDesc := "Same Wi-Fi. Choose files, then show the code."
+	receiveDesc := "Same Wi-Fi. Show a code, then pick files on the phone."
 	if send != nil && send.id != "" {
 		phoneDesc = "Code ready. Continue where you left off."
 	}
@@ -63,14 +65,19 @@ func (w *Window) homePane(hdc uintptr, box rect, send *drop, request *request, f
 	y += homeLabelH + homeLabelGap
 	cardW := (width - homeCardsGap) / 2
 	w.homeCard(hdc, rect{left, y, left + cardW, y + homeCardH}, "home:phone", "phone",
-		"To your phone", phoneDesc, focus == 1)
+		"Send to your phone", phoneDesc, focus == 1)
 	w.homeCard(hdc, rect{left + cardW + homeCardsGap, y, right, y + homeCardH}, "home:pc", "pc",
-		"To another PC", "Choose files, then click that PC.", focus == 2)
+		"To another PC", "Same Wi-Fi. Pick the PC, then the files.", focus == 2)
+	y += homeCardH + homeCardsGap
+	w.homeCard(hdc, rect{left, y, left + cardW, y + homeCardH}, "home:link", "link",
+		"PC on another Wi-Fi", "No shared Wi-Fi. Create or join a Beam link.", focus == 3)
+	w.homeCard(hdc, rect{left + cardW + homeCardsGap, y, right, y + homeCardH}, "home:direct", "wifi",
+		"Phone on another Wi-Fi", "No router? Make a private Wi-Fi for the phone.", focus == 4)
 	y += homeCardH + homeGroupsGap
 	w.homeGroup(hdc, left, right, y, "RECEIVE ON THIS PC")
 	y += homeLabelH + homeLabelGap
-	w.homeCard(hdc, rect{left, y, right, y + homeCardH}, "home:receive", "receive",
-		"From your phone", receiveDesc, focus == 3)
+	w.homeCard(hdc, rect{left, y, right, y + homeWideH}, "home:receive", "receive",
+		"Receive from your phone", receiveDesc, focus == 5)
 }
 
 // homeCardID maps a keyboard focus slot back to the card's action.
@@ -81,6 +88,10 @@ func homeCardID(focus int) string {
 	case 2:
 		return "home:pc"
 	case 3:
+		return "home:link"
+	case 4:
+		return "home:direct"
+	case 5:
 		return "home:receive"
 	}
 	return ""
@@ -100,35 +111,36 @@ func (w *Window) homeKey(vk uint32) bool {
 
 func (w *Window) homeKeyWith(vk uint32, shift bool) bool {
 	w.mu.Lock()
-	if w.pane != paneHome || w.tutorialOpen || w.updatePrompt || w.hotspotPrompt || w.pinEditing || w.recording != "" {
+	if w.pane != paneHome || w.tutorialOpen || w.updatePrompt || w.hotspotPrompt || w.pinEditing || w.nameEditing || w.recording != "" {
 		w.mu.Unlock()
 		return false
 	}
 	focus := w.homeFocus
+	const cards = 5
 	switch vk {
 	case vkTab:
 		if focus == 0 {
 			if shift {
-				focus = 3
+				focus = cards
 			} else {
 				focus = 1
 			}
 		} else if shift {
-			focus = (focus+1)%3 + 1
+			focus = (focus+cards-2)%cards + 1
 		} else {
-			focus = focus%3 + 1
+			focus = focus%cards + 1
 		}
 	case vkRight, vkDown:
 		if focus == 0 {
 			focus = 1
 		} else {
-			focus = focus%3 + 1
+			focus = focus%cards + 1
 		}
 	case vkLeft, vkUp:
 		if focus == 0 {
-			focus = 3
+			focus = cards
 		} else {
-			focus = (focus+1)%3 + 1
+			focus = (focus+cards-2)%cards + 1
 		}
 	case vkReturn, vkSpace:
 		id := homeCardID(focus)
@@ -152,6 +164,39 @@ func (w *Window) homeKeyWith(vk uint32, shift bool) bool {
 	w.mu.Unlock()
 	w.repaint()
 	return true
+}
+
+// homeShortcut puts the quickest way to start a hand-off beside the hero
+// heading, with real keycaps instead of a toast over the cards. It stays out
+// of the way when the window is too narrow for the heading and the hint.
+func (w *Window) homeShortcut(hdc uintptr, hero rect, right int32, hotkey string) {
+	if hotkey == "" {
+		return
+	}
+	capsWide := w.hotkeyCapsWidth(hdc, hotkey)
+	if capsWide <= 0 {
+		return
+	}
+	const prefix = "Pick files with"
+	const caption = "Scan the code with your phone."
+	prefixWide := textWidth(hdc, prefix, w.fonts.small) + 2
+	captionWide := textWidth(hdc, caption, w.fonts.small) + 2
+	lineWide := prefixWide + 10 + capsWide
+	blockWide := lineWide
+	if captionWide > blockWide {
+		blockWide = captionWide
+	}
+	headingWide := textWidth(hdc, "What do you want to do?", w.fonts.display)
+	if blockWide > 420 || hero.left+headingWide+36 > right-blockWide {
+		return
+	}
+	lineTop := hero.top + 33
+	lineLeft := right - lineWide
+	drawText(hdc, prefix, rect{lineLeft, lineTop, lineLeft + prefixWide, lineTop + 24}, w.fonts.small, muted,
+		dtSingleLine|dtVCenter|dtNoPrefix)
+	w.drawHotkeyCaps(hdc, hotkey, lineLeft+prefixWide+10, lineTop, 24)
+	drawText(hdc, caption, rect{right - captionWide, lineTop + 28, right, lineTop + 46}, w.fonts.small, muted,
+		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 }
 
 // homeGroup labels one side of the page: a tracked accent caption with a
@@ -184,50 +229,27 @@ func (w *Window) homeCard(hdc uintptr, box rect, id, icon, title, desc string, f
 		stroke(hdc, rect{box.left - 3, box.top - 3, box.right + 3, box.bottom + 3}, accent, 2, 0, cardRadius+3)
 	}
 
-	const tileSide int32 = 56
-	tile := rect{box.left + 20, box.centerY() - tileSide/2, box.left + 20 + tileSide, box.centerY() + tileSide/2}
-	panel(hdc, tile, accentWash, accentWash, 14)
+	const tileSide int32 = 44
+	tile := rect{box.left + 16, box.centerY() - tileSide/2, box.left + 16 + tileSide, box.centerY() + tileSide/2}
+	panel(hdc, tile, accentWash, accentWash, 11)
 	drawHomeIcon(hdc, tile, icon)
 
-	arrowX, arrowY := box.right-34, box.centerY()
+	arrowX, arrowY := box.right-28, box.centerY()
 	if hovered {
-		circle(hdc, arrowX, arrowY, 15, accent)
-		drawArrow(hdc, arrowX, arrowY, paper2)
+		circle(hdc, arrowX, arrowY, 13, accent)
+		drawArrow(hdc, arrowX, arrowY, paper2, accent)
 	} else {
-		circle(hdc, arrowX, arrowY, 15, accentWash)
-		drawArrow(hdc, arrowX, arrowY, accent)
+		circle(hdc, arrowX, arrowY, 13, accentWash)
+		drawArrow(hdc, arrowX, arrowY, accent, accentWash)
 	}
 
-	textL := tile.right + 16
-	textR := box.right - 63
-	drawText(hdc, title, rect{textL, box.top + 22, textR, box.top + 46}, w.fonts.mid, ink,
-		dtSingleLine|dtVCenter|dtNoPrefix)
-	drawText(hdc, desc, rect{textL, box.top + 50, textR, box.top + 110}, w.fonts.body, inkSoft,
+	textL := tile.right + 14
+	textR := box.right - 50
+	drawText(hdc, fitText(hdc, title, w.fonts.homeTitle, textR-textL), rect{textL, box.top + 12, textR, box.top + 41}, w.fonts.homeTitle, ink,
+		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+	drawText(hdc, desc, rect{textL, box.top + 43, textR, box.bottom - 9}, w.fonts.homeBody, inkSoft,
 		dtWordBreak|dtNoPrefix)
 	w.hit(id, box)
-}
-
-// drawHomeIcon draws the destination pictogram in the stroke and accent of the
-// rest of the window. Every shape is vector, so the icons follow the display
-// scale and the dark room without a single bitmap.
-func drawHomeIcon(hdc uintptr, tile rect, icon string) {
-	cx, cy := tile.centerX(), tile.centerY()
-	thick := max32(1, devicePixels(2, gdiZoom))
-	switch icon {
-	case "phone":
-		ringBox(hdc, rect{cx + 1, cy - 14, cx + 17, cy + 14}, 5, 2, accent, accentWash)
-		inkLine(hdc, cx+6, cy+10, cx+12, cy+10, accent, thick)
-		drawArrow(hdc, cx-8, cy, accent)
-	case "pc":
-		ringBox(hdc, rect{cx + 2, cy - 14, cx + 18, cy + 4}, 3, 2, accent, accentWash)
-		inkLine(hdc, cx+10, cy+4, cx+10, cy+10, accent, thick)
-		inkLine(hdc, cx+4, cy+10, cx+16, cy+10, accent, thick)
-		drawArrow(hdc, cx-9, cy-5, accent)
-	case "receive":
-		ringBox(hdc, rect{cx - 17, cy - 14, cx - 1, cy + 14}, 5, 2, accent, accentWash)
-		inkLine(hdc, cx-12, cy+10, cx-6, cy+10, accent, thick)
-		drawArrow(hdc, cx+8, cy, accent)
-	}
 }
 
 // inkLine strokes one straight line in design units.
@@ -250,27 +272,6 @@ func ringBox(hdc uintptr, box rect, radius, thickness int32, color, inner uintpt
 		innerRadius = 0
 	}
 	panel(hdc, inside, inner, inner, innerRadius)
-}
-
-// drawArrow is the small right arrow used by the cards and icons.
-func drawArrow(hdc uintptr, cx, cy int32, color uintptr) {
-	thick := max32(1, devicePixels(2, gdiZoom))
-	inkLine(hdc, cx-7, cy, cx+7, cy, color, thick)
-	inkLine(hdc, cx+1, cy-5, cx+7, cy, color, thick)
-	inkLine(hdc, cx+1, cy+5, cx+7, cy, color, thick)
-}
-
-// openSendFromHome is the Send card: switch to the Send pane and open the file
-// picker at once, unless a batch is already waiting there. Cancelling the
-// dialog still leaves the person on the Send pane with the drop sheet.
-func (w *Window) openSendFromHome() {
-	w.run("tab:send")
-	w.mu.Lock()
-	needsPicker := w.send == nil
-	w.mu.Unlock()
-	if needsPicker {
-		w.chooseFiles()
-	}
 }
 
 // openReceiveFromHome is the Receive card: switch to the Receive pane and make

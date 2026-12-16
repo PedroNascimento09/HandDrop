@@ -86,17 +86,10 @@ func (w *Window) joinBeamLink() {
 			w.repaint()
 			return
 		}
-		hostName := ""
-		if w.state.Beam.Link != nil {
-			hostName = w.state.Beam.Link.HostName
-		}
 		w.beamLink = false
+		w.pane = panePC
 		w.mu.Unlock()
-		if hostName != "" {
-			w.setNotice("Joined the link. " + hostName + " is now in Send.")
-		} else {
-			w.setNotice("Joined the link. The other PC is now in Send.")
-		}
+		w.setNotice("Joined the link. Pick the PC below.")
 		w.fetch()
 		w.repaint()
 	}()
@@ -176,10 +169,10 @@ func (w *Window) beamLinkDialog(hdc uintptr, width, height int32, state snapshot
 	case joined:
 		sub := fitText(hdc, "Private Wi-Fi link · "+state.Beam.Link.SSID, w.fonts.small, innerW)
 		drawText(hdc, sub, rect{x, card.top + 78, right, card.top + 98}, w.fonts.small, muted, dtSingleLine|dtVCenter|dtNoPrefix)
-		body := "This PC is on the link. Drop files, then pick the other PC in Send."
+		body := "This PC is on the link. Drop files, then pick the other PC on the PC page."
 		drawText(hdc, fitText(hdc, body, w.fonts.body, innerW),
 			rect{x, card.top + 116, right, card.top + 144}, w.fonts.body, ink, dtSingleLine|dtVCenter|dtNoPrefix)
-		note := "The other PC appears in Send as soon as it joins. Files stay on the link."
+		note := "The other PC appears on the PC page as soon as it joins. Files stay on the link."
 		drawText(hdc, note, rect{x, card.top + 150, right, card.top + 192},
 			w.fonts.small, inkSoft, dtWordBreak|dtNoPrefix)
 		w.linkDialogButtons(hdc, card, locked, []linkButton{
@@ -205,7 +198,7 @@ func (w *Window) beamLinkDialog(hdc uintptr, width, height int32, state snapshot
 
 		step1 := fitText(hdc, "1  On the other PC: HandDrop → Beam link → Paste invite.", w.fonts.small, innerW)
 		drawText(hdc, step1, rect{x, card.top + 180, right, card.top + 200}, w.fonts.small, ink, dtSingleLine|dtVCenter|dtNoPrefix)
-		step2 := fitText(hdc, "2  Drop files here, then pick that PC in Send.", w.fonts.small, innerW)
+		step2 := fitText(hdc, "2  Drop files here, then pick that PC on the PC page.", w.fonts.small, innerW)
 		drawText(hdc, step2, rect{x, card.top + 204, right, card.top + 224}, w.fonts.small, ink, dtSingleLine|dtVCenter|dtNoPrefix)
 
 		linked := 0
@@ -217,9 +210,9 @@ func (w *Window) beamLinkDialog(hdc uintptr, width, height int32, state snapshot
 		status := "Waiting for the other PC to join…"
 		color := accent
 		if linked == 1 {
-			status = "1 PC joined the link. Pick it in Send."
+			status = "1 PC joined the link. Pick it on the PC page."
 		} else if linked > 1 {
-			status = fmt.Sprintf("%d PCs joined the link. Pick them in Send.", linked)
+			status = fmt.Sprintf("%d PCs joined the link. Pick them on the PC page.", linked)
 		}
 		drawText(hdc, fitText(hdc, status, w.fonts.bodyBold, innerW),
 			rect{x, card.top + 236, right, card.top + 260}, w.fonts.bodyBold, color, dtSingleLine|dtVCenter|dtNoPrefix)

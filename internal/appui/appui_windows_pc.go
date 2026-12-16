@@ -1,0 +1,187 @@
+//go:build windows
+
+package appui
+
+import "fmt"
+
+// pcPane is the same-Wi-Fi page for sending to another PC. It lists the
+// HandDrop PCs found on the network as whole-row buttons, offers the multi-PC
+// chooser, shows the state of PC transfers and keeps the Beam link one click
+// away for the case where the two PCs are not on the same Wi-Fi.
+func (w *Window) pcPane(hdc uintptr, box rect, state snapshot, busy string, send *drop) {
+	total := box.right - box.left
+	width := total
+	if width > 1040 {
+		width = 1040
+	}
+	left := box.left + (total-width)/2
+	right := left + width
+
+	const headerH int32 = 112
+	const maxCardH int32 = 420
+	room := box.bottom - box.top
+	cardH := int32(maxCardH)
+	if room-headerH < cardH {
+		cardH = room - headerH
+	}
+	if cardH < 220 {
+		cardH = 220
+	}
+	shift := int32(0)
+	if room > headerH+cardH+16 {
+		shift = (room - headerH - cardH) / 2
+	}
+	top := box.top + shift
+
+	fill(hdc, rect{left, top + 6, left + 22, top + 8}, accent)
+	drawText(hdc, "PC TO PC · SAME WI-FI", rect{left + 30, top, right, top + 18}, w.fonts.smallBold, accent,
+		dtSingleLine|dtVCenter|dtNoPrefix)
+	drawText(hdc, "Send to another PC", rect{left, top + 22, right, top + 68}, w.fonts.display, ink,
+		dtSingleLine|dtVCenter|dtNoPrefix)
+	drawText(hdc, "Choose the PC, then the files.", rect{left, top + 74, right, top + 98}, w.fonts.body, inkSoft,
+		dtSingleLine|dtVCenter|dtNoPrefix)
+
+	const gap int32 = 28
+	colW := (width - gap) / 2
+	cardTop := top + headerH
+	leftCard := rect{left, cardTop, left + colW, cardTop + cardH}
+	rightCard := rect{left + colW + gap, cardTop, right, cardTop + cardH}
+	w.pcNearbyCard(hdc, leftCard, state)
+	w.pcTransfersCard(hdc, rightCard, state)
+}
+
+// pcNearbyCard lists the HandDrop PCs on this Wi-Fi.
+func (w *Window) pcNearbyCard(hdc uintptr, card rect, state snapshot) {
+	raisedPanel(hdc, card, white, rule, 18)
+	const pad int32 = 20
+	innerL := card.left + pad
+	innerR := card.right - pad
+	eyebrow := rect{innerL, card.top + 18, innerR, card.top + 34}
+	drawText(hdc, "NEARBY PCs", eyebrow, w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
+
+	peers := state.Beam.Peers
+	if len(peers) > 1 {
+		label := "Choose…"
+		wide := textWidth(hdc, label, w.fonts.smallBold)
+		w.textButton(hdc, "beam:choose", rect{innerR - wide, eyebrow.top - 2, innerR, eyebrow.bottom + 2}, label)
+	}
+
+	listTop := card.top + 48
+	footerTop := card.bottom - 48
+	if len(peers) == 0 {
+		drawText(hdc, "No HandDrop PC nearby yet.", rect{innerL, listTop + 4, innerR, listTop + 56}, w.fonts.mid, ink,
+			dtWordBreak|dtNoPrefix)
+		drawText(hdc, "Another PC? Open HandDrop there on the same Wi-Fi.", rect{innerL, listTop + 62, innerR, listTop + 136},
+			w.fonts.small, inkSoft, dtWordBreak|dtNoPrefix)
+	} else {
+		const rowH int32 = 42
+		const rowGap int32 = 8
+		maxRows := int((footerTop - 10 - listTop) / (rowH + rowGap))
+		if maxRows < 1 {
+			maxRows = 1
+		}
+		shown := peers
+		if len(shown) > maxRows {
+			shown = shown[:maxRows]
+		}
+		y := listTop
+		for _, peer := range shown {
+			row := rect{innerL, y, innerR, y + rowH}
+			id := "beam:peer:" + peer.ID
+			background, border, color := paper2, rule, ink
+			if w.hover == id {
+				background, border, color = accentWash, accent, accent
+			}
+			panel(hdc, row, background, border, 10)
+			name := fitText(hdc, peerChipText(peer, peers), w.fonts.bodyBold, row.right-row.left-84)
+			drawText(hdc, name, rect{row.left + 14, row.top, row.right - 40, row.bottom}, w.fonts.bodyBold, color,
+				dtSingleLine|dtVCenter|dtNoPrefix)
+			arrowX, arrowY := row.right-20, row.centerY()
+			drawArrow(hdc, arrowX, arrowY, color, background)
+			w.hit(id, row)
+			y += rowH + rowGap
+		}
+		if len(peers) > len(shown) || len(peers) > 2 {
+			drawText(hdc, "More PCs on this Wi-Fi", rect{innerL, y + 2, innerR, y + 22}, w.fonts.small, muted,
+				dtSingleLine|dtVCenter|dtNoPrefix)
+		}
+	}
+
+	fill(hdc, rect{innerL, footerTop, innerR, footerTop + 1}, rule)
+	label := "Different Wi-Fi? Beam link"
+	wide := textWidth(hdc, label, w.fonts.smallBold)
+	w.textButton(hdc, "beam:link:open", rect{innerL, footerTop + 10, innerL + wide, footerTop + 38}, label)
+}
+
+// pcTransfersCard shows what is going to other PCs right now, or the one
+// sentence that explains the flow before a PC is picked.
+func (w *Window) pcTransfersCard(hdc uintptr, card rect, state snapshot) {
+	raisedPanel(hdc, card, white, rule, 18)
+	const pad int32 = 20
+	innerL := card.left + pad
+	innerR := card.right - pad
+	drawText(hdc, "SEND TO ANOTHER PC", rect{innerL, card.top + 18, innerR, card.top + 34}, w.fonts.monoBold, accent,
+		dtSingleLine|dtVCenter|dtNoPrefix)
+
+	jobs := state.Beam.Outbound
+	if len(jobs) == 0 {
+		y := card.top + 48
+		drawText(hdc, "Pick a PC, then the files.", rect{innerL, y, innerR, y + 48}, w.fonts.mid, ink,
+			dtWordBreak|dtNoPrefix)
+		drawText(hdc, "HandDrop opens the file chooser and sends straight over Wi-Fi. The other PC accepts once.",
+			rect{innerL, y + 54, innerR, y + 144}, w.fonts.body, inkSoft, dtWordBreak|dtNoPrefix)
+		return
+	}
+
+	const rowH int32 = 52
+	maxRows := int((card.bottom - 16 - (card.top + 44)) / rowH)
+	if maxRows < 1 {
+		maxRows = 1
+	}
+	ordered := make([]outboundBeam, 0, len(jobs))
+	for index := len(jobs) - 1; index >= 0 && len(ordered) < maxRows; index-- {
+		ordered = append(ordered, jobs[index])
+	}
+	y := card.top + 46
+	for index, job := range ordered {
+		if index > 0 {
+			fill(hdc, rect{innerL, y, innerR, y + 1}, rule)
+		}
+		name := fitText(hdc, job.PeerName, w.fonts.bodyBold, innerR-innerL-140)
+		drawText(hdc, name, rect{innerL, y + 6, innerR - 130, y + 28}, w.fonts.bodyBold, ink,
+			dtSingleLine|dtVCenter|dtNoPrefix)
+		status, color := beamJobStatus(job)
+		status = fitText(hdc, status, w.fonts.small, innerR-innerL-70)
+		drawText(hdc, status, rect{innerL, y + 29, innerR - 60, y + 45}, w.fonts.small, color,
+			dtSingleLine|dtVCenter|dtNoPrefix)
+		if job.State == "sending" && job.Total > 0 {
+			percent := job.Sent * 100 / job.Total
+			if percent > 100 {
+				percent = 100
+			}
+			drawText(hdc, fmt.Sprintf("%d%%", percent), rect{innerR - 56, y + 29, innerR, y + 45}, w.fonts.monoBold, accent,
+				dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+			track := rect{innerR - 96, y + 14, innerR, y + 18}
+			panel(hdc, track, paper3, paper3, 2)
+			fill(hdc, rect{track.left, track.top, track.left + int32(int64(track.right-track.left)*percent/100), track.bottom}, accent)
+		}
+		y += rowH
+	}
+}
+
+// beamJobStatus is the short line under one PC in the transfers card.
+func beamJobStatus(job outboundBeam) (string, uintptr) {
+	switch job.State {
+	case "done":
+		return "Sent.", accent
+	case "refused":
+		return "Refused.", bad
+	case "failed":
+		return "Could not send.", bad
+	case "sending":
+		return "Sending…", accent
+	case "offering", "waiting":
+		return "Waiting for Accept on the other PC…", muted
+	}
+	return "Waiting…", muted
+}

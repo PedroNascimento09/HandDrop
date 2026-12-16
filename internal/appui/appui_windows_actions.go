@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"github.com/PedroNascimento09/handdrop/internal/config"
 )
 
 // click runs whatever button is under the pointer. Painting records the
@@ -107,13 +109,28 @@ func inside(box rect, x, y int32) bool {
 	return x >= box.left && x < box.right && y >= box.top && y < box.bottom
 }
 
-// typed collects the six PIN digits the Settings editor asks for. The window
-// itself has no child controls, so this is the only text field in the app and
-// it only takes keys while the editor is open.
+// typed collects the keys the two Settings editors ask for: six PIN digits,
+// or a PC name of up to 32 printable characters. The window has no child
+// controls, so the field only takes keys while its editor is open.
 func (w *Window) typed(value rune) {
 	w.mu.Lock()
 	changed := false
-	if w.pane == paneSettings && w.pinEditing {
+	if w.pane == paneSettings && w.nameEditing {
+		runes := []rune(w.nameInput)
+		switch {
+		case value == 0:
+			if len(runes) > 0 {
+				w.nameInput = string(runes[:len(runes)-1])
+				changed = true
+			}
+		case value >= 0x20 && value != 0x7f && !(value >= 0xD800 && value <= 0xDFFF) && len(runes) < 32:
+			w.nameInput += string(value)
+			changed = true
+		}
+		if changed {
+			w.nameInvalid = false
+		}
+	} else if w.pane == paneSettings && w.pinEditing {
 		switch {
 		case value == 0:
 			if len(w.pin) > 0 {
@@ -135,11 +152,16 @@ func (w *Window) typed(value rune) {
 	}
 }
 
-// pressed is Enter: it saves the PIN while the editor is open.
+// pressed is Enter: it saves the open editor.
 func (w *Window) pressed() {
 	w.mu.Lock()
+	editingName := w.nameEditing
 	editing := w.pinEditing
 	w.mu.Unlock()
+	if editingName {
+		w.saveName()
+		return
+	}
 	if editing {
 		w.savePin()
 	}
@@ -179,13 +201,17 @@ func (w *Window) cancelled() {
 		return
 	}
 	w.mu.Lock()
+	editingName := w.nameEditing
 	editing := w.pinEditing
 	w.pinEditing = false
 	w.pin = ""
+	w.nameEditing = false
+	w.nameInput = ""
+	w.nameInvalid = false
 	hadFocus := w.homeFocus != 0
 	w.homeFocus = 0
 	w.mu.Unlock()
-	if editing {
+	if editing || editingName {
 		w.setNotice("")
 		w.repaint()
 	} else if hadFocus {
@@ -195,13 +221,26 @@ func (w *Window) cancelled() {
 
 // run performs the action behind a button.
 func (w *Window) run(id string) {
+	// A click on another Settings control, or anywhere outside the name row,
+	// puts the name editor away without saving the half-typed text.
+	w.mu.Lock()
+	cancelName := w.nameEditing && !strings.HasPrefix(id, "settings:name") &&
+		!strings.HasPrefix(id, "win:") && !strings.HasPrefix(id, "theme:")
+	if cancelName {
+		w.nameEditing = false
+		w.nameInput = ""
+		w.nameInvalid = false
+	}
+	w.mu.Unlock()
 	switch {
 	case id == "toast:close":
 		w.dismissToast()
 		return
-	case id == "tab:home" || id == "tab:send" || id == "tab:receive" || id == "tab:settings":
-		// Ctrl+1..3 and the tab clicks share this path, so a keyboard switch
-		// also slides, remembers the tab and closes a half-typed PIN.
+	case id == "tab:home" || id == "tab:send" || id == "tab:receive" || id == "tab:settings" ||
+		id == "tab:pc" || id == "tab:direct":
+		// Tab clicks, the Home cards and the keyboard shortcuts share this
+		// path, so a switch also slides, remembers the tool tab and closes a
+		// half-typed PIN or name.
 		wasRecording := false
 		w.mu.Lock()
 		if w.recording != "" {
@@ -226,6 +265,10 @@ func (w *Window) run(id string) {
 		switch id {
 		case "tab:receive":
 			w.pane = paneReceive
+		case "tab:pc":
+			w.pane = panePC
+		case "tab:direct":
+			w.pane = paneDirect
 		case "tab:settings":
 			w.pane = paneSettings
 		case "tab:home":
@@ -239,15 +282,19 @@ func (w *Window) run(id string) {
 			pane = "receive"
 		case paneSettings:
 			pane = "settings"
-		case paneHome:
+		case paneHome, panePC, paneDirect:
 			pane = ""
 		}
 		w.slideIn()
-		// Leaving the pane, or entering it again, closes the PIN editor: a
-		// half-typed PIN has no business outliving the tab.
+		// Leaving the pane, or entering it again, closes the editors: a
+		// half-typed PIN or name has no business outliving the tab.
 		w.pinEditing = false
 		w.pin = ""
 		w.pinInvalid = false
+		w.nameEditing = false
+		w.nameInput = ""
+		w.nameInvalid = false
+		w.beamTargets = nil
 		w.notice = ""
 		w.noticeBad = false
 		w.homeFocus = 0
@@ -255,9 +302,8 @@ func (w *Window) run(id string) {
 		if wasRecording {
 			w.resumeHotkeys()
 		}
-		// Remember the tool tab for the next launch. Home is not a saved tab:
-		// the window always opens on the cards. Losing this write only costs
-		// the convenience, so a refused or slow answer is not surfaced.
+		// Remember the tool tab for the next launch. Home and the two extra
+		// pages are not saved tabs: the window always opens on the cards.
 		if pane != "" {
 			_, _ = w.post("/api/settings", map[string]any{"last_pane": pane})
 		}
@@ -318,9 +364,20 @@ func (w *Window) run(id string) {
 		}
 		w.fetch()
 		w.repaint()
-	case id == "home:phone" || id == "home:pc":
-		w.openSendFromHome()
+	case id == "home:phone":
+		w.run("tab:send")
+	case id == "home:pc":
+		w.run("tab:pc")
+	case id == "home:link":
+		w.run("tab:pc")
+		w.openBeamLink()
+	case id == "home:direct":
+		w.run("tab:direct")
 	case id == "home:receive":
+		w.openReceiveFromHome()
+	case id == "direct:send":
+		w.run("tab:send")
+	case id == "direct:receive":
 		w.openReceiveFromHome()
 	case id == "tutorial:show" || id == "tutorial:help":
 		w.showTutorial()
@@ -418,6 +475,25 @@ func (w *Window) run(id string) {
 		w.mu.Unlock()
 		w.setNotice("")
 		w.repaint()
+	case id == "settings:name-edit":
+		w.mu.Lock()
+		w.nameEditing = true
+		w.nameInput = w.state.PC
+		w.nameInvalid = false
+		w.notice = ""
+		w.noticeBad = false
+		w.mu.Unlock()
+		w.repaint()
+	case id == "settings:name-cancel":
+		w.mu.Lock()
+		w.nameEditing = false
+		w.nameInput = ""
+		w.nameInvalid = false
+		w.mu.Unlock()
+		w.setNotice("")
+		w.repaint()
+	case id == "settings:name-save":
+		w.saveName()
 	case id == "shortcut:send" || id == "shortcut:receive":
 		w.beginShortcutRecording(strings.TrimPrefix(id, "shortcut:"))
 	case id == "shortcut:cancel":
@@ -862,9 +938,8 @@ func TogglePause() {
 	}
 }
 
-// announceWelcome shows the first-run hint once and records that it was seen.
-func (w *Window) announceWelcome(message string) {
-	w.showToast(message, 9*time.Second)
+// markOnboarded records the first run without putting a notice over the page.
+func (w *Window) markOnboarded() {
 	_, _ = w.post("/api/settings", map[string]any{"onboarded": true})
 }
 
@@ -894,6 +969,38 @@ func (w *Window) toggle(field string, current bool, hint string) {
 		}
 		w.setNotice(message)
 	}
+	w.fetch()
+	w.repaint()
+}
+
+// saveName stores the PC name typed in Settings. The server validates it
+// again, updates the session immediately and never advertises it over mDNS.
+func (w *Window) saveName() {
+	w.mu.Lock()
+	input := w.nameInput
+	w.mu.Unlock()
+	cleaned, ok := config.CleanDeviceName(input)
+	if !ok {
+		w.mu.Lock()
+		w.nameInvalid = true
+		w.mu.Unlock()
+		w.setError("Choose a PC name from 1 to 32 characters.")
+		w.repaint()
+		return
+	}
+	if _, err := w.post("/api/settings", map[string]any{"device_name": cleaned}); err != nil {
+		w.setNotice(err.Error())
+		w.repaint()
+		return
+	}
+	w.mu.Lock()
+	w.nameEditing = false
+	w.nameInput = ""
+	w.nameInvalid = false
+	w.state.PC = cleaned
+	w.notice = "PC name saved."
+	w.noticeBad = false
+	w.mu.Unlock()
 	w.fetch()
 	w.repaint()
 }
@@ -1368,15 +1475,21 @@ func (w *Window) chooseFiles() {
 // the new drop goes straight to that PC.
 func (w *Window) deliver(items []dropItem) {
 	w.mu.Lock()
-	w.pane = paneSend
+	targets := w.beamTargets
+	w.beamTargets = nil
+	if len(targets) > 0 {
+		// A batch addressed to PCs stays on the PC page, where its progress
+		// and the nearby list live; a plain batch opens the phone page.
+		w.pane = panePC
+	} else {
+		w.pane = paneSend
+	}
 	w.mu.Unlock()
 
 	w.setBusy(fmt.Sprintf("Sending %d %s…", len(items), plural(len(items), "file", "files")))
 	id, err := w.upload(items)
 	w.mu.Lock()
 	w.busy = ""
-	targets := w.beamTargets
-	w.beamTargets = nil
 	if err != nil {
 		w.notice = err.Error()
 	} else {

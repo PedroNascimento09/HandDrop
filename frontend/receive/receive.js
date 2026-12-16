@@ -50,6 +50,8 @@
     limitError: $('limitError'),
     textInput: $('textInput'),
     textSend: $('textSend'),
+    pasteText: $('pasteText'),
+    textCount: $('textCount'),
   };
 
   const state = {
@@ -363,6 +365,14 @@
     return new File([text], `note-${stamp}.txt`, { type: 'text/plain' });
   };
 
+  const updateTextCount = () => {
+    if (!el.textInput || !el.textCount) return;
+    const locale = (window.HandDropI18n && window.HandDropI18n.lang) || undefined;
+    const used = (el.textInput.value || '').length;
+    el.textCount.textContent = `${used.toLocaleString(locale)} / ${(32000).toLocaleString(locale)}`;
+    el.textCount.classList.toggle('near', used >= 30000);
+  };
+
   // The screen stays awake through the upload when the browser allows it; a
   // locked phone pauses the page and the transfer with it.
   let wakeLock = null;
@@ -461,6 +471,7 @@
       form.append('file', file, file.name || 'file.bin');
     }
 
+    const upStart = performance.now();
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `${base}/send`);
     xhr.setRequestHeader('X-Device', encodeURIComponent(deviceName()));
@@ -474,7 +485,9 @@
       maybeReadPause();
       if (!event.lengthComputable) return;
       el.progress.style.width = `${Math.round((event.loaded / event.total) * 100)}%`;
-      el.sendingSub.textContent = `${formatSize(event.loaded)} of ${formatSize(event.total)}`;
+      const rate = event.timeStamp ? event.loaded / Math.max(1, (event.timeStamp - upStart) / 1000) : 0;
+      const eta = rate > 0 ? Math.ceil((event.total - event.loaded) / rate) : 0;
+      el.sendingSub.textContent = `${formatSize(event.loaded)} of ${formatSize(event.total)}` + (rate > 0 ? ` · ${formatSize(rate)}/s` + (eta > 1 ? ` · ~${eta}s left` : '') : '');
     });
 
     xhr.addEventListener('load', () => {
@@ -506,6 +519,7 @@
         }
 
         show('done');
+    if ('Notification' in window && Notification.permission === 'granted') new Notification('HandDrop: sent');
         if (navigator.vibrate) navigator.vibrate(14);
         return;
       }
@@ -572,6 +586,7 @@
             ? 'The file reached the PC. The rest of the batch was too large.'
             : `${count} files reached the PC. The rest of the batch was too large.`;
           show('done');
+    if ('Notification' in window && Notification.permission === 'granted') new Notification('HandDrop: sent');
           return;
         }
       }
@@ -611,9 +626,9 @@
       releaseScreen();
       // One silent retry absorbs the common Wi-Fi hiccup. The server reports
       // files it already has as duplicates, so the retry is safe.
-      if (attempt < 1 && !state.over) {
-        el.sendingSub.textContent = 'Connection lost — retrying once…';
-        setTimeout(() => { if (!state.over) send(attempt + 1); }, 1200);
+      if (attempt < 3 && !state.over) {
+        el.sendingSub.textContent = 'Connection lost — retrying�…';
+        setTimeout(() => { if (!state.over) send(attempt + 1); }, 1200 * (attempt + 1));
         return;
       }
       el.error.textContent = 'Could not reach the PC. Check that both devices are on the same Wi-Fi.';
@@ -730,12 +745,33 @@
     disarmAutoSend();
     send();
   });
+  if (el.textInput) {
+    el.textInput.addEventListener('input', updateTextCount);
+    el.textInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && el.textSend) {
+        event.preventDefault();
+        el.textSend.click();
+      }
+    });
+    updateTextCount();
+  }
+  if (el.pasteText && el.textInput) {
+    el.pasteText.addEventListener('click', async () => {
+      try {
+        const text = await navigator.clipboard.readText();
+        if (text) { el.textInput.value = text.slice(0, 32000); el.textInput.dispatchEvent(new Event('input')); }
+      } catch { el.textInput.focus(); }
+    });
+  }
   if (el.textSend) {
     el.textSend.addEventListener('click', () => {
       const file = noteFile();
       if (!file) return;
       state.files = [file];
       el.textInput.value = '';
+      updateTextCount();
+      const box = el.textInput.closest('.textBox');
+      if (box) box.open = false;
       el.error.hidden = true;
       renderThumbs();
       show('confirm');

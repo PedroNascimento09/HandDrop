@@ -13,6 +13,7 @@ import (
 // embedded file server takes the root.
 func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /health", s.handleHealth)
+	mux.HandleFunc("GET /api/peer", s.handlePeer)
 	mux.HandleFunc("GET /icon.svg", s.handleIcon)
 	mux.HandleFunc("GET /icon.png", s.handleIconPNG)
 	mux.HandleFunc("GET /hand.png", s.handleHand)
@@ -129,7 +130,12 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /phone.css", s.handlePhoneAsset("phone.css", "text/css; charset=utf-8"))
 	mux.HandleFunc("GET /phone.js", s.handlePhoneAsset("phone.js", "text/javascript; charset=utf-8"))
 	mux.HandleFunc("GET /phone.webmanifest", s.handlePhoneManifest)
+	mux.HandleFunc("GET /phone/sw.js", s.handlePhoneAsset("sw.js", "text/javascript; charset=utf-8"))
 	mux.HandleFunc("GET /api/phone", s.handlePhoneInfo)
+	mux.HandleFunc("GET /api/phone/history", s.handlePhoneHistory)
+	mux.HandleFunc("GET /phone/history", s.handlePhoneHistoryPage)
+	mux.HandleFunc("GET /phone/history.css", s.handlePhoneAsset("history.css", "text/css; charset=utf-8"))
+	mux.HandleFunc("GET /phone/history.js", s.handlePhoneAsset("history.js", "text/javascript; charset=utf-8"))
 	mux.HandleFunc("POST /api/phone/upload", s.handlePhoneUpload)
 	mux.HandleFunc("POST /api/phone/forget", s.handlePhoneForget)
 	s.local("GET /api/phone/inbox", s.handlePhoneInbox)

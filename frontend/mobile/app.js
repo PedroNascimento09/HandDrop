@@ -188,7 +188,6 @@
     try {
       const { status, body } = await json('/health', { signal: timeoutSignal(4000) });
       if (status !== 200) throw new Error();
-      state.pc = body.pc || state.pc;
       setStatus('online', state.pc || 'PC');
       return true;
     } catch {

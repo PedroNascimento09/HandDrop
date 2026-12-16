@@ -156,6 +156,8 @@ const (
 	paneHome pane = iota
 	paneSend
 	paneReceive
+	panePC
+	paneDirect
 	paneSettings
 )
 
@@ -165,6 +167,10 @@ func (p pane) name() string {
 		return "Send"
 	case paneReceive:
 		return "Receive"
+	case panePC:
+		return "PC"
+	case paneDirect:
+		return "Direct"
 	case paneSettings:
 		return "Settings"
 	default:
@@ -266,8 +272,9 @@ type Window struct {
 	// paints the light room even though the user saved dark.
 	theme string
 	pane  pane
-	// homeFocus is the keyboard focus slot on the Home cards: 0 none, 1 to
-	// your phone, 2 to another PC, 3 from your phone.
+	// homeFocus is the keyboard focus slot on the Home cards: 0 none, then
+	// 1 phone, 2 another PC, 3 PC on another Wi-Fi, 4 phone on another Wi-Fi,
+	// 5 from your phone.
 	homeFocus int
 	// The tutorial prompt is answered per open code: doneSend and doneReceive
 	// hold the code id whose row was already shown, so a new code offers the
@@ -277,7 +284,7 @@ type Window struct {
 	tutorialID          string
 	tutorialDoneSend    string
 	tutorialDoneReceive string
-	// welcomeShown keeps the first-run hint from becoming a permanent banner.
+	// welcomeShown keeps the one-time onboarding write from repeating.
 	welcomeShown bool
 	pin          string
 	// pinEditing shows the six-box PIN editor; the row that opens it is the
@@ -285,6 +292,11 @@ type Window struct {
 	// when the PIN was asked for and is not six digits yet.
 	pinEditing bool
 	pinInvalid bool
+	// nameEditing is the inline PC-name field in Settings. It takes the same
+	// keys as the PIN editor, but accepts any printable character up to 32.
+	nameEditing bool
+	nameInput   string
+	nameInvalid bool
 
 	// regions names parts of the last frame that are not click targets, for
 	// the layout dump tools/hdprobe reads. lastZoom, clientW and clientH travel
@@ -1162,7 +1174,7 @@ func (w *Window) fetch() bool {
 	}
 	next.At = time.Now()
 
-	welcome := ""
+	recordOnboarding := false
 	w.mu.Lock()
 	// A failed or partial state response must not erase the saved room. The
 	// fallback is the theme this window started with, or the last good one.
@@ -1177,11 +1189,7 @@ func (w *Window) fetch() bool {
 	// are the welcome, and a saved tab would only skip them.
 	if !w.welcomeShown && !next.Onboarded {
 		w.welcomeShown = true
-		hotkey := next.Hotkey
-		if hotkey == "" {
-			hotkey = "the hotkey"
-		}
-		welcome = "Pick files with " + hotkey + " — the QR appears right here."
+		recordOnboarding = true
 	}
 	if w.noteBaseChange(next.URL) {
 		changed = true
@@ -1220,9 +1228,9 @@ func (w *Window) fetch() bool {
 	sendID, receiveID := w.openCodeIDs()
 	w.mu.Unlock()
 
-	if welcome != "" {
-		// Not under the lock: the toast and the one-time write both take it.
-		go w.announceWelcome(welcome)
+	if recordOnboarding {
+		// Not under the lock: the one-time settings write is an HTTP call.
+		go w.markOnboarded()
 	}
 	if sendID != "" {
 		w.pollDrop(client, sendID)

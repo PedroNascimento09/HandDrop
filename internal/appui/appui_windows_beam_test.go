@@ -60,6 +60,15 @@ func TestBeamPanesFitAtEveryScale(t *testing.T) {
 		name string
 		w    *Window
 	}{
+		{"pc-peers", beamProofWindow(panePC, false)},
+		{"pc-jobs", func() *Window {
+			w := beamProofWindow(panePC, false)
+			w.state.Beam.Outbound = []outboundBeam{
+				{ID: "job1", DropID: "drop1", PeerID: "pc-ana", PeerName: "ANA-PC", State: "sending", Sent: 24100000, Total: 48200000},
+				{ID: "job2", DropID: "drop2", PeerID: "pc-office", PeerName: "Office Desktop", State: "waiting"},
+			}
+			return w
+		}()},
 		{"send-peers", beamProofWindow(paneSend, false)},
 		{"send-mixed", beamProofWindow(paneSend, true)},
 		{"link-off", beamLinkProofWindow("off")},
@@ -189,31 +198,32 @@ func TestBeamOfferCardSaysWhatArrives(t *testing.T) {
 // A live mixed drop shows its composition on the header line and the PC row
 // under the status strip. Nearby PCs are offered by name.
 func TestBeamSendCardOffersNearbyPCs(t *testing.T) {
-	frame := proofFrame(t, beamProofWindow(paneSend, false), 1000, 680, 1)
+	frame := proofFrame(t, beamProofWindow(panePC, false), 1000, 680, 1)
 	ids := map[string]bool{}
 	for _, spot := range frame.audit.hotspots {
 		ids[spot.id] = true
 	}
 	for _, want := range []string{"beam:peer:pc-ana", "beam:peer:pc-office"} {
 		if !ids[want] {
-			t.Fatalf("the empty Send pane has no %q hotspot", want)
+			t.Fatalf("the PC page has no %q hotspot", want)
 		}
 	}
-	if !strings.Contains(fmt.Sprint(frame.audit.texts), "Files for your phone or another PC") {
-		t.Fatal("the Send pane header does not mention another PC")
+	if !strings.Contains(fmt.Sprint(frame.audit.texts), "Send to another PC") {
+		t.Fatal("the PC page header does not name its destination")
 	}
 
 	frame = proofFrame(t, beamProofWindow(paneSend, true), 1000, 680, 1)
 	text := fmt.Sprint(frame.audit.texts)
-	for _, want := range []string{"5 photos · 1 video", "ANA-PC", "Choose…"} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("the live drop card never drew %q", want)
-		}
+	if !strings.Contains(text, "5 photos · 1 video") {
+		t.Fatal("the live drop card lost its batch summary")
+	}
+	if strings.Contains(text, "Choose…") {
+		t.Fatal("the live phone drop still drew the PC chooser")
 	}
 
-	// Once every job ended, the row returns to the PC choices so the batch
-	// can be retried or sent to another PC; the footer carries the result.
-	done := beamProofWindow(paneSend, true)
+	// Once every job ended, the PC page keeps the nearby rows and shows the
+	// result in its transfers card, ready to send another batch.
+	done := beamProofWindow(panePC, false)
 	done.state.Beam.Outbound = []outboundBeam{{ID: "job1", DropID: "drop1", PeerID: "pc-ana",
 		PeerName: "ANA-PC", State: "done", Sent: 48200000, Total: 48200000}}
 	frame = proofFrame(t, done, 1000, 680, 1)
@@ -223,6 +233,66 @@ func TestBeamSendCardOffersNearbyPCs(t *testing.T) {
 	}
 	if !again["beam:peer:pc-ana"] || !again["beam:choose"] {
 		t.Fatalf("after a finished send the PC choices did not return: %v", again)
+	}
+	if !strings.Contains(fmt.Sprint(frame.audit.texts), "Sent.") {
+		t.Fatal("the PC page did not show the finished transfer")
+	}
+}
+
+// The PC page is the same-Wi-Fi destination: it lists nearby PCs as full rows,
+// keeps the multi-PC chooser and the Beam link close, and the Send page stays
+// focused on the phone with no PC chips or link rows.
+func TestPCPageOwnsNearbyPCsAndSendIsPhoneOnly(t *testing.T) {
+	frame := proofFrame(t, beamProofWindow(panePC, false), 1000, 680, 1)
+	ids := frameHotspotIDs(frame)
+	for _, want := range []string{"beam:peer:pc-ana", "beam:peer:pc-office", "beam:choose", "beam:link:open"} {
+		if !ids[want] {
+			t.Fatalf("the PC page has no %q hotspot: %v", want, ids)
+		}
+	}
+	text := frameText(frame)
+	for _, want := range []string{"PC TO PC · SAME WI-FI", "Send to another PC", "Choose the PC, then the files.",
+		"ANA-PC", "Office Desktop", "Different Wi-Fi? Beam link"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("the PC page never drew %q", want)
+		}
+	}
+
+	empty := proofFrame(t, proofWindow(panePC, false), 1000, 680, 1)
+	if emptyIDs := frameHotspotIDs(empty); emptyIDs["beam:peer:pc-ana"] || emptyIDs["beam:choose"] {
+		t.Fatalf("an empty PC page drew peer actions: %v", emptyIDs)
+	}
+	if !strings.Contains(frameText(empty), "No HandDrop PC nearby yet.") ||
+		!strings.Contains(frameText(empty), "Another PC? Open HandDrop there on the same Wi-Fi.") {
+		t.Fatal("the empty PC page does not explain what to open on the other PC")
+	}
+
+	send := proofFrame(t, beamProofWindow(paneSend, false), 1000, 680, 1)
+	sendIDs := frameHotspotIDs(send)
+	for _, gone := range []string{"beam:peer:pc-ana", "beam:peer:pc-office", "beam:choose", "beam:link:open", "hotspot:open"} {
+		if sendIDs[gone] {
+			t.Fatalf("the phone Send page still has the PC/link hotspot %q", gone)
+		}
+	}
+	if !strings.Contains(frameText(send), "Files for your phone") {
+		t.Fatal("the Send page header does not say it is for the phone")
+	}
+
+	live := proofFrame(t, beamProofWindow(paneSend, true), 1000, 680, 1)
+	if strings.Contains(frameText(live), "Choose…") {
+		t.Fatal("the live phone drop still drew the PC chooser")
+	}
+
+	jobs := beamProofWindow(panePC, false)
+	jobs.state.Beam.Outbound = []outboundBeam{
+		{ID: "job1", DropID: "drop1", PeerID: "pc-ana", PeerName: "ANA-PC", State: "sending", Sent: 24100000, Total: 48200000},
+		{ID: "job2", DropID: "drop2", PeerID: "pc-office", PeerName: "Office Desktop", State: "waiting"},
+	}
+	text = frameText(proofFrame(t, jobs, 1000, 680, 1))
+	for _, want := range []string{"ANA-PC", "Sending…", "50%", "Office Desktop", "Waiting for Accept on the other PC…"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("the PC transfers card never drew %q", want)
+		}
 	}
 }
 
@@ -409,7 +479,7 @@ func TestBeamLinkDialogTalksBothSides(t *testing.T) {
 	ready := beamLinkProofWindow("ready")
 	readyFrame := proofFrame(t, ready, 1000, 680, 1)
 	readyText := fmt.Sprint(readyFrame.audit.texts)
-	for _, want := range []string{"BEAM LINK · READY", "Send to a PC anywhere", "HandDrop-ABCDEF", "JuniperLake482", "Copy invite", "1 PC joined the link. Pick it in Send."} {
+	for _, want := range []string{"BEAM LINK · READY", "Send to a PC anywhere", "HandDrop-ABCDEF", "JuniperLake482", "Copy invite", "1 PC joined the link. Pick it on the PC page."} {
 		if !strings.Contains(readyText, want) {
 			t.Fatalf("the ready card never drew %q", want)
 		}
@@ -436,7 +506,7 @@ func TestBeamLinkDialogTalksBothSides(t *testing.T) {
 // Dropping files on a nearby PC chip picks that PC for the new batch without
 // a second click; a drop anywhere else leaves the target empty.
 func TestDropOnPeerChipPicksThatPC(t *testing.T) {
-	w := beamProofWindow(paneSend, false)
+	w := beamProofWindow(panePC, false)
 	proofFrame(t, w, 1000, 680, 1)
 	dump := w.layoutSnapshot()
 	box := dumpHotspot(t, dump, "beam:peer:pc-office")

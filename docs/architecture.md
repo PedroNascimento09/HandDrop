@@ -82,12 +82,16 @@ video or audio inline for reading; everything else stays an attachment. The ZIP
 carries the full-resolution JPEG for HEIC, because a phone gallery cannot open
 HEIC.
 
-**The desktop window.** It has two tabs and talks to loopback-only routes. Those
-routes also validate `Host`/`Origin`/`Sec-Fetch-Site` and reject proxy-forwarded
-requests, so a page from another origin cannot borrow the loopback address.
-**Send** posts the whole selection to `/api/drop`, then shows `/d/<id>/qr.png`;
-**Receive** posts to `/api/receive`, polls `/api/receive/<id>` and can cancel
-it. `/api/state` feeds the compact arrivals strip and the settings drawer;
+**The desktop window.** It has two top tabs, **Home** and **Settings**, and
+talks to loopback-only routes. Those routes also validate
+`Host`/`Origin`/`Sec-Fetch-Site` and reject proxy-forwarded requests, so a page
+from another origin cannot borrow the loopback address. **Send** posts the
+whole selection to `/api/drop`, then shows `/d/<id>/qr.png`; **Receive** posts
+to `/api/receive`, polls `/api/receive/<id>` and can cancel it. The PC page
+posts to `/api/beam` and the another-Wi-Fi phone page drives the hotspot
+routes. Settings saves `device_name` through `/api/settings`; mDNS advertises
+only a neutral `HandDrop-<id>` instance and other HandDrop PCs resolve the
+friendly name with `GET /api/peer`. `/api/state` feeds the compact arrivals strip and the settings drawer;
 `/api/received/open` reveals the folder and `/api/logs/open` opens
 `handdrop.log` beside `config.json`. A request from any other address gets
 403, which is why the app window talks to `127.0.0.1`, not the LAN URL.
@@ -137,7 +141,7 @@ detected external stop restores the last LAN URL. Requests from the hotspot
 subnet are tagged `hotspot` in their drop/receive state, so the window says
 **CONNECTED · HANDDROP HOTSPOT** instead of mislabelling them as LAN. Start does not answer until the direct address accepts a TCP connection, so a QR is never painted for an interface that is still coming up. A `HandDrop-*` network from a previous run is reported as stale: `Start` stops it before creating a fresh one, and `Stop` can take it down even though the current process does not own it.
 
-**PC to PC (Beam).** Two HandDrop PCs on the same network see each other over mDNS (`beam=1` plus a stable id). The Send tab posts to `POST /api/beam`; the sender offers metadata to `POST /api/beam/offer`, waits for Accept unless already paired, then streams the originals as one multipart body to `POST /api/beam/offer/{id}/files` — no ZIP on the wire. The receiver places them with the same folder, ZIP preference and duplicate check as a phone batch. Across different Wi-Fi networks, a **Beam link** reuses the Windows hotspot: the host copies an `HDB1|…` invite, the other PC joins the private Wi-Fi, registers at `POST /api/beam/join`, and then uses the same Beam paths. Full detail in [docs/pc-to-pc.md](pc-to-pc.md).
+**PC to PC (Beam).** Two HandDrop PCs on the same network see each other over mDNS (`beam=1` plus a stable id); the neutral instance is resolved to the chosen name by `GET /api/peer`. The To another PC page posts to `POST /api/beam`; the sender offers metadata to `POST /api/beam/offer`, waits for Accept unless already paired, then streams the originals as one multipart body to `POST /api/beam/offer/{id}/files` — no ZIP on the wire. The receiver places them with the same folder, ZIP preference and duplicate check as a phone batch. Across different Wi-Fi networks, a **Beam link** reuses the Windows hotspot: the host copies an `HDB1|…` invite, the other PC joins the private Wi-Fi, registers at `POST /api/beam/join`, and then uses the same Beam paths. Full detail in [docs/pc-to-pc.md](pc-to-pc.md).
 
 **A receive code for the PC.** The Receive tab's **Generate a code**, the tray icon
 and `Ctrl+Shift+R` post to `POST /api/receive` over loopback. The server

@@ -3,7 +3,10 @@
 package appui
 
 import (
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"sort"
 	"strings"
 	"testing"
@@ -95,26 +98,59 @@ func TestHomeCardsOpenTheRightPane(t *testing.T) {
 	w := proofWindow(paneHome, false)
 	frame := proofFrame(t, w, 1000, 680, 1)
 	ids := frameHotspotIDs(frame)
-	for _, want := range []string{"tab:home", "tab:send", "tab:receive", "tab:settings",
-		"home:phone", "home:pc", "home:receive"} {
+	for _, want := range []string{"tab:home", "tab:settings",
+		"home:phone", "home:pc", "home:link", "home:direct", "home:receive"} {
 		if !ids[want] {
 			t.Fatalf("the Home frame has no %q hotspot", want)
 		}
 	}
+	for _, gone := range []string{"tab:send", "tab:receive"} {
+		if ids[gone] {
+			t.Fatalf("the top bar still shows %q", gone)
+		}
+	}
 	text := frameText(frame)
-	for _, want := range []string{"What do you want to do?", "To your phone", "To another PC", "From your phone"} {
+	for _, want := range []string{"What do you want to do?", "Send to your phone", "To another PC",
+		"PC on another Wi-Fi", "Phone on another Wi-Fi", "Receive from your phone"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("the Home frame never drew %q", want)
 		}
 	}
 
-	w.run("tab:send")
-	if w.pane != paneSend {
-		t.Fatalf("Send tab landed on %v", w.pane)
-	}
 	w.run("tab:home")
 	if w.pane != paneHome {
 		t.Fatalf("Home tab landed on %v", w.pane)
+	}
+	w.run("tab:settings")
+	if w.pane != paneSettings {
+		t.Fatalf("Settings tab landed on %v", w.pane)
+	}
+
+	// Every card lands on its own page, with the right door open.
+	phone := proofWindow(paneHome, false)
+	phone.run("home:phone")
+	if phone.pane != paneSend {
+		t.Fatalf("phone card landed on %v", phone.pane)
+	}
+	pc := proofWindow(paneHome, false)
+	pc.run("home:pc")
+	if pc.pane != panePC || pc.beamLink {
+		t.Fatalf("PC card landed on %v (link modal %v)", pc.pane, pc.beamLink)
+	}
+	link := proofWindow(paneHome, false)
+	link.run("home:link")
+	if link.pane != panePC || !link.beamLink {
+		t.Fatalf("another-Wi-Fi PC card landed on %v (link modal %v)", link.pane, link.beamLink)
+	}
+	direct := proofWindow(paneHome, false)
+	direct.run("home:direct")
+	if direct.pane != paneDirect {
+		t.Fatalf("another-Wi-Fi phone card landed on %v", direct.pane)
+	}
+	direct.run("tab:home")
+	direct.run("home:phone")
+	if direct.pane != paneSend {
+		t.Fatalf("phone card after a detour landed on %v", direct.pane)
 	}
 
 	// With a code already open, the Receive card continues it instead of
@@ -229,7 +265,7 @@ func TestReceiveTutorialExplainsThePhoneSide(t *testing.T) {
 // whenever a live code already exists, in both directions.
 func TestHomeShowsOpenCodeOnItsCard(t *testing.T) {
 	fresh := frameText(proofFrame(t, proofWindow(paneHome, false), 1000, 680, 1))
-	if !strings.Contains(fresh, "Choose files, then scan the code with your phone.") ||
+	if !strings.Contains(fresh, "Same Wi-Fi. Choose files, then show the code.") ||
 		strings.Contains(fresh, "Continue where you left off.") {
 		t.Fatal("an empty Home should keep the plain card description")
 	}
@@ -238,7 +274,7 @@ func TestHomeShowsOpenCodeOnItsCard(t *testing.T) {
 	withSend.send = &drop{id: "drop1"}
 	text := frameText(proofFrame(t, withSend, 1000, 680, 1))
 	if !strings.Contains(text, "Code ready. Continue where you left off.") ||
-		strings.Contains(text, "Choose files, then scan the code with your phone.") {
+		strings.Contains(text, "Same Wi-Fi. Choose files, then show the code.") {
 		t.Fatalf("the phone card did not switch to the continue prompt: %s", text)
 	}
 
@@ -246,7 +282,7 @@ func TestHomeShowsOpenCodeOnItsCard(t *testing.T) {
 	waiting.receive = &request{id: "req1"}
 	text = frameText(proofFrame(t, waiting, 1000, 680, 1))
 	if !strings.Contains(text, "Code ready. Continue where you left off.") ||
-		strings.Contains(text, "Show a code, scan it, and pick files on your phone.") {
+		strings.Contains(text, "Same Wi-Fi. Show a code, then pick files on the phone.") {
 		t.Fatalf("the receive card did not switch to the continue prompt: %s", text)
 	}
 
@@ -274,11 +310,11 @@ func TestHomeKeyboardFocus(t *testing.T) {
 		t.Fatalf("Left did not move back to the first card: %d", w.homeFocus)
 	}
 	w.homeKeyWith(vkUp, false)
-	if w.homeFocus != 3 {
+	if w.homeFocus != 5 {
 		t.Fatalf("Up did not wrap to the last card: %d", w.homeFocus)
 	}
 	w.homeKeyWith(vkTab, true)
-	if w.homeFocus != 2 {
+	if w.homeFocus != 4 {
 		t.Fatalf("Shift+Tab did not move back: %d", w.homeFocus)
 	}
 	w.homeKeyWith(vkEscape, false)
@@ -509,7 +545,49 @@ func TestEveryPaneFitsInEveryLanguage(t *testing.T) {
 		{"beam-send", func() *Window { return beamProofWindow(paneSend, false) }, false},
 		{"beam-link", func() *Window { return beamLinkProofWindow("ready") }, false},
 		{"beam-offer", func() *Window { return beamProofWindow(paneReceive, false) }, false},
+		{"pc-empty", func() *Window { return proofWindow(panePC, false) }, false},
+		{"pc-peers", func() *Window { return beamProofWindow(panePC, false) }, false},
+		{"pc-jobs", func() *Window {
+			w := beamProofWindow(panePC, false)
+			w.state.Beam.Outbound = []outboundBeam{
+				{ID: "job1", DropID: "drop1", PeerID: "pc-ana", PeerName: "ANA-PC", State: "done", Sent: 48200000, Total: 48200000},
+				{ID: "job2", DropID: "drop2", PeerID: "pc-office", PeerName: "Office Desktop", State: "sending", Sent: 16000000, Total: 48200000},
+				{ID: "job3", DropID: "drop3", PeerID: "pc-ana", PeerName: "ANA-PC", State: "waiting"},
+			}
+			return w
+		}, false},
+		{"direct-off", func() *Window { return proofWindow(paneDirect, false) }, false},
+		{"direct-on", func() *Window {
+			w := proofWindow(paneDirect, false)
+			w.state.Hotspot = hotspotStatus{Available: true, State: "on", SSID: "HandDrop-ABCDEF", Password: "JuniperLake482",
+				Address: "192.168.137.1", Owned: true, Clients: 1}
+			w.hotspotQR = proofQR()
+			w.recvQR = proofQR()
+			w.receive = &request{id: "req1", expires: clock().Add(4 * time.Minute), state: "open"}
+			return w
+		}, false},
+		{"direct-on-send", func() *Window {
+			w := proofWindow(paneDirect, false)
+			w.state.Hotspot = hotspotStatus{Available: true, State: "on", SSID: "HandDrop-ABCDEF", Password: "JuniperLake482",
+				Address: "192.168.137.1", Owned: true}
+			w.hotspotQR = proofQR()
+			w.send = &drop{id: "drop1", count: 1, expires: clock().Add(4 * time.Minute)}
+			w.qr = proofQR()
+			return w
+		}, false},
 		{"settings", func() *Window { return proofWindow(paneSettings, true) }, false},
+		{"settings-name", func() *Window {
+			w := proofWindow(paneSettings, true)
+			w.nameEditing = true
+			w.nameInput = "Sala de Estar"
+			return w
+		}, false},
+		{"settings-name-invalid", func() *Window {
+			w := proofWindow(paneSettings, true)
+			w.nameEditing = true
+			w.nameInvalid = true
+			return w
+		}, false},
 		{"settings-pin", func() *Window {
 			w := proofWindow(paneSettings, true)
 			w.pinEditing = true
@@ -533,5 +611,87 @@ func TestEveryPaneFitsInEveryLanguage(t *testing.T) {
 				assertFrameFits(t, item.name, w, frame, 1)
 			})
 		}
+	}
+}
+
+// The Settings name editor takes printable characters up to 32, refuses an
+// empty name in place, cancels without saving, and posts the trimmed name to
+// the settings endpoint when it saves.
+func TestSettingsNameEditorTypesValidatesAndSaves(t *testing.T) {
+	w := proofWindow(paneSettings, true)
+	w.run("settings:name-edit")
+	if !w.nameEditing || w.nameInput != "STUDIO" {
+		t.Fatalf("Change did not open the name field with the current name: editing=%v input=%q", w.nameEditing, w.nameInput)
+	}
+	for _, r := range " Casa" {
+		w.typed(r)
+	}
+	if w.nameInput != "STUDIO Casa" {
+		t.Fatalf("typing produced %q", w.nameInput)
+	}
+	w.typed(0)
+	if w.nameInput != "STUDIO Cas" {
+		t.Fatalf("Backspace produced %q", w.nameInput)
+	}
+	w.typed('\t')
+	w.typed('\n')
+	if w.nameInput != "STUDIO Cas" {
+		t.Fatalf("control keys leaked into the name: %q", w.nameInput)
+	}
+	w.nameInput = strings.Repeat("a", 32)
+	w.typed('b')
+	if len([]rune(w.nameInput)) != 32 {
+		t.Fatalf("the name field accepted %d characters", len([]rune(w.nameInput)))
+	}
+
+	w.nameInput = "   "
+	w.run("settings:name-save")
+	if !w.nameInvalid || !w.nameEditing || !strings.Contains(w.notice, "1 to 32") {
+		t.Fatalf("an empty name was not refused in place: invalid=%v editing=%v notice=%q", w.nameInvalid, w.nameEditing, w.notice)
+	}
+
+	w.run("settings:name-cancel")
+	if w.nameEditing || w.nameInput != "" || w.nameInvalid {
+		t.Fatalf("Cancel left editor state behind: editing=%v input=%q invalid=%v", w.nameEditing, w.nameInput, w.nameInvalid)
+	}
+
+	posted := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/settings":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			posted, _ = body["device_name"].(string)
+			fmt.Fprint(rw, `{"ok":true,"pc":"Sala Nova","device_name":"Sala Nova"}`)
+		case "/api/state":
+			fmt.Fprint(rw, `{"pc":"Sala Nova"}`)
+		default:
+			fmt.Fprint(rw, `{}`)
+		}
+	}))
+	defer srv.Close()
+
+	saved := proofWindow(paneSettings, true)
+	saved.base = srv.URL
+	saved.fast = srv.Client()
+	saved.run("settings:name-edit")
+	saved.nameInput = "  Sala Nova  "
+	saved.run("settings:name-save")
+	if posted != "Sala Nova" {
+		t.Fatalf("settings endpoint received device_name %q", posted)
+	}
+	if saved.nameEditing || saved.nameInvalid || saved.notice != "PC name saved." {
+		t.Fatalf("saving left the editor wrong: editing=%v invalid=%v notice=%q", saved.nameEditing, saved.nameInvalid, saved.notice)
+	}
+	if saved.state.PC != "Sala Nova" {
+		t.Fatalf("saved PC name in state = %q", saved.state.PC)
+	}
+
+	// Switching tabs cancels the half-typed name instead of carrying it.
+	saved.run("settings:name-edit")
+	saved.typed('!')
+	saved.run("tab:home")
+	if saved.nameEditing || saved.nameInput != "" {
+		t.Fatalf("switching tabs kept the name editor: editing=%v input=%q", saved.nameEditing, saved.nameInput)
 	}
 }

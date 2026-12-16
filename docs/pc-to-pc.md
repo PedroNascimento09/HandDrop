@@ -8,10 +8,12 @@ possible: drop the files, click the other PC. Done.
 
 1. **Both PCs run HandDrop on the same Wi-Fi.** Each one announces itself
    with mDNS (already on by default) and browses for other HandDrop PCs.
-2. **Drop files in Send on PC A.** The normal batch card appears.
-3. **Click a nearby PC chip, or pick several PCs with "Choose…".** PC B
-   receives the batch, verifies nothing changed, and saves it into its own
-   receive folder. No QR, no PIN, no browser on PC B.
+2. **Open Home → To another PC on PC A.** The nearby PCs appear as rows on
+   the PC page.
+3. **Click a nearby PC, or pick several PCs with "Choose…".** HandDrop opens
+   the file picker and sends the batch. PC B receives it, verifies nothing
+   changed, and saves it into its own receive folder. No QR, no PIN, no
+   browser on PC B.
 
 The first time PC A sends to PC B, PC B asks once:
 
@@ -27,7 +29,7 @@ After the first pairing, the whole flow is: **drop files → one click**.
 | Situation | Path |
 | --- | --- |
 | Both PCs on the same Wi-Fi / LAN | mDNS discovery + direct HTTP beam on the LAN |
-| Different networks, Windows PCs | **Beam link**: on one PC open **Different Wi-Fi? Beam link → Create link → Copy invite**; on the other PC open **Beam link → Paste invite**. HandDrop joins the private Wi-Fi and both PCs appear in Send. Several PCs can join the same link (up to 32) and the host can send to all of them. |
+| Different networks, Windows PCs | **Beam link**: on one PC open **Home → PC on another Wi-Fi → Create link → Copy invite** (or **Different Wi-Fi? Beam link** on the PC page); on the other PC open **Beam link → Paste invite**. HandDrop joins the private Wi-Fi and both PCs appear on the PC page. Several PCs can join the same link (up to 32) and the host can send to all of them. |
 | Different networks with no private network | There is no relay. HandDrop never sends files through a server on the internet. |
 
 Beam does not add a cloud relay on purpose: a relay would break the promise
@@ -40,15 +42,19 @@ code. The code packs the network name, the WPA2 password and the host's direct
 address and port as `HDB1|<ssid>|<password>|<host>|<port>`. No secret goes to a
 third party.
 
-1. Host PC: **Different Wi-Fi? Beam link → Create link**. Windows creates the
-   private `HandDrop-XXXXXX` network; the card shows the SSID, password and
-   **Copy invite**. The invite works only while that link is on.
-2. Other PC: **Different Wi-Fi? Beam link → Paste invite**. HandDrop adds a
-   Windows WLAN profile from the code, connects, then registers itself with
-   the host (`POST /api/beam/join`). The host checks the code against its live
-   hotspot before listing the PC.
-3. Both PCs immediately show each other as a normal Beam chip. Drop files and
-   pick the PC; if the pair is new the host still asks **Accept** once.
+1. Host PC: **Home → PC on another Wi-Fi → Create direct link**, then copy
+   the invite from the same page or from **PC → Different Wi-Fi? Beam link →
+   Create link → Copy invite**. Windows creates the private `HandDrop-XXXXXX`
+   network; the card shows the SSID, password and **Copy invite**. The invite
+   works only while that link is on.
+2. Other PC: **Home → PC on another Wi-Fi** (or **To another PC → Different
+   Wi-Fi? Beam link**) and **Paste invite**. HandDrop adds a Windows WLAN
+   profile from the code, connects, then registers itself with the host
+   (`POST /api/beam/join`). The host checks the code against its live hotspot
+   before listing the PC.
+3. Both PCs immediately show each other as a normal Beam row on the PC page.
+   Click the PC and pick the files; if the pair is new the host still asks
+   **Accept** once.
 4. **Leave link** removes the WLAN profile HandDrop created and only
    disconnects when that PC is still on the `HandDrop-` network. **Stop link**
    on the host ends the network and forgets every joined PC.
@@ -82,9 +88,13 @@ Packages and routes:
 - `internal/beam` holds incoming offers in memory and pairings in
   `beam.json` beside `config.json`. Pairing tokens are stored as SHA-256
   hashes on the receiver; the raw token stays only on the sender.
-- `internal/discovery` carries two extra mDNS TXT fields: `id=<stable id>`
-  and `beam=1`. The id is generated once and saved in `beam.json`, so a
-  pairing survives restarts. Older builds without these fields are ignored.
+- `internal/discovery` carries extra mDNS TXT fields: `id=<stable id>`,
+  `beam=1` and, for current builds, `private=1`. The id is generated once and
+  saved in `beam.json`, so a pairing survives restarts. Private advertisements
+  use the neutral instance `HandDrop-<first 8 id characters>` with no `name`
+  TXT field; HandDrop clients resolve the chosen PC name through
+  `GET /api/peer` (public, returns `app`, `id`, `name`). Older builds without
+  these fields are ignored.
 - `internal/server/beam.go` adds the local and LAN routes.
 
 Local (loopback only, like every PC action):
@@ -94,7 +104,7 @@ Local (loopback only, like every PC action):
 | `GET /api/peers` | Nearby HandDrop PCs with `name`, `ip`, `url` and `paired` flag, paired first, one entry per stable id |
 | `GET /view` | Loopback received-video viewer page (scrubber, carousel, original Download) |
 | `POST /api/beam` | `{dropId, peerId}` or `{dropId, peerIds:[...]}` starts one independent delivery per PC in the background |
-| `POST /api/beam/link/join` | Join the Wi-Fi named in `{invite}`, register with the host and list it in Send |
+| `POST /api/beam/link/join` | Join the Wi-Fi named in `{invite}`, register with the host and list it on the PC page |
 | `POST /api/beam/link/leave` | Disconnect and remove the WLAN profile HandDrop created |
 | `GET /api/beam` | Incoming offers and outgoing progress (also in `/api/state` as `beam`) |
 | `POST /api/beam/offers/{id}/accept` | Accept once; pairs the sender |
@@ -161,29 +171,43 @@ transfer. Pausing the receiver refuses new offers (`503 paused`).
 
 ## In the window
 
-Drop files over a nearby PC's chip in **Send** and the batch is addressed to
-that PC at once: it uploads and leaves with no second click. A drop anywhere
-else opens the usual QR card, and the PC chips stay there for the next click.
+The top bar has only **Home** and **Settings**. **Home → To another PC**
+opens the same-Wi-Fi PC page; dropping files over a nearby PC row there
+addresses the batch to that PC at once: it uploads and leaves with no second
+click. A drop anywhere else opens the usual QR card.
 
-- **Send, empty:** the heading says "Files for your phone or another PC" and
-  the drop box says a folder can be dropped as well as files. Under the box,
-  the row "Send to PC:" shows a one-click chip per nearby HandDrop PC
-  (`beam:peer:<id>`); with several PCs it also shows **Choose…**
-  (`beam:choose`). With no open drop, clicking a chip opens the file picker
-  and sends straight to that PC. On the right sit **Direct link** (phone QR)
-  and **Different Wi-Fi? Beam link** (`beam:link:open`). With no nearby PC,
-  the row says: "Another PC? Open HandDrop there on the same Wi-Fi."
+- **To another PC page:** eyebrow "PC TO PC · SAME WI-FI", title "Send to
+  another PC" and lead "Choose the PC, then the files." The left card
+  "NEARBY PCs" lists one whole-row button per nearby HandDrop PC
+  (`beam:peer:<id>`), with **Choose…** (`beam:choose`) when several are
+  present and **Different Wi-Fi? Beam link** (`beam:link:open`) at the foot.
+  With no nearby PC it says "No HandDrop PC nearby yet." and "Another PC? Open
+  HandDrop there on the same Wi-Fi." Clicking a row with no live batch opens
+  the file picker and sends straight to that PC. The right card "SEND TO
+  ANOTHER PC" explains the flow or lists the outbound jobs (sending percent,
+  waiting for Accept, sent, refused, failed) newest first.
+- **Phone Send page:** reserved for the phone. It says "Files for your
+  phone" and draws its QR once a batch exists; it has no PC rows, Beam link
+  or Direct link controls. Other Wi-Fi paths live on their own Home cards.
+- **Phone on another Wi-Fi page:** eyebrow "DIRECT LINK", title "Share
+  without a router." It explains the private WPA2 Wi-Fi, starts it
+  (`hotspot:start`), then shows the Wi-Fi QR and credentials with
+  "1 · JOIN THIS WI-FI", and "2 · OPEN HANDDROP" with whichever HandDrop code
+  is open. **Send files** (`direct:send`) and **Receive files**
+  (`direct:receive`) route to the phone Send/Receive pages; **Stop direct
+  link** (`hotspot:stop`) ends the network.
 - **Beam link card:** three faces share one modal (`beam-link` region).
   Off: "Send to a PC on another network" with **Create link**
   (`beam:link:create`), **Paste invite** (`beam:link:join`) and **Close**.
   Ready: SSID and password in a quiet two-row panel, steps for the other PC,
-  "Waiting for the other PC to join…" or "1 PC joined the link. Pick it in
-  Send.", **Stop link**, **Close** and **Copy invite** (`beam:link:copy`,
+  "Waiting for the other PC to join…" or "1 PC joined the link. Pick it on
+  the PC page.", **Stop link**, **Close** and **Copy invite** (`beam:link:copy`,
   copies the `HDB1|…` code to the clipboard). Joined: "Linked to <PC>" with
   **Leave link** (`beam:link:leave`) and **Done**. Paste invite reads the
   clipboard, refuses text that is not an invite in plain words, joins the
-  Wi-Fi, registers, closes the card and announces that the host PC is in
-  Send. The chooser with no nearby PCs offers the same Beam link action.
+  Wi-Fi, registers, closes the card and announces "Joined the link. Pick the
+  PC below." on the PC page. The chooser with no nearby PCs offers the same
+  Beam link action.
 - **Several PCs at once:** **Choose…** opens a modal card "PC TO PC · NEARBY
   PCS — Send to which PC?". Every row shows the PC name, its network address
   and a **Linked** pill when it is already paired. Ticking a row toggles it
@@ -194,16 +218,12 @@ else opens the usual QR card, and the PC chips stay there for the next click.
   address everywhere, including the quick chips. One PC that answers on Wi-Fi
   and Ethernet is listed once. Each ticked PC gets its own job and its own
   accept/refuse, so one refusal never stops the others.
-- **Send, live drop card:** the header line shows the composition of the batch
-  from the server summary: "1 photo", "5 photos", "1 ZIP archive",
-  "Folder “Trip” · 12 photos", or "5 photos · 1 video" for a mixed batch.
-  Under the status strip sits a compact version of the same PC row
-  ("To PC:" + quick chip + **Choose…**). While a PC send runs, that row
-  becomes its state: waiting for Accept, percent and bytes sent. When every
-  job ends (sent, refused or failed) the footer confirms the result and the
-  row returns to the PC choices, so the same batch can be retried or sent to
-  another PC. If a ticked PC vanished before Send, the window says "Those PCs
-  are no longer nearby."
+- **Send, live drop card:** the phone QR card shows the composition of the
+  batch from the server summary: "1 photo", "5 photos", "1 ZIP archive",
+  "Folder “Trip” · 12 photos", or "5 photos · 1 video" for a mixed batch. A
+  PC batch switches to the To another PC page after upload, where the
+  transfers card keeps its progress and result; if a ticked PC vanished
+  before Send, the window says "Those PCs are no longer nearby."
 - **Folders keep their shape.** Dropping a folder walks it on the PC and sends
   each file with a `path` field ("Trip/day2/a.jpg"). The receiver rebuilds the
   tree in its staging folder, so a folder arrives as that folder, even when

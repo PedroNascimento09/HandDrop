@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -68,7 +69,7 @@ func TestNormalizeKeepsValidValues(t *testing.T) {
 
 	normalized := cfg.Normalize()
 
-	if normalized != cfg {
+	if !reflect.DeepEqual(normalized, cfg) {
 		t.Fatalf("normalize changed a valid config: %+v", normalized)
 	}
 }

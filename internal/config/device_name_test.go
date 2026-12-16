@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestDeviceNameFromKeepsWhatPeopleCallTheComputer(t *testing.T) {
 	cases := map[string]string{
@@ -14,6 +17,20 @@ func TestDeviceNameFromKeepsWhatPeopleCallTheComputer(t *testing.T) {
 	for host, want := range cases {
 		if got := deviceNameFrom(host); got != want {
 			t.Errorf("deviceNameFrom(%q) = %q, want %q", host, got, want)
+		}
+	}
+}
+
+func TestCleanDeviceNameAcceptsTypedNamesAndRejectsBadOnes(t *testing.T) {
+	if got, ok := CleanDeviceName("  Sala de Estar  "); !ok || got != "Sala de Estar" {
+		t.Fatalf("CleanDeviceName trimmed = %q ok=%v", got, ok)
+	}
+	if got, ok := CleanDeviceName("  José's PC  "); !ok || got != "José's PC" {
+		t.Fatalf("CleanDeviceName accents = %q ok=%v", got, ok)
+	}
+	for _, bad := range []string{"", "   ", "Sala\nCozinha", "Sala\tCozinha", strings.Repeat("a", 33)} {
+		if _, ok := CleanDeviceName(bad); ok {
+			t.Fatalf("CleanDeviceName accepted %q", bad)
 		}
 	}
 }

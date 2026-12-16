@@ -9,7 +9,7 @@ ran the steps below on that device; adding one is a useful contribution.
 2. Open the desktop window and drop a photo, a PDF and a ZIP.
 3. Scan the code with the phone: save the photo to the gallery, open the PDF
    with **Open**, and save the ZIP into Files/Downloads.
-4. Switch to the Send tab and send a photo and a document back.
+4. Open **Home → Send to your phone** and send a photo and a document back.
 5. On the receive success page, open `/phone` and send another file without a QR; the PC should ask about the clipboard.
 6. Note anything that took more than a couple of seconds or needed explaining.
 

@@ -73,6 +73,14 @@ func (s *Session) Name() string {
 	return s.pcName
 }
 
+// SetName renames this PC for the pages, offers and nearby HandDrop clients
+// that ask for it from now on. The server validates the value first.
+func (s *Session) SetName(name string) {
+	s.mu.Lock()
+	s.pcName = name
+	s.mu.Unlock()
+}
+
 func (s *Session) Token() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

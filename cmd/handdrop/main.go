@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -44,6 +45,9 @@ func main() {
 			return
 		case "doctor":
 			runDoctor(args[1:])
+			return
+		case "send":
+			runSend(args[1:])
 			return
 		}
 	}
@@ -193,8 +197,21 @@ func runServe(args []string) {
 		log.Fatalf("listen: %v", err)
 	}
 	cfg.Port = actualPort
-	baseURL := fmt.Sprintf("http://%s:%d", advertised, actualPort)
-	windowURL := fmt.Sprintf("http://127.0.0.1:%d", actualPort)
+	scheme := "http"
+	windowScheme := "http"
+	if cfg.HTTPS {
+		scheme = "https"
+		windowScheme = "https"
+		// The certificate is self-signed for the LAN. Every in-process
+		// client (the window, Beam, the CLI) talks to loopback or a paired
+		// PC, so skipping verification here is safe and keeps the window
+		// working without a CA install step.
+		if tr, ok := http.DefaultTransport.(*http.Transport); ok {
+			tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec
+		}
+	}
+	baseURL := fmt.Sprintf("%s://%s:%d", scheme, advertised, actualPort)
+	windowURL := fmt.Sprintf("%s://127.0.0.1:%d", windowScheme, actualPort)
 	handler := server.New(cfg, sess, store, trusted, pairs, baseURL)
 	handler.SetHotspot(hotspot.New())
 	// Nearby PCs are paired once and remembered in beam.json beside the
@@ -217,6 +234,22 @@ func runServe(args []string) {
 		Addr:              listener.Addr().String(),
 		Handler:           handler.Handler(),
 		ReadHeaderTimeout: 15 * time.Second,
+		// TLSConfig is nil unless HTTPS is on in config.json.
+		TLSConfig: func() *tls.Config {
+			if !cfg.HTTPS {
+				return nil
+			}
+			dir := ""
+			if p, err := config.Path(); err == nil {
+				dir = filepath.Dir(p)
+			}
+			tlsCfg, err := tlsConfigFor(true, dir)
+			if err != nil {
+				log.Printf("https: %v (serving http)", err)
+				return nil
+			}
+			return tlsCfg
+		}(),
 		// A 2 GiB transfer can legitimately take hours on a slow phone or
 		// Wi-Fi link. Slowloris is covered by ReadHeaderTimeout; these bounds
 		// stop a stuck request without cutting a large, active transfer.
@@ -239,6 +272,7 @@ func runServe(args []string) {
 	}()
 
 	go handler.WatchPeers(ctx)
+	go watchFolders(ctx, cfg, actualPort)
 
 	if native.Available() {
 		if err := native.Start(native.Options{
@@ -261,11 +295,11 @@ func runServe(args []string) {
 	if *announce {
 		discoveryNote = ""
 		advertiser, err = discovery.Advertise(discovery.Service{
-			Name:    cfg.DeviceName,
 			Port:    actualPort,
 			Version: server.Version,
 			ID:      handler.BeamID(),
 			Beam:    true,
+			Private: true,
 		})
 		if err != nil {
 			discoveryNote = discovery.Note(err)
@@ -314,11 +348,11 @@ func runServe(args []string) {
 			advertiser.Stop()
 		}
 		next, err := discovery.Advertise(discovery.Service{
-			Name:    cfg.DeviceName,
 			Port:    actualPort,
 			Version: server.Version,
 			ID:      handler.BeamID(),
 			Beam:    true,
+			Private: true,
 		})
 		if err != nil {
 			note := discovery.Note(err)

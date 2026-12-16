@@ -42,21 +42,24 @@ func (w *Window) masthead(hdc uintptr, width int32, state snapshot) {
 	fill(hdc, rect{left, 56, width - 32, 57}, ruleStrong)
 }
 
-// tabs are three rounded chips: the open pane is a sheet of its own, the other
-// two are quiet labels. The numbered index and the accent rule under the open
-// one read as a table of contents; a chip says "you are here" in one shape.
+// tabs are two rounded chips: Home and Settings. Every other page is a
+// destination chosen on Home, with its own back door through the Home tab.
 
 func (w *Window) tabs(hdc uintptr, width, margin int32, view pane, pause pauseState, help bool) {
 	x := margin
 	end := x
-	for _, item := range []pane{paneHome, paneSend, paneReceive, paneSettings} {
+	tabFor := view
+	if tabFor != paneHome && tabFor != paneSettings {
+		tabFor = -1
+	}
+	for _, item := range []pane{paneHome, paneSettings} {
 		label := item.name()
 		wide := textWidth(hdc, label, w.fonts.tab) + 26
 		box := rect{x, 66, x + wide, 96}
 		id := "tab:" + strings.ToLower(item.name())
 		color := muted
 		switch {
-		case item == view:
+		case item == tabFor:
 			// The open pane wears a filled rectangle with the label knocked
 			// out of it: one shape says "you are here" without an underline
 			// that has to be read as a rule.
@@ -91,6 +94,8 @@ func (w *Window) tabs(hdc uintptr, width, margin int32, view pane, pause pauseSt
 	meta := map[pane]string{
 		paneSend:     "This PC → your phone",
 		paneReceive:  "Your phone → this PC",
+		panePC:       "This PC → another PC",
+		paneDirect:   "A private Wi-Fi for your phone",
 		paneSettings: "Only on this network",
 	}[view]
 	metaColor := muted
@@ -158,25 +163,10 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, pause pauseStat
 		card := rect{cardLeft, top + 30, cardLeft + cardWidth, top + 30 + cardHeight}
 		w.dropCard(hdc, card)
 
-		// One line under the sheet offers the other destinations: a nearby
-		// HandDrop PC on the left, the direct link on the right. The shortcut
-		// keeps its own quiet line below.
-		directLabel := "Direct link"
-		directWide := textWidth(hdc, directLabel, w.fonts.smallBold)
-		directLeft := card.right - directWide
-		w.textButton(hdc, "hotspot:open", rect{directLeft, card.bottom + 14, card.right, card.bottom + 40}, directLabel)
-		beamLabel := "Different Wi-Fi? Beam link"
-		beamWide := textWidth(hdc, beamLabel, w.fonts.smallBold)
-		beamLeft := directLeft - 20 - beamWide
-		if beamLeft > card.left+120 {
-			w.textButton(hdc, "beam:link:open", rect{beamLeft, card.bottom + 14, beamLeft + beamWide, card.bottom + 40}, beamLabel)
-		}
-		if row := (rect{card.left, card.bottom + 13, beamLeft - 24, card.bottom + 41}); row.right-row.left > 80 {
-			w.nearbyRow(hdc, row, state)
-		}
-		w.hotkeyLine(hdc, rect{card.left, card.bottom + 50, card.right, card.bottom + 74}, state.Hotkey)
-
-		w.arrivals(hdc, rect{box.left, card.bottom + 96, box.right, box.bottom - shift}, state)
+		// This page is only for the phone. Other PCs and other Wi-Fi networks
+		// have their own cards on Home; the shortcut keeps its quiet line.
+		w.hotkeyLine(hdc, rect{card.left, card.bottom + 18, card.right, card.bottom + 42}, state.Hotkey)
+		w.arrivals(hdc, rect{box.left, card.bottom + 62, box.right, box.bottom - shift}, state)
 		return
 	}
 
@@ -242,9 +232,6 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, pause pauseStat
 	// a maximised window, and the same click brings the window back.
 	w.hit("win:max", code4)
 	w.connectionStrip(hdc, rect{card.left + pad, card.top + 312, card.right - pad, card.top + 356}, view)
-	// The other destination lives on the same card: a nearby PC, or the
-	// state of a PC send already in progress.
-	w.dropBeamRow(hdc, rect{card.left + pad, card.top + 360, card.right - pad, card.top + 384}, state, drop)
 	if tutorial {
 		w.tutorialPrompt(hdc, rect{card.left + pad, card.top + 390, card.right - pad, card.top + 414})
 	}
@@ -284,7 +271,7 @@ func crossMark(hdc uintptr, box rect, color uintptr, width int32) {
 
 func (w *Window) pickHeader(hdc uintptr, box rect) {
 	fill(hdc, rect{box.left, box.top + 7, box.left + 22, box.top + 9}, accent)
-	drawText(hdc, "Files for your phone or another PC", rect{box.left + 30, box.top, box.left + 290, box.top + 20},
+	drawText(hdc, "Files for your phone", rect{box.left + 30, box.top, box.left + 290, box.top + 20},
 		w.fonts.smallBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
 
 	meta := "Any file · up to 2 GB"
@@ -425,10 +412,19 @@ func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, pause pauseS
 			folderTop = block.bottom + 22
 			arrivalsTop = block.bottom + 80
 		} else {
-			w.button(hdc, "receive:start", rect{left, top + 158, left + 220, top + 206}, "Generate a code", true)
-			drawText(hdc, "Or press "+state.ReceiveHotkey+" anywhere",
-				rect{left, top + 218, right, top + 236},
-				w.fonts.small, muted, dtSingleLine|dtVCenter|dtNoPrefix)
+			btn := rect{left, top + 158, left + 220, top + 206}
+			w.button(hdc, "receive:start", btn, "Generate a code", true)
+			if capsWide := w.hotkeyCapsWidth(hdc, state.ReceiveHotkey); capsWide > 0 {
+				const prefix = "Or press"
+				prefixWide := textWidth(hdc, prefix, w.fonts.small) + 2
+				hintLeft := btn.right + 18
+				if hintLeft+prefixWide+10+capsWide <= right {
+					cy := btn.centerY()
+					drawText(hdc, prefix, rect{hintLeft, cy - 12, hintLeft + prefixWide, cy + 12},
+						w.fonts.small, muted, dtSingleLine|dtVCenter|dtNoPrefix)
+					w.drawHotkeyCaps(hdc, state.ReceiveHotkey, hintLeft+prefixWide+10, cy-12, 24)
+				}
+			}
 		}
 
 		// Where the photos land, said once, small, with the one action that
@@ -998,7 +994,7 @@ func (w *Window) arrivals(hdc uintptr, box rect, state snapshot) {
 // settingsPane is the page's Settings drawer, laid out in two columns. The
 // columns share whatever width the window has instead of assuming 1000px.
 
-func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pauseState) {
+func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pauseState, nameEditing bool, nameInput string, nameInvalid bool) {
 	total := box.right - box.left
 	colWidth := settingsColumnWidth(total)
 	pair := colWidth*2 + settingsGap
@@ -1140,6 +1136,54 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 	footerY := box.bottom - 8
 	if twoColumns {
 		y2 := top + 68
+		// The PC name is the identity phones and other HandDrop PCs show in
+		// their "send to" places. It never goes on mDNS or /health.
+		y2 = w.settingsSection(hdc, second, y2, secondRight, "PC name")
+		if nameEditing {
+			saveWide := textWidth(hdc, "Save", w.fonts.bodyBold) + 28
+			if saveWide < 66 {
+				saveWide = 66
+			}
+			cancelWide := textWidth(hdc, "Cancel", w.fonts.bodyBold) + 28
+			if cancelWide < 82 {
+				cancelWide = 82
+			}
+			cancelBox := rect{secondRight - cancelWide, y2, secondRight, y2 + 28}
+			saveBox := rect{cancelBox.left - 8 - saveWide, y2, cancelBox.left - 8, y2 + 28}
+			field := rect{second, y2, saveBox.left - 10, y2 + 28}
+			border := ruleStrong
+			if nameInvalid {
+				border = bad
+			}
+			panel(hdc, field, paper, border, 8)
+			value := nameInput + "|"
+			textColor := ink
+			if nameInvalid {
+				textColor = bad
+			}
+			shown := fitText(hdc, value, w.fonts.body, field.right-field.left-20)
+			drawText(hdc, shown, rect{field.left + 10, field.top, field.right - 10, field.bottom}, w.fonts.body, textColor,
+				dtSingleLine|dtVCenter|dtNoPrefix)
+			w.button(hdc, "settings:name-save", saveBox, "Save", len([]rune(strings.TrimSpace(nameInput))) > 0)
+			w.button(hdc, "settings:name-cancel", cancelBox, "Cancel", false)
+			y2 += 34
+		} else {
+			name := state.PC
+			if name == "" {
+				name = "HandDrop"
+			}
+			changeWide := textWidth(hdc, "Change", w.fonts.smallBold) + 16
+			if changeWide < 72 {
+				changeWide = 72
+			}
+			drawText(hdc, fitText(hdc, name, w.fonts.body, secondRight-changeWide-14-second), rect{second, y2, secondRight - changeWide - 14, y2 + 26}, w.fonts.body, ink,
+				dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+			w.textButton(hdc, "settings:name-edit", rect{secondRight - changeWide, y2 + 1, secondRight, y2 + 25}, "Change")
+			y2 += 30
+		}
+		drawText(hdc, "Shown only on phones and other HandDrop PCs.", rect{second, y2, secondRight, y2 + 20}, w.fonts.small, muted,
+			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+		y2 += 28
 		y2 = w.settingsSection(hdc, second, y2, secondRight, "Phones")
 		if len(state.Pairs) == 0 {
 			drawText(hdc, "No phones remembered yet.", rect{second, y2, secondRight, y2 + 24}, w.fonts.body, muted,
@@ -1318,49 +1362,87 @@ func (r rect) centerX() int32 { return (r.left + r.right) / 2 }
 // panel fills a rounded rectangle and strokes it. This is the page's card and
 // button shape.
 
-func (w *Window) hotkeyLine(hdc uintptr, line rect, hotkey string) {
+func hotkeyKeys(hotkey string) []string {
+	if hotkey == "" {
+		return nil
+	}
 	parts := strings.Split(hotkey, "-")
 	if len(parts) == 1 {
 		parts = strings.Split(hotkey, "+")
 	}
-	if len(parts) == 0 || hotkey == "" {
-		return
+	return parts
+}
+
+// hotkeyCapsWidth measures a shortcut row so callers can place the keycaps
+// beside a button or a heading without guessing.
+func (w *Window) hotkeyCapsWidth(hdc uintptr, hotkey string) int32 {
+	parts := hotkeyKeys(hotkey)
+	if len(parts) == 0 {
+		return 0
 	}
 	const pad int32 = 11
 	const plusGap int32 = 6
 	plusWide := textWidth(hdc, "+", w.fonts.small)
-	widths := make([]int32, len(parts))
-	capsWide := int32(0)
+	total := int32(0)
 	for i, part := range parts {
-		widths[i] = textWidth(hdc, part, w.fonts.smallBold) + pad*2
-		capsWide += widths[i]
 		if i > 0 {
-			capsWide += plusGap*2 + plusWide
+			total += plusGap*2 + plusWide
 		}
+		total += textWidth(hdc, part, w.fonts.smallBold) + pad*2
 	}
-	// The keys sit right after the sentence that introduces them. Pinned to the
-	// far edge of the column they read as an unrelated badge in the corner.
+	return total
+}
+
+// drawHotkeyCaps paints the keycap chips for one shortcut and returns its
+// drawn width.
+func (w *Window) drawHotkeyCaps(hdc uintptr, hotkey string, left, top, height int32) int32 {
+	parts := hotkeyKeys(hotkey)
+	if len(parts) == 0 || height <= 0 {
+		return 0
+	}
+	const pad int32 = 11
+	const plusGap int32 = 6
+	plusWide := textWidth(hdc, "+", w.fonts.small)
+	x := left
+	for i, part := range parts {
+		if i > 0 {
+			drawText(hdc, "+", rect{x + plusGap, top, x + plusGap + plusWide, top + height}, w.fonts.small, muted,
+				dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+			x += plusGap*2 + plusWide
+		}
+		wide := textWidth(hdc, part, w.fonts.smallBold) + pad*2
+		cap := rect{x, top, x + wide, top + height}
+		panel(hdc, cap, paper2, ruleStrong, 6)
+		drawText(hdc, part, cap, w.fonts.smallBold, ink, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+		x += wide
+	}
+	return x - left
+}
+
+func (w *Window) hotkeyLine(hdc uintptr, line rect, hotkey string) {
+	if hotkey == "" {
+		return
+	}
+	capsWide := w.hotkeyCapsWidth(hdc, hotkey)
+	if capsWide <= 0 {
+		return
+	}
 	const prefix = "Select in Explorer, then press"
 	prefixWide := textWidth(hdc, prefix, w.fonts.small) + 2
+	// The keys sit right after the sentence that introduces them. Pinned to the
+	// far edge of the column they read as an unrelated badge in the corner.
 	capsLeft := line.left + prefixWide + 12
 	if capsLeft+capsWide > line.right {
 		capsLeft = line.right - capsWide
 	}
-	prefixBox := rect{line.left, line.top, capsLeft - 12, line.bottom}
-	drawText(hdc, prefix, prefixBox, w.fonts.small, muted,
-		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-	x := capsLeft
-	for i, part := range parts {
-		if i > 0 {
-			drawText(hdc, "+", rect{x + plusGap, line.top, x + plusGap + plusWide, line.bottom}, w.fonts.small, muted,
-				dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
-			x += plusGap*2 + plusWide
-		}
-		cap := rect{x, line.top + 2, x + widths[i], line.bottom - 2}
-		panel(hdc, cap, paper2, ruleStrong, 6)
-		drawText(hdc, part, cap, w.fonts.smallBold, ink, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
-		x += widths[i]
+	if capsLeft < line.left {
+		capsLeft = line.left
 	}
+	if capsLeft-line.left >= 24 {
+		drawText(hdc, prefix, rect{line.left, line.top, capsLeft - 12, line.bottom}, w.fonts.small, muted,
+			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+	}
+	w.drawHotkeyCaps(hdc, hotkey, capsLeft, line.top+2, line.bottom-line.top-4)
 }
 
 // dashedBorder traces a rounded rectangle in even dashes. GDI's dash pens

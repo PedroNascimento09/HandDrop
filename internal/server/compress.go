@@ -123,7 +123,7 @@ func (w *gzipWriter) finish() {
 
 	if len(body) >= minCompressBytes && header.Get("Content-Encoding") == "" {
 		var compressed bytes.Buffer
-		writer := gzip.NewWriter(&compressed)
+		writer, _ := gzip.NewWriterLevel(&compressed, gzip.BestSpeed)
 		_, _ = writer.Write(body)
 		_ = writer.Close()
 		header.Set("Content-Encoding", "gzip")

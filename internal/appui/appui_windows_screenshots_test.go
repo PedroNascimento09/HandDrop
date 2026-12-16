@@ -33,10 +33,12 @@ func TestScreenshots(t *testing.T) {
 	tut.tutorialDoneSend = "drop1"
 	tut.tutorialKind, tut.tutorialID, tut.tutorialOpen = "send", "drop1", true
 	save("desktop-tutorial.png", tut)
-	// Send with nearby PCs.
-	save("desktop-send.png", beamProofWindow(paneSend, false))
-	// Live mixed batch sending to a PC.
-	sending := beamProofWindow(paneSend, true)
+	// Phone send page with a live batch and its code.
+	save("desktop-send.png", beamProofWindow(paneSend, true))
+	// The same-Wi-Fi PC page with nearby PCs.
+	save("desktop-pc.png", beamProofWindow(panePC, false))
+	// PC page with a transfer in progress.
+	sending := beamProofWindow(panePC, false)
 	sending.state.Beam.Outbound = []outboundBeam{{ID: "job1", DropID: "drop1", PeerID: "pc-ana",
 		PeerName: "ANA-PC", State: "sending", Sent: 36100000, Total: 48200000}}
 	save("desktop-send-pc.png", sending)
@@ -44,6 +46,21 @@ func TestScreenshots(t *testing.T) {
 	save("desktop-pc-choose.png", beamPickerProofWindow())
 	// Incoming offer on Receive.
 	save("desktop-pc-incoming.png", beamProofWindow(paneReceive, false))
+	// Phone on another Wi-Fi: private Wi-Fi plus the HandDrop code.
+	direct := proofWindow(paneDirect, false)
+	direct.state.Hotspot = hotspotStatus{
+		Available: true,
+		State:     "on",
+		SSID:      "HandDrop-ABC123",
+		Password:  "JuniperLake482",
+		Address:   "192.168.137.1",
+		Owned:     true,
+		Clients:   1,
+	}
+	direct.hotspotQR = proofQR()
+	direct.recvQR = proofQR()
+	direct.receive = &request{id: "req1", expires: clock().Add(4 * time.Minute), state: "open"}
+	save("desktop-direct.png", direct)
 	// Beam link, ready to copy the invite.
 	save("desktop-beam-link.png", beamLinkProofWindow("ready"))
 	// Received list with a video Preview action.

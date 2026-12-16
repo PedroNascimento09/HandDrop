@@ -94,8 +94,7 @@ status of that application.
 - Local-only requests with a foreign `Host` or `Origin`, a cross-site
   `Sec-Fetch-Site`, or any `Forwarded` / `X-Forwarded-For` / `X-Real-IP`
   header.
-- The mDNS announcement deliberately omits the Access PIN and the session URL.
-  Discovering the service name never hands anyone a credential.
+- The mDNS announcement deliberately omits the Access PIN, the session URL and the chosen PC name: it advertises a neutral `HandDrop-<id>` instance with `private=1`. `/health` carries no PC name, and `/api/session` returns it only to a known client. Other HandDrop PCs read the friendly name from `GET /api/peer` (`app`, `id`, `name`). Discovering the service never hands anyone a credential or a personal device name.
 - The direct-link password and Wi-Fi QR are served only by loopback routes.
   A phone page never receives the password, and the QR URL itself carries only
   the usual 128-bit code token.

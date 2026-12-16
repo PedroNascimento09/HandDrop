@@ -7,10 +7,36 @@ semantic versioning.
 
 ### Added
 
-- **Home cards open the right tab.** Home is now the first screen: three
-  cards — To your phone, To another PC and From your phone — open Send or
-  Receive in one click. A card whose code is still open says Continue where
-  you left off. The cards work from the keyboard, with a visible focus ring.
+- **History on the phone.** The linked `/phone` page links to `/phone/history`: newest first, with kind, name, time, size, source and whether the file is still on the PC. Served by `GET /api/phone/history`, which requires the linked-phone cookie and never returns a PC path or folder.
+
+- **Clean paper, no grain.** Removed the dotted paper-grain background (`feTurbulence`) from the phone pages, turned dashed card borders solid, and dropped `background-attachment: fixed`. The pages are cleaner and scroll smoother.
+- **Optional HTTPS.** Set `"https": true` in `config.json` and HandDrop serves the same pages over TLS 1.2+ with a self-signed certificate generated on first use (`handdrop.crt`/`handdrop.key` beside `config.json`). HTTP stays the default.
+- **Watched folders.** Set `"watch_folders": ["C:\Photos\Inbox"]` in `config.json` and new stable files are sent to the phone as a drop automatically.
+- **Upload speed and ETA on the phone.** Receive and linked phone pages show MB/s and seconds left during upload, and a browser notification when permission is granted and the batch finishes.
+- **Faster gzip.** Text responses now compress at BestSpeed: slightly larger, noticeably faster on old phones.
+
+- **`handdrop send` CLI.** `handdrop send [--wait] <file...>` creates a PC-to-phone batch through the loopback server, prints the phone URL and a terminal QR, and with `--wait` polls until the phone finishes. Folders expand like a window drop.
+- **Explorer context menu (optional).** `scripts/install-context-menu.ps1` adds "Send to phone via HandDrop" to the right-click menu, user scope, no admin.
+- **Installable phone page.** `/phone` now ships a service worker (`/phone/sw.js`) and registers it, so Add to Home Screen installs a real PWA shell. Uploads are never cached.
+- **Paste clipboard into the note box.** Receive and linked phone pages have a Paste button that fills the text box from the clipboard where the browser allows it.
+- **Winget 0.1.5 ready.** Manifests moved to schema 1.10 with silent switches and elevation none; `scripts/update-packaging.sh` renders them. See `docs/winget-pr.md` to move PR #491946 from 0.1.0 to 0.1.5.
+
+- **Five Home cards, each with its own page.** Home is now the first screen
+  and the top bar keeps only **Home** and **Settings**. The cards cover every
+  situation — Send to your phone, To another PC, PC on another Wi-Fi,
+  Phone on another Wi-Fi and Receive from your phone — and open dedicated,
+  organised pages: the same-Wi-Fi PC page lists nearby PCs, transfers and the
+  Beam link; the another-Wi-Fi phone page shows the private Wi-Fi QR and
+  credentials with Send files / Receive files; the Send page is for the
+  phone only and shows its QR once files are added. A card whose code is
+  still open says Continue where you left off, and the cards work from the
+  keyboard with a visible focus ring.
+- **Rename this PC privately in Settings.** Settings → PC name edits the
+  name shown on phone pages and to other HandDrop PCs (inline editor,
+  1–32 characters). The name never goes on mDNS — the service advertises the
+  neutral `HandDrop-<id>` instance with `private=1` — and `/health` and
+  unauthenticated `/api/session` no longer return it; HandDrop clients resolve
+  it through `GET /api/peer`.
 - **An optional tutorial, and a ? to reopen it.** After a code appears,
   Show tutorial offers a short illustrated guide that follows the batch;
   Not now skips it for that code. The ? button in the header brings the guide
@@ -20,15 +46,24 @@ semantic versioning.
   sender asks how much arrived and continues from that exact byte instead of
   starting the batch again. Up to eight short retries per file; every file is
   still placed byte for byte.
-- **Drop files on a nearby PC by name.** In Send, releasing a drag over a PC
-  chip addresses the new batch to that PC, so it uploads and leaves at once
-  with no second click. Dropping anywhere else keeps the normal QR flow.
+- **Drop files on a nearby PC by name.** On the To another PC page, releasing
+  a drag over a PC row addresses the new batch to that PC, so it uploads and
+  leaves at once with no second click. Dropping anywhere else keeps the
+  normal QR flow.
 
 ### Changed
 
+- **A quieter Home.** The background dots are gone, the Home cards use a
+  heavier title and clearer description, and the shortcut hint lives in the
+  Home hero instead of a first-run toast over the page. The Receive page shows
+  its shortcut as keycaps beside the button.
 - **Ink-blue palette on cool paper.** The window and the phone pages share a
   new light and dark palette: cool paper with an ink-blue accent, and deep ink
   with a lighter sky accent after dark. The old cream and green is gone.
+- **The phone Send page lost the PC controls.** Nearby PCs, the multi-PC
+  chooser, Beam link and Direct link now live on their own Home pages, so
+  Send is only about the phone and its QR. The Beam link card says the other
+  PC joins on the PC page, and PC transfers report their state there.
 - **Every pane fits every language.** A permanent test lays out every window
   pane in all fifteen languages, including the new Home cards and tutorial.
 - **Updates download in the background.** When a published release has its

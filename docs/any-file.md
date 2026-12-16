@@ -130,7 +130,7 @@ sem uso ou faltar uma frase com contagem em qualquer língua.
 
 ## Text, links and the four-second undo
 
-Both phone pages accept a note or a URL in their **Send text or a link** box.
+Both phone pages accept a note or a URL in their **Send text or a link** composer.
 It travels as a `note-<time>.txt` through the same door as every other file, so
 the PC's arrivals card, folder and history stay the single source of truth.
 

@@ -75,6 +75,13 @@ type Config struct {
 	// Access PIN. Empty means Security mode has no configured PIN.
 	SecurityPINHash string `json:"security_pin_hash,omitempty"`
 	SecurityPINSalt string `json:"security_pin_salt,omitempty"`
+	// HTTPS serves the same pages over TLS with a self-signed certificate
+	// generated on first use. Off by default: HTTP keeps the QR scannable
+	// without a browser warning.
+	HTTPS bool `json:"https,omitempty"`
+	// WatchFolders are folders whose new files are sent to the phone as a
+	// drop automatically. Empty means off.
+	WatchFolders []string `json:"watch_folders,omitempty"`
 }
 
 // defaultDeviceName is what a phone sees in its own hand-off page. "HandDrop"
@@ -86,6 +93,21 @@ func defaultDeviceName() string {
 		return "HandDrop"
 	}
 	return deviceNameFrom(host)
+}
+
+// CleanDeviceName validates a name typed in Settings. It is 1 to 32
+// characters with no control characters; the trimmed value is returned.
+func CleanDeviceName(raw string) (string, bool) {
+	name := strings.TrimSpace(raw)
+	if name == "" || len([]rune(name)) > 32 {
+		return "", false
+	}
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f {
+			return "", false
+		}
+	}
+	return name, true
 }
 
 // deviceNameFrom keeps the part of a computer name a person would say out
@@ -319,6 +341,13 @@ func (c Config) Normalize() Config {
 		c.ReceiveHotkey = d.ReceiveHotkey
 	}
 	if c.DeviceName == "" || strings.EqualFold(c.DeviceName, "FotoShare") {
+		c.DeviceName = d.DeviceName
+	}
+	if cleaned, ok := CleanDeviceName(c.DeviceName); ok {
+		c.DeviceName = cleaned
+	} else if runes := []rune(strings.TrimSpace(c.DeviceName)); len(runes) > 32 {
+		c.DeviceName = string(runes[:32])
+	} else {
 		c.DeviceName = d.DeviceName
 	}
 	if c.Theme != "dark" {

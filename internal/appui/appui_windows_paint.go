@@ -103,6 +103,8 @@ type windowFonts struct {
 	italic      syscall.Handle
 	lead        syscall.Handle
 	mid         syscall.Handle
+	homeTitle   syscall.Handle
+	homeBody    syscall.Handle
 	body        syscall.Handle
 	bodyBold    syscall.Handle
 	small       syscall.Handle
@@ -177,6 +179,10 @@ func (w *Window) ensureFonts(zoom float64) {
 	w.fonts.italic = makeFont(size(36), fwSemibold, false, "Bahnschrift")
 	w.fonts.lead = makeFont(size(28), fwSemibold, false, "Bahnschrift")
 	w.fonts.mid = makeFont(size(20), fwSemibold, false, "Bahnschrift")
+	// The Home cards carry the first screen, so their titles use the bold cut
+	// and their copy sits a step larger than the rest of the window.
+	w.fonts.homeTitle = makeFont(size(22), fwBold, false, "Bahnschrift")
+	w.fonts.homeBody = makeFont(size(15), fwNormal, false, "Segoe UI")
 	w.fonts.body = makeFont(size(14), fwNormal, false, "Segoe UI")
 	w.fonts.bodyBold = makeFont(size(13), fwSemibold, false, "Segoe UI")
 	w.fonts.small = makeFont(size(12), fwNormal, false, "Segoe UI")
@@ -208,6 +214,7 @@ func (w *Window) dropFonts() {
 func (w *Window) releaseFonts() {
 	for _, font := range []syscall.Handle{
 		w.fonts.brand, w.fonts.brandItalic, w.fonts.display, w.fonts.italic, w.fonts.lead, w.fonts.mid,
+		w.fonts.homeTitle, w.fonts.homeBody,
 		w.fonts.body, w.fonts.bodyBold, w.fonts.small, w.fonts.smallBold,
 		w.fonts.mono, w.fonts.monoBold, w.fonts.tab,
 	} {
@@ -413,6 +420,9 @@ func (w *Window) compose(dc uintptr, pixels []byte, width, height int32, zoom fl
 	pin := w.pin
 	pinEditing := w.pinEditing
 	pinInvalid := w.pinInvalid
+	nameEditing := w.nameEditing
+	nameInput := w.nameInput
+	nameInvalid := w.nameInvalid
 	notice := w.notice
 	noticeBad := w.noticeBad
 	toast := w.toast
@@ -485,11 +495,15 @@ func (w *Window) compose(dc uintptr, pixels []byte, width, height int32, zoom fl
 	if box.right > box.left && box.bottom > box.top {
 		switch view {
 		case paneHome:
-			w.homePane(dc, box, send, request, homeFocus)
+			w.homePane(dc, box, send, request, homeFocus, state.Hotkey)
 		case paneReceive:
 			w.receivePane(dc, box, state, pause, request, receiveQR, busy, showReceiveTutorial)
+		case panePC:
+			w.pcPane(dc, box, state, busy, send)
+		case paneDirect:
+			w.directPane(dc, box, state, busy, hotspotQR, receiveQR, sendQR)
 		case paneSettings:
-			w.settingsPane(dc, box, state, pause)
+			w.settingsPane(dc, box, state, pause, nameEditing, nameInput, nameInvalid)
 		default:
 			w.sendPane(dc, box, state, pause, send, sendQR, busy, showSendTutorial)
 		}
@@ -577,7 +591,7 @@ func (w *Window) toastCard(dc uintptr, message string, designW, designH int32) {
 }
 
 // backdrop lays a gentle vertical gradient over the client. It is drawn in
-// bands, which is free next to a repaint and stops the page from reading as a
+// bands, which is free next to a repaint and keeps the page from reading as a
 // flat beige wall behind the cards.
 
 func backdrop(hdc uintptr, width, height int32) {
@@ -586,31 +600,6 @@ func backdrop(hdc uintptr, width, height int32) {
 		share := float64(i) / float64(bands-1)
 		fillPixels(hdc, rect{0, height * i / bands, width, height * (i + 1) / bands},
 			blendColors(backdropTop, backdropBottom, share))
-	}
-	grain(hdc, width, height)
-}
-
-// grain scatters a deterministic dither over the page so the paper has tooth
-// instead of a smooth wall of colour. It is a sparse lattice of two-pixel
-// flecks, not a per-pixel noise pass: the pattern is fixed, so a frame is
-// reproducible and the proofs stay pixel-stable.
-func grain(hdc uintptr, width, height int32) {
-	const step = 9
-	light := blendColors(paper, white, 0.16)
-	dark := blendColors(paper, ink, 0.07)
-	for y := int32(0); y < height; y += step {
-		start := (y / step % 2) * (step / 2)
-		for x := start; x < width; x += step {
-			cell := int32(x/step*7+y/step*13) % 6
-			if cell > 1 {
-				continue
-			}
-			color := light
-			if cell == 1 {
-				color = dark
-			}
-			fillPixels(hdc, rect{x, y, x + 2, y + 2}, color)
-		}
 	}
 }
 

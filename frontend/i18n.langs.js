@@ -189,7 +189,10 @@ window.HandDropLangs = {
    "Sent to the PC": "Enviado a la computadora",
    "The PC is waiting.": "La computadora está esperando.",
    "Open the link on the other phone. The Access PIN is set in Settings → Security on the PC and is never shown here.": "Abra el enlace en el otro teléfono. El PIN de acceso se establece en Configuración → Seguridad en la PC y nunca se muestra aquí.",
-   "Access PIN": "PIN de acceso"
+   "Access PIN": "PIN de acceso",
+   "Arrives as a .txt file": "Llega como un archivo .txt",
+   "Text or link": "Texto o enlace",
+   "Links are sent as text. HandDrop does not open them.": "Los enlaces se envían como texto. HandDrop no los abre."
   },
   "rules": [
    "{1} archivos enviados",
@@ -441,7 +444,10 @@ window.HandDropLangs = {
    "Sent to the PC": "Envoyé au PC",
    "The PC is waiting.": "Le PC attend.",
    "Open the link on the other phone. The Access PIN is set in Settings → Security on the PC and is never shown here.": "Ouvrez le lien sur l'autre téléphone. Le code PIN d'accès est défini dans Paramètres → Sécurité sur le PC et n'est jamais affiché ici.",
-   "Access PIN": "Accéder au code PIN"
+   "Access PIN": "Accéder au code PIN",
+   "Arrives as a .txt file": "Arrive sous forme de fichier .txt",
+   "Text or link": "Texte ou lien",
+   "Links are sent as text. HandDrop does not open them.": "Les liens sont envoyés sous forme de texte. HandDrop ne les ouvre pas."
   },
   "rules": [
    "{1} fichiers envoyés",
@@ -693,7 +699,10 @@ window.HandDropLangs = {
    "Sent to the PC": "An den PC gesendet",
    "The PC is waiting.": "Der PC wartet.",
    "Open the link on the other phone. The Access PIN is set in Settings → Security on the PC and is never shown here.": "Öffnen Sie den Link auf dem anderen Telefon. Die Zugangs-PIN wird unter Einstellungen → Sicherheit auf dem PC festgelegt und hier nie angezeigt.",
-   "Access PIN": "Zugangs-PIN"
+   "Access PIN": "Zugangs-PIN",
+   "Arrives as a .txt file": "Kommt als .txt-Datei an",
+   "Text or link": "Text oder Link",
+   "Links are sent as text. HandDrop does not open them.": "Links werden als Text versendet. HandDrop öffnet sie nicht."
   },
   "rules": [
    "{1} Dateien gesendet",
@@ -945,7 +954,10 @@ window.HandDropLangs = {
    "Sent to the PC": "Inviato al PC",
    "The PC is waiting.": "Il PC sta aspettando.",
    "Open the link on the other phone. The Access PIN is set in Settings → Security on the PC and is never shown here.": "Apri il collegamento sull'altro telefono. Il PIN di accesso viene impostato in Impostazioni → Sicurezza sul PC e non viene mai visualizzato qui.",
-   "Access PIN": "PIN di accesso"
+   "Access PIN": "PIN di accesso",
+   "Arrives as a .txt file": "Arriva come file .txt",
+   "Text or link": "Testo o collegamento",
+   "Links are sent as text. HandDrop does not open them.": "I collegamenti vengono inviati come testo. HandDrop non li apre."
   },
   "rules": [
    "{1} file inviati",
@@ -1197,7 +1209,10 @@ window.HandDropLangs = {
    "Sent to the PC": "Verzonden naar de pc",
    "The PC is waiting.": "De pc wacht.",
    "Open the link on the other phone. The Access PIN is set in Settings → Security on the PC and is never shown here.": "Open de link op de andere telefoon. De toegangspincode wordt ingesteld in Instellingen → Beveiliging op de pc en wordt hier nooit weergegeven.",
-   "Access PIN": "Toegangspincode"
+   "Access PIN": "Toegangspincode",
+   "Arrives as a .txt file": "Komt aan als een .txt-bestand",
+   "Text or link": "Tekst of link",
+   "Links are sent as text. HandDrop does not open them.": "Links worden als tekst verzonden. HandDrop opent ze niet."
   },
   "rules": [
    "{1} bestanden verzonden",
@@ -1449,7 +1464,10 @@ window.HandDropLangs = {
    "Sent to the PC": "Wysłano do komputera",
    "The PC is waiting.": "Komputer czeka.",
    "Open the link on the other phone. The Access PIN is set in Settings → Security on the PC and is never shown here.": "Otwórz łącze na drugim telefonie. Kod PIN dostępu ustawia się w Ustawieniach → Bezpieczeństwo na komputerze i nigdy nie jest tutaj wyświetlany.",
-   "Access PIN": "Dostęp do PIN-u"
+   "Access PIN": "Dostęp do PIN-u",
+   "Arrives as a .txt file": "Przychodzi jako plik .txt",
+   "Text or link": "Tekst lub link",
+   "Links are sent as text. HandDrop does not open them.": "Linki wysyłane są jako tekst. HandDrop ich nie otwiera."
   },
   "rules": [
    "Wysłano {1} plików",
@@ -1711,7 +1729,10 @@ window.HandDropLangs = {
    "Sent to the PC": "Отправлено на ПК",
    "The PC is waiting.": "ПК ждет.",
    "Open the link on the other phone. The Access PIN is set in Settings → Security on the PC and is never shown here.": "Откройте ссылку на другом телефоне. PIN-код доступа устанавливается в меню «Настройки» → «Безопасность» на ПК и никогда здесь не отображается.",
-   "Access PIN": "PIN-код доступа"
+   "Access PIN": "PIN-код доступа",
+   "Arrives as a .txt file": "Приходит как файл .txt",
+   "Text or link": "Текст или ссылка",
+   "Links are sent as text. HandDrop does not open them.": "Ссылки отправляются в виде текста. HandDrop их не открывает."
   },
   "rules": [
    "{1} файлов отправлено",
@@ -1973,7 +1994,10 @@ window.HandDropLangs = {
    "Sent to the PC": "PC'ye gönderildi",
    "The PC is waiting.": "PC bekliyor.",
    "Open the link on the other phone. The Access PIN is set in Settings → Security on the PC and is never shown here.": "Bağlantıyı diğer telefonda açın. Erişim PIN'i PC'de Ayarlar → Güvenlik bölümünde ayarlanır ve hiçbir zaman burada gösterilmez.",
-   "Access PIN": "Erişim PIN'i"
+   "Access PIN": "Erişim PIN'i",
+   "Arrives as a .txt file": ".txt dosyası olarak gelir",
+   "Text or link": "Metin veya bağlantı",
+   "Links are sent as text. HandDrop does not open them.": "Bağlantılar metin olarak gönderilir. HandDrop bunları açmaz."
   },
   "rules": [
    "{1} dosya gönderildi",
@@ -2225,7 +2249,10 @@ window.HandDropLangs = {
    "Sent to the PC": "أرسلت إلى جهاز الكمبيوتر",
    "The PC is waiting.": "جهاز الكمبيوتر ينتظر.",
    "Open the link on the other phone. The Access PIN is set in Settings → Security on the PC and is never shown here.": "افتح الرابط على الهاتف الآخر. يتم تعيين رمز PIN للوصول في الإعدادات → الأمان على جهاز الكمبيوتر ولا يظهر هنا أبدًا.",
-   "Access PIN": "الوصول إلى رقم التعريف الشخصي"
+   "Access PIN": "الوصول إلى رقم التعريف الشخصي",
+   "Arrives as a .txt file": "يصل كملف .txt",
+   "Text or link": "النص أو الرابط",
+   "Links are sent as text. HandDrop does not open them.": "يتم إرسال الروابط كنص. HandDrop لا يفتحها."
   },
   "rules": [
    "تم إرسال {1} ملفًا",
@@ -2492,7 +2519,10 @@ window.HandDropLangs = {
    "Sent to the PC": "पीसी को भेजा गया",
    "The PC is waiting.": "पीसी इंतज़ार कर रही है.",
    "Open the link on the other phone. The Access PIN is set in Settings → Security on the PC and is never shown here.": "दूसरे फ़ोन पर लिंक खोलें. एक्सेस पिन पीसी पर सेटिंग्स → सुरक्षा में सेट किया गया है और यहां कभी नहीं दिखाया गया है।",
-   "Access PIN": "पिन तक पहुंचें"
+   "Access PIN": "पिन तक पहुंचें",
+   "Arrives as a .txt file": ".txt फ़ाइल के रूप में आता है",
+   "Text or link": "टेक्स्ट या लिंक",
+   "Links are sent as text. HandDrop does not open them.": "लिंक टेक्स्ट के रूप में भेजे जाते हैं. HandDrop उन्हें नहीं खोलता है।"
   },
   "rules": [
    "{1} फ़ाइलें भेजी गईं",
@@ -2744,7 +2774,10 @@ window.HandDropLangs = {
    "Sent to the PC": "PCに送信",
    "The PC is waiting.": "パソコンが待っています。",
    "Open the link on the other phone. The Access PIN is set in Settings → Security on the PC and is never shown here.": "他の電話でリンクを開きます。アクセス PIN は PC の [設定] → [セキュリティ] で設定され、ここには表示されません。",
-   "Access PIN": "アクセスPIN"
+   "Access PIN": "アクセスPIN",
+   "Arrives as a .txt file": ".txt ファイルとして届きます",
+   "Text or link": "テキストまたはリンク",
+   "Links are sent as text. HandDrop does not open them.": "リンクはテキストとして送信されます。 HandDrop では開きません。"
   },
   "rules": [
    "{1} 個のファイルが送信されました",
@@ -2996,7 +3029,10 @@ window.HandDropLangs = {
    "Sent to the PC": "PC로 전송됨",
    "The PC is waiting.": "PC가 기다리고 있습니다.",
    "Open the link on the other phone. The Access PIN is set in Settings → Security on the PC and is never shown here.": "다른 휴대전화에서 링크를 엽니다. 액세스 PIN은 PC의 설정 → 보안에서 설정되며 여기에는 표시되지 않습니다.",
-   "Access PIN": "PIN 액세스"
+   "Access PIN": "PIN 액세스",
+   "Arrives as a .txt file": ".txt 파일로 도착",
+   "Text or link": "텍스트 또는 링크",
+   "Links are sent as text. HandDrop does not open them.": "링크는 텍스트로 전송됩니다. HandDrop에서는 열리지 않습니다."
   },
   "rules": [
    "{1}개의 파일이 전송되었습니다.",
@@ -3248,7 +3284,10 @@ window.HandDropLangs = {
    "Sent to the PC": "发送至电脑",
    "The PC is waiting.": "电脑正在等待。",
    "Open the link on the other phone. The Access PIN is set in Settings → Security on the PC and is never shown here.": "在另一部手机上打开链接。访问 PIN 码在 PC 上的“设置”→“安全”中设置，并且不会在此处显示。",
-   "Access PIN": "访问密码"
+   "Access PIN": "访问密码",
+   "Arrives as a .txt file": "以 .txt 文件形式到达",
+   "Text or link": "文字或链接",
+   "Links are sent as text. HandDrop does not open them.": "链接以文本形式发送。 HandDrop 不会打开它们。"
   },
   "rules": [
    "已发送 {1} 个文件",

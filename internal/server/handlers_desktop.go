@@ -34,6 +34,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		LastPane      *string `json:"last_pane"`
 		Paused        *bool   `json:"paused"`
 		Onboarded     *bool   `json:"onboarded"`
+		DeviceName    *string `json:"device_name"`
 		WindowWidth   *int    `json:"window_width"`
 		WindowHeight  *int    `json:"window_height"`
 		WindowX       *int    `json:"window_x"`
@@ -89,6 +90,17 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Unknown tab."})
 			return
 		}
+	}
+	var deviceName string
+	if body.DeviceName != nil {
+		cleaned, ok := config.CleanDeviceName(*body.DeviceName)
+		if !ok {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"ok": false, "error": "Choose a PC name from 1 to 32 characters.",
+			})
+			return
+		}
+		deviceName = cleaned
 	}
 	if body.WindowWidth != nil && (*body.WindowWidth < 0 || *body.WindowWidth > 10000) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Unknown window width."})
@@ -170,6 +182,9 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	if body.Onboarded != nil {
 		next.Onboarded = *body.Onboarded
 	}
+	if body.DeviceName != nil {
+		next.DeviceName = deviceName
+	}
 	if body.WindowWidth != nil {
 		next.WindowWidth = *body.WindowWidth
 	}
@@ -198,6 +213,11 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		s.security.Store(next.SecurityMode)
 		s.receiveZip.Store(next.ReceiveZip)
+		if body.DeviceName != nil {
+			// The new name is live for phone pages, PC offers and the
+			// HandDrop-only lookup other PCs use; mDNS never carries it.
+			s.session.SetName(deviceName)
+		}
 		if body.Pin != nil {
 			// A changed PIN must invalidate old links and remembered browsers.
 			s.session.SetPin(pin)
@@ -230,19 +250,18 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		"theme":          next.Theme,
 		"last_pane":      next.LastPane,
 		"paused":         next.Paused,
+		"pc":             s.session.Name(),
+		"device_name":    next.DeviceName,
 	})
 }
 
 // handleHealth is the one route a phone may call before it proves anything,
-// so it says as little as possible: that HandDrop answers, and the machine's
-// display name (which mDNS already announces). The build number is for the PC
-// itself — publishing it to the whole Wi-Fi would let anyone on the network
-// enumerate which builds are running and pick a target.
+// so it says as little as possible: that HandDrop answers. The PC name and
+// the build number stay private; only the PC itself gets the version.
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	payload := map[string]any{
 		"ok":  true,
 		"app": "HandDrop",
-		"pc":  s.session.Name(),
 	}
 	if s.isLocal(r) {
 		payload["version"] = Version
@@ -250,10 +269,20 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, payload)
 }
 
+// handlePeer is the HandDrop-only name lookup other HandDrop PCs use after
+// discovering a service. mDNS advertises an opaque HandDrop-<id> instance so
+// a generic network scanner never sees the person's PC name.
+func (s *Server) handlePeer(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"app": "HandDrop", "id": s.beam.ID(), "name": s.session.Name(),
+	})
+}
+
 func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 	if !s.remoteAllowed(r) {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ok": true, "pc": s.session.Name(), "security": true, "trusted": false,
+			"ok": true, "security": true, "trusted": false,
 		})
 		return
 	}
@@ -271,13 +300,13 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 
 	payload := map[string]any{
 		"ok":      true,
-		"pc":      s.session.Name(),
 		"version": Version,
 		"trusted": s.trusted(r),
 	}
 	if known {
 		s.setSessionCookie(w)
 		payload["token"] = s.session.Token()
+		payload["pc"] = s.session.Name()
 	}
 	writeJSON(w, http.StatusOK, payload)
 }

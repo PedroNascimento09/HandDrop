@@ -2,8 +2,10 @@ package discovery
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
+	"net/http"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,6 +29,13 @@ type Service struct {
 	// them and still advertise the same service.
 	ID   string
 	Beam bool
+	// Private keeps the person's PC name off mDNS: the service is announced
+	// as an opaque HandDrop-<id> instance and the name is resolved only by
+	// HandDrop clients through GET /api/peer.
+	Private bool
+	// Generic marks a discovered service whose name still has to be looked
+	// up from its HandDrop endpoint.
+	Generic bool
 }
 
 type Advertiser struct {
@@ -48,9 +57,24 @@ func Advertise(info Service) (*Advertiser, error) {
 		return nil, fmt.Errorf("mDNS unavailable: %w", err)
 	}
 
+	instance := info.Name
 	text := []string{
 		"name=" + info.Name,
 		"version=" + info.Version,
+	}
+	if info.Private {
+		suffix := info.ID
+		if len(suffix) > 8 {
+			suffix = suffix[:8]
+		}
+		if suffix == "" {
+			suffix = "pc"
+		}
+		instance = "HandDrop-" + suffix
+		text = []string{
+			"version=" + info.Version,
+			"private=1",
+		}
 	}
 	if info.ID != "" {
 		text = append(text, "id="+info.ID)
@@ -59,7 +83,7 @@ func Advertise(info Service) (*Advertiser, error) {
 		text = append(text, "beam=1")
 	}
 
-	server, err := zeroconf.Register(info.Name, ServiceType, "local.", info.Port, text, nil)
+	server, err := zeroconf.Register(instance, ServiceType, "local.", info.Port, text, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -161,6 +185,11 @@ func Browse(ctx context.Context, wanted string) ([]Service, error) {
 	<-ctx.Done()
 	collector.Wait()
 
+	// Private advertisements carry no name. HandDrop clients ask each PC
+	// for it over its own HandDrop endpoint; a plain mDNS browser only ever
+	// sees the opaque HandDrop-<id> instance.
+	resolveNames(found)
+
 	mu.Lock()
 	defer mu.Unlock()
 
@@ -211,12 +240,71 @@ func isDigit(value byte) bool {
 	return value >= '0' && value <= '9'
 }
 
+// resolveNames fills in the display name of private HandDrop services by
+// asking their /api/peer endpoint. Older builds already advertise their name,
+// so they are left untouched; a failed lookup keeps the opaque instance name.
+func resolveNames(services []Service) {
+	client := &http.Client{Timeout: 800 * time.Millisecond}
+	var wg sync.WaitGroup
+	for index := range services {
+		if !services[index].Generic {
+			continue
+		}
+		base := serviceBase(services[index])
+		if base == "" {
+			continue
+		}
+		wg.Add(1)
+		go func(index int, base string) {
+			defer wg.Done()
+			response, err := client.Get(base + "/api/peer")
+			if err != nil {
+				return
+			}
+			defer response.Body.Close()
+			if response.StatusCode != http.StatusOK {
+				return
+			}
+			var body struct {
+				App  string `json:"app"`
+				Name string `json:"name"`
+			}
+			if json.NewDecoder(response.Body).Decode(&body) != nil || body.App != "HandDrop" {
+				return
+			}
+			name := strings.TrimSpace(body.Name)
+			if name == "" || len([]rune(name)) > 64 {
+				return
+			}
+			services[index].Name = name
+		}(index, base)
+	}
+	wg.Wait()
+}
+
+func serviceBase(service Service) string {
+	if service.URL != "" {
+		return strings.TrimRight(service.URL, "/")
+	}
+	if service.Port <= 0 {
+		return ""
+	}
+	if service.IP != "" {
+		return fmt.Sprintf("http://%s:%d", service.IP, service.Port)
+	}
+	if host := strings.TrimSuffix(service.Host, "."); host != "" {
+		return fmt.Sprintf("http://%s:%d", host, service.Port)
+	}
+	return ""
+}
+
 func toService(entry *zeroconf.ServiceEntry) Service {
 	service := Service{
-		Name: unescape(entry.Instance),
 		Host: entry.HostName,
 		Port: entry.Port,
 	}
+	name := ""
+	private := false
 
 	switch {
 	case len(entry.AddrIPv4) > 0:
@@ -242,12 +330,18 @@ func toService(entry *zeroconf.ServiceEntry) Service {
 		case "beam":
 			service.Beam = value == "1"
 		case "name":
-			if service.Name == "" {
-				service.Name = value
-			}
+			name = value
+		case "private":
+			private = value == "1"
 		}
 	}
 
+	service.Name = unescape(entry.Instance)
+	if private {
+		service.Generic = true
+	} else if service.Name == "" && name != "" {
+		service.Name = name
+	}
 	if service.Name == "" {
 		service.Name = "HandDrop"
 	}

@@ -134,6 +134,71 @@ func TestHotspotDialogFitsAtDefaultAndNarrowSizes(t *testing.T) {
 	}
 }
 
+// The another-Wi-Fi phone page starts the private Wi-Fi, shows the two steps
+// and routes to Send or Receive without going through a modal.
+func TestDirectPageShowsStepsAndRoutesToSendAndReceive(t *testing.T) {
+	off := proofWindow(paneDirect, false)
+	frame := proofFrame(t, off, 1000, 680, 1)
+	ids := frameHotspotIDs(frame)
+	if !ids["hotspot:start"] || ids["direct:send"] || ids["direct:receive"] {
+		t.Fatalf("the off direct page hotspots are wrong: %v", ids)
+	}
+	text := frameText(frame)
+	for _, want := range []string{"DIRECT LINK", "Share without a router.",
+		"No router? Make a private Wi-Fi for the phone.", "Create direct link"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("the off direct page never drew %q", want)
+		}
+	}
+	off.run("tab:home")
+	off.run("home:direct")
+	if off.pane != paneDirect {
+		t.Fatalf("the Home phone-on-another-Wi-Fi card landed on %v", off.pane)
+	}
+
+	on := proofWindow(paneDirect, false)
+	on.state.Hotspot = hotspotStatus{Available: true, State: "on", SSID: "HandDrop-ABCDEF", Password: "JuniperLake482",
+		Address: "192.168.137.1", Owned: true, Clients: 1}
+	on.hotspotQR = proofQR()
+	frame = proofFrame(t, on, 1000, 680, 1)
+	ids = frameHotspotIDs(frame)
+	for _, want := range []string{"direct:send", "direct:receive", "hotspot:stop"} {
+		if !ids[want] {
+			t.Fatalf("the active direct page has no %q hotspot: %v", want, ids)
+		}
+	}
+	text = frameText(frame)
+	for _, want := range []string{"1 · JOIN THIS WI-FI", "2 · OPEN HANDDROP", "HandDrop-ABCDEF", "JuniperLake482",
+		"START A CODE BELOW", "Send files", "Receive files", "Stop direct link"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("the active direct page never drew %q", want)
+		}
+	}
+	on.run("direct:send")
+	if on.pane != paneSend {
+		t.Fatalf("Send files on the direct page landed on %v", on.pane)
+	}
+
+	receive := proofWindow(paneDirect, false)
+	receive.state.Hotspot = on.state.Hotspot
+	receive.receive = &request{id: "req1"}
+	receive.run("direct:receive")
+	if receive.pane != paneReceive {
+		t.Fatalf("Receive files on the direct page landed on %v", receive.pane)
+	}
+
+	foreign := proofWindow(paneDirect, false)
+	foreign.state.Hotspot = hotspotStatus{Available: true, State: "on", SSID: "SomeoneElsesPhone"}
+	frame = proofFrame(t, foreign, 1000, 680, 1)
+	ids = frameHotspotIDs(frame)
+	if ids["direct:send"] || ids["direct:receive"] || ids["hotspot:stop"] {
+		t.Fatalf("an external hotspot was offered HandDrop actions: %v", ids)
+	}
+	if !strings.Contains(frameText(frame), "TURN IT OFF FIRST") {
+		t.Fatal("an external hotspot did not explain why the buttons are off")
+	}
+}
+
 func TestStaleHandDropHotspotOffersStop(t *testing.T) {
 	w := proofWindow(paneSettings, true)
 	w.state.Hotspot = hotspotStatus{

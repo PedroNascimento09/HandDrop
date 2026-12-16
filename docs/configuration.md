@@ -40,7 +40,7 @@ The network is open by default because that is the point of the app. `-lan=false
 | `session_minutes` | `10` | Idle minutes before the session expires. |
 | `drop_minutes` | `5` | Minutes a QR code stays valid, in either direction. |
 | `remember_days` | `30` | Days a linked phone stays linked before it must scan again. Trusted browser cookies last only while HandDrop is running. |
-| `device_name` | `HandDrop` | Name shown to phones and announced over mDNS. |
+| `device_name` | `HandDrop` | Name shown inside HandDrop only: on phone pages and to other HandDrop PCs (1–32 characters, edited in Settings → PC name). Never announced over mDNS or returned by `/health`. |
 
 ## Logs
 
@@ -67,6 +67,13 @@ Everything HandDrop does happens on your network. The one exception is the updat
 HandDrop  http://192.168.1.99:8778  version 0.1.1
 ```
 
+The mDNS instance is the neutral `HandDrop-<first 8 id characters>` and its TXT record carries `private=1`, `version` and `id` — never the chosen PC name. Other HandDrop PCs ask `GET /api/peer` (`app`, `id`, `name`) for the friendly name, which is why only HandDrop clients show it. `/health` no longer carries `pc`, and `/api/session` returns `pc` only to a known client (local window, trusted device or valid session).
+
 Discovery is best effort. If another responder already owns UDP 5353, the log and `/api/state` say that the port is probably held by Bonjour/Windows, another HandDrop or a VPN, and point to the QR code or the direct LAN URL as the working alternative. The PIN is never advertised over mDNS.
 
 [Back to the README](../README.md)
+
+## HTTPS and watched folders
+
+- `"https": true` in `config.json` serves the same pages over TLS with a self-signed certificate generated beside `config.json` (`handdrop.crt`, `handdrop.key`). The QR points at `https://`. Phones show a one-time warning for the self-signed cert. Off by default.
+- `"watch_folders": ["/path/to/folder"]` sends new stable files to the phone as a drop every 4 seconds. Files younger than 2 seconds or still growing are skipped.

@@ -4,6 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -65,6 +70,44 @@ func TestAdvertiseAndFind(t *testing.T) {
 	}
 	if found.URL != "" {
 		t.Fatalf("the address must be derived from IP and port, got url TXT %q", found.URL)
+	}
+}
+
+func TestResolveNamesAsksOnlyHandDropPeers(t *testing.T) {
+	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/peer" {
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprint(w, `{"app":"HandDrop","id":"abc","name":"Sala de Estar"}`)
+	}))
+	defer peer.Close()
+	parsed, _ := url.Parse(peer.URL)
+	port, _ := strconv.Atoi(parsed.Port())
+
+	services := []Service{
+		{Name: "HandDrop-abc12345", IP: parsed.Hostname(), Port: port, Generic: true},
+		{Name: "Old PC", IP: parsed.Hostname(), Port: port},
+	}
+	resolveNames(services)
+	if services[0].Name != "Sala de Estar" {
+		t.Fatalf("private service name = %q", services[0].Name)
+	}
+	if services[1].Name != "Old PC" {
+		t.Fatalf("a public service was rewritten to %q", services[1].Name)
+	}
+
+	rogue := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"app":"Other","name":"Not HandDrop"}`)
+	}))
+	defer rogue.Close()
+	parsed, _ = url.Parse(rogue.URL)
+	port, _ = strconv.Atoi(parsed.Port())
+	other := []Service{{Name: "HandDrop-zzz", Host: "pc.local.", IP: net.ParseIP("127.0.0.1").String(), Port: port, Generic: true}}
+	other[0].IP = parsed.Hostname()
+	resolveNames(other)
+	if other[0].Name != "HandDrop-zzz" {
+		t.Fatalf("a non-HandDrop answer changed the name to %q", other[0].Name)
 	}
 }
 

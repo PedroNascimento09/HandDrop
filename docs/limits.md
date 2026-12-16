@@ -20,7 +20,7 @@ HandDrop keeps every original byte for byte. These are the boundaries around tha
 
 ## The window
 
-- **Home is the first screen.** The three cards (**To your phone**, **To another PC**, **From your phone**) open the matching tab. When a code or a request is already open, its card says **Continue where you left off**.
+- **Home is the first screen.** The five cards (**Send to your phone**, **To another PC**, **PC on another Wi-Fi**, **Phone on another Wi-Fi**, **From your phone**) open their own page, and the top bar keeps only **Home** and **Settings**. The Send page is for the phone only and draws its QR once files are added; PC and another-Wi-Fi pages carry their own steps. When a code or a request is already open, its card says **Continue where you left off**.
 - Each card works from the keyboard: <kbd>Tab</kbd> or the arrow keys move the focus ring, <kbd>Enter</kbd> or <kbd>Space</kbd> opens the card, and <kbd>Esc</kbd> clears it.
 - **The tutorial is optional for each code.** After a code appears, choose **Show tutorial** for a short illustrated guide that follows the batch, or **Not now**. The **?** button in the header brings the guide back until the code is replaced. The Receive guide explains the phone side.
 - **Motion follows Windows.** With Settings → Accessibility → Visual effects → Animation effects off, cards and the tutorial settle on their first frame instead of animating.
