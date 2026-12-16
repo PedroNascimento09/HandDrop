@@ -224,7 +224,7 @@ body.surface-view {
   box-shadow: 0 1px 4px rgba(0, 0, 0, .5);
 }
 .seek:focus-visible { outline: none; }
-.seek:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgba(43, 92, 69, .75); }
+.seek:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgba(33, 72, 168, .75); }
 
 .rail {
   display: flex;

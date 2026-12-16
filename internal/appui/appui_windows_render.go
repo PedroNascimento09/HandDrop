@@ -107,7 +107,9 @@ func (w *Window) renderOffscreen(width, height int32, forced float64) (*rendered
 	w.hits = w.hits[:0]
 	w.mu.Unlock()
 
-	w.compose(dc, width, height, zoom)
+	size := int(width) * int(height) * 4
+	pixels := unsafe.Slice((*byte)(bits), size)
+	w.compose(dc, pixels, width, height, zoom)
 
 	// Copy the hotspots with the pixels, so a later frame cannot change what
 	// this one recorded.
@@ -115,8 +117,7 @@ func (w *Window) renderOffscreen(width, height int32, forced float64) (*rendered
 	frame.audit.hotspots = append([]hotspot(nil), w.hits...)
 	w.mu.Unlock()
 
-	size := int(width) * int(height) * 4
 	frame.pix = make([]byte, size)
-	copy(frame.pix, unsafe.Slice((*byte)(bits), size))
+	copy(frame.pix, pixels)
 	return frame, nil
 }

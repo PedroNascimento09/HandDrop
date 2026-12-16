@@ -60,6 +60,27 @@ func blitBits(hdc uintptr, left, top, width, height int32, pix []uint32) {
 		0, srccopy)
 }
 
+// veil blends a translucent wash of one colour into the frame's BGRX buffer.
+// It is used behind the tutorial dialog so the page settles instead of
+// competing with the guide; because the buffer is mixed, the cards and tabs
+// stay readable underneath rather than being replaced by a flat wall.
+func veil(pixels []byte, width, height int32, color uintptr, alpha byte) {
+	total := int(width) * int(height) * 4
+	if width <= 0 || height <= 0 || alpha == 0 || len(pixels) < total {
+		return
+	}
+	red := int(color) & 0xFF
+	green := int(color>>8) & 0xFF
+	blue := int(color>>16) & 0xFF
+	share := int(alpha)
+	rest := 255 - share
+	for i := 0; i < total; i += 4 {
+		pixels[i] = byte((int(pixels[i])*rest + blue*share + 127) / 255)
+		pixels[i+1] = byte((int(pixels[i+1])*rest + green*share + 127) / 255)
+		pixels[i+2] = byte((int(pixels[i+2])*rest + red*share + 127) / 255)
+	}
+}
+
 // sampledColor reads the colour already on the surface, which is what a shape
 // with a curve has to be blended against.
 func sampledColor(hdc uintptr, x, y int32, fallback uintptr) uintptr {

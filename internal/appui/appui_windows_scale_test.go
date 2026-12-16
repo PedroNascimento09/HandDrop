@@ -49,6 +49,7 @@ var proofPanes = []struct {
 	{"receive-empty", paneReceive, false},
 	{"receive-save", paneReceive, true},
 	{"settings", paneSettings, true},
+	{"home", paneHome, false},
 }
 
 func proofQR() *frame {

@@ -128,11 +128,14 @@ const (
 	vkControl     = 0x11
 	vkMenu        = 0x12
 	vkEscape      = 0x1B
+	vkSpace       = 0x20
 	vkPrior       = 0x21
 	vkNext        = 0x22
 	vkEnd         = 0x23
 	vkHome        = 0x24
+	vkLeft        = 0x25
 	vkUp          = 0x26
+	vkRight       = 0x27
 	vkR           = 0x52
 	vkDown        = 0x28
 	vkLShift      = 0xA0
@@ -145,23 +148,27 @@ const (
 	vkRWin        = 0x5C
 )
 
-// pane is the visible section of the window.
+// pane is the visible section of the window. Home is the zero value on
+// purpose: a fresh window opens on the cards, never on a tool.
 type pane int
 
 const (
-	paneSend pane = iota
+	paneHome pane = iota
+	paneSend
 	paneReceive
 	paneSettings
 )
 
 func (p pane) name() string {
 	switch p {
+	case paneSend:
+		return "Send"
 	case paneReceive:
 		return "Receive"
 	case paneSettings:
 		return "Settings"
 	default:
-		return "Send"
+		return "Home"
 	}
 }
 
@@ -259,9 +266,17 @@ type Window struct {
 	// paints the light room even though the user saved dark.
 	theme string
 	pane  pane
-	// paneRestored applies the saved tab once, on the first state response.
-	// After that the person's clicks are the only thing that moves it.
-	paneRestored bool
+	// homeFocus is the keyboard focus slot on the Home cards: 0 none, 1 to
+	// your phone, 2 to another PC, 3 from your phone.
+	homeFocus int
+	// The tutorial prompt is answered per open code: doneSend and doneReceive
+	// hold the code id whose row was already shown, so a new code offers the
+	// guide again while a dismissed row never comes back on the same one.
+	tutorialOpen        bool
+	tutorialKind        string
+	tutorialID          string
+	tutorialDoneSend    string
+	tutorialDoneReceive string
 	// welcomeShown keeps the first-run hint from becoming a permanent banner.
 	welcomeShown bool
 	pin          string
@@ -982,6 +997,9 @@ func windowProc(handle syscall.Handle, message uint32, wParam, lParam uintptr) u
 		if w := current(); w != nil && w.listKey(uint32(wParam)) {
 			return 0
 		}
+		if w := current(); w != nil && w.homeKey(uint32(wParam)) {
+			return 0
+		}
 		if w := current(); w != nil {
 			if id := tabShortcut(uint32(wParam), ctrlDown()); id != "" {
 				w.run(id)
@@ -1155,18 +1173,8 @@ func (w *Window) fetch() bool {
 		next.Theme = "light"
 	}
 	w.theme = next.Theme
-	if !w.paneRestored && next.LastPane != "" {
-		switch next.LastPane {
-		case "receive":
-			w.pane = paneReceive
-		case "settings":
-			w.pane = paneSettings
-		default:
-			w.pane = paneSend
-		}
-		w.paneRestored = true
-		changed = true
-	}
+	// The window always opens on Home, whatever pane was last used: the cards
+	// are the welcome, and a saved tab would only skip them.
 	if !w.welcomeShown && !next.Onboarded {
 		w.welcomeShown = true
 		hotkey := next.Hotkey
@@ -1308,6 +1316,25 @@ func (w *Window) fetch() bool {
 		changed = true
 	}
 	w.lastOffer = pendingID
+	// A tutorial belongs to the code that opened it. When that code ends,
+	// the files arrive or another modal takes the screen, the guide closes
+	// instead of floating over a different page.
+	if w.tutorialOpen {
+		stale := w.updatePrompt || w.hotspotPrompt || w.beamPicker || w.beamLink || pendingID != ""
+		switch w.tutorialKind {
+		case "send":
+			stale = stale || w.pane != paneSend || w.send == nil || w.send.id != w.tutorialID
+		case "receive":
+			stale = stale || w.pane != paneReceive || w.receive == nil ||
+				w.receive.id != w.tutorialID || len(w.receive.files) > 0
+		default:
+			stale = true
+		}
+		if stale {
+			w.tutorialOpen = false
+			changed = true
+		}
+	}
 	firstFetch := w.state.At.IsZero()
 	previousJobs := make(map[string]string, len(w.state.Beam.Outbound))
 	for _, job := range w.state.Beam.Outbound {
@@ -1754,7 +1781,8 @@ func (w *Window) scrollArrivals(x, y int32, delta int32) {
 	zoom := w.clientZoom()
 	x, y = designPixels(x, zoom), designPixels(y, zoom)
 	w.mu.Lock()
-	if w.pane == paneSettings || !inside(w.arrivalsBox, x, y) || w.arrivalsTotal <= w.arrivalsVisible || w.arrivalsVisible <= 0 {
+	if w.pane == paneSettings || w.pane == paneHome || w.tutorialOpen || !inside(w.arrivalsBox, x, y) ||
+		w.arrivalsTotal <= w.arrivalsVisible || w.arrivalsVisible <= 0 {
 		w.mu.Unlock()
 		return
 	}

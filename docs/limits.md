@@ -18,6 +18,13 @@ HandDrop keeps every original byte for byte. These are the boundaries around tha
 - **One photo is decoded at a time.** The drop page shows the original on screen and decodes only that one, so a twenty-photo batch costs the phone no more than a single photo. Above twelve photos the page hands over one ZIP instead, with a **Save them one at a time instead** link back to the stage; the archive is built on the phone up to 96 MB and served by the PC above that. A HEIC original is replaced by its full-resolution JPEG inside the archive, because a phone gallery cannot open HEIC.
 - **The confirm grid decodes at tile size.** Before sending, the phone decodes each pick once at 256 px and crops it to the square instead of painting a full-resolution frame per tile: six 12 MP photos hold about 1.6 MB of bitmaps instead of 290 MB. The crop is the same one `object-fit: cover` produced, and a browser without scaled decoding falls back to the plain element.
 
+## The window
+
+- **Home is the first screen.** The three cards (**To your phone**, **To another PC**, **From your phone**) open the matching tab. When a code or a request is already open, its card says **Continue where you left off**.
+- Each card works from the keyboard: <kbd>Tab</kbd> or the arrow keys move the focus ring, <kbd>Enter</kbd> or <kbd>Space</kbd> opens the card, and <kbd>Esc</kbd> clears it.
+- **The tutorial is optional for each code.** After a code appears, choose **Show tutorial** for a short illustrated guide that follows the batch, or **Not now**. The **?** button in the header brings the guide back until the code is replaced. The Receive guide explains the phone side.
+- **Motion follows Windows.** With Settings → Accessibility → Visual effects → Animation effects off, cards and the tutorial settle on their first frame instead of animating.
+
 ## The Received files list
 
 - Click a row or use <kbd>Up</kbd>/<kbd>Down</kbd> to move one row, <kbd>PageUp</kbd>/<kbd>PageDown</kbd> to move a page, and <kbd>Home</kbd>/<kbd>End</kbd> for the ends.

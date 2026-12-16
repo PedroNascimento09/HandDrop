@@ -198,7 +198,8 @@ func (w *Window) selectReceived(id string) {
 // the key; Settings and empty lists keep their normal key handling.
 func (w *Window) listKey(vk uint32) bool {
 	w.mu.Lock()
-	listHidden := (w.pane == paneSend && w.send != nil) || (w.pane == paneReceive && w.receive != nil)
+	listHidden := (w.pane == paneSend && w.send != nil) || (w.pane == paneReceive && w.receive != nil) ||
+		w.pane == paneHome || w.tutorialOpen
 	if w.pane == paneSettings || w.updatePrompt || listHidden || len(w.state.Received) == 0 {
 		w.mu.Unlock()
 		return false

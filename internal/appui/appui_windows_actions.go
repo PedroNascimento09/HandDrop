@@ -19,9 +19,18 @@ func (w *Window) click(x, y int32) {
 	w.mu.Lock()
 	prompt := w.updatePrompt
 	hotspotPrompt := w.hotspotPrompt
+	tutorialOpen := w.tutorialOpen
 	pinDialog := w.pinEditing && w.pane == paneSettings
 	w.mu.Unlock()
 	id := w.hotspotAt(x, y)
+	if tutorialOpen {
+		// The guide is modal for the pane, but the caption stays usable so
+		// the window never traps the person.
+		if id == "tutorial:close" || strings.HasPrefix(id, "win:") || strings.HasPrefix(id, "theme:") {
+			w.run(id)
+		}
+		return
+	}
 	if prompt {
 		// The update card is modal for the panes, but the caption's own
 		// controls remain usable so the window never traps the user.
@@ -141,7 +150,15 @@ func (w *Window) cancelled() {
 	w.mu.Lock()
 	prompt := w.updatePrompt
 	hotspotPrompt := w.hotspotPrompt
+	tutorialOpen := w.tutorialOpen
 	w.mu.Unlock()
+	if tutorialOpen {
+		w.mu.Lock()
+		w.tutorialOpen = false
+		w.mu.Unlock()
+		w.repaint()
+		return
+	}
 	if prompt {
 		w.dismissUpdate()
 		return
@@ -165,9 +182,13 @@ func (w *Window) cancelled() {
 	editing := w.pinEditing
 	w.pinEditing = false
 	w.pin = ""
+	hadFocus := w.homeFocus != 0
+	w.homeFocus = 0
 	w.mu.Unlock()
 	if editing {
 		w.setNotice("")
+		w.repaint()
+	} else if hadFocus {
 		w.repaint()
 	}
 }
@@ -178,7 +199,7 @@ func (w *Window) run(id string) {
 	case id == "toast:close":
 		w.dismissToast()
 		return
-	case id == "tab:send" || id == "tab:receive" || id == "tab:settings":
+	case id == "tab:home" || id == "tab:send" || id == "tab:receive" || id == "tab:settings":
 		// Ctrl+1..3 and the tab clicks share this path, so a keyboard switch
 		// also slides, remembers the tab and closes a half-typed PIN.
 		wasRecording := false
@@ -201,11 +222,14 @@ func (w *Window) run(id string) {
 		}
 		w.recording = ""
 		w.hotspotPrompt = false
+		w.tutorialOpen = false
 		switch id {
 		case "tab:receive":
 			w.pane = paneReceive
 		case "tab:settings":
 			w.pane = paneSettings
+		case "tab:home":
+			w.pane = paneHome
 		default:
 			w.pane = paneSend
 		}
@@ -215,6 +239,8 @@ func (w *Window) run(id string) {
 			pane = "receive"
 		case paneSettings:
 			pane = "settings"
+		case paneHome:
+			pane = ""
 		}
 		w.slideIn()
 		// Leaving the pane, or entering it again, closes the PIN editor: a
@@ -224,13 +250,17 @@ func (w *Window) run(id string) {
 		w.pinInvalid = false
 		w.notice = ""
 		w.noticeBad = false
+		w.homeFocus = 0
 		w.mu.Unlock()
 		if wasRecording {
 			w.resumeHotkeys()
 		}
-		// Remember the tab for the next launch. Losing this write only costs
+		// Remember the tool tab for the next launch. Home is not a saved tab:
+		// the window always opens on the cards. Losing this write only costs
 		// the convenience, so a refused or slow answer is not surfaced.
-		_, _ = w.post("/api/settings", map[string]any{"last_pane": pane})
+		if pane != "" {
+			_, _ = w.post("/api/settings", map[string]any{"last_pane": pane})
+		}
 		w.repaint()
 	case id == "settings:phones-more":
 		w.phonesOpen = true
@@ -288,6 +318,19 @@ func (w *Window) run(id string) {
 		}
 		w.fetch()
 		w.repaint()
+	case id == "home:phone" || id == "home:pc":
+		w.openSendFromHome()
+	case id == "home:receive":
+		w.openReceiveFromHome()
+	case id == "tutorial:show" || id == "tutorial:help":
+		w.showTutorial()
+	case id == "tutorial:not-now":
+		w.dismissTutorialPrompt()
+	case id == "tutorial:close":
+		w.mu.Lock()
+		w.tutorialOpen = false
+		w.mu.Unlock()
+		w.repaint()
 	case id == "receive:start":
 		w.startReceive()
 	case id == "receive:cancel":
@@ -296,6 +339,7 @@ func (w *Window) run(id string) {
 		w.receive = nil
 		w.recvQR = nil
 		w.recvID = ""
+		w.tutorialOpen = false
 		w.mu.Unlock()
 		if request != nil {
 			w.delete("/api/receive/" + request.id)

@@ -185,8 +185,18 @@ func (w *Window) pinDialog(hdc uintptr, width, height int32, pin string, invalid
 
 	saveRight := card.right - 28
 	saveTop := boxesTop + boxHeight + 24
-	w.button(hdc, "settings:pin", rect{saveRight - 108, saveTop, saveRight, saveTop + 34}, "Save PIN", len(pin) == 6)
-	w.button(hdc, "settings:pin-cancel", rect{saveRight - 108 - 8 - 96, saveTop, saveRight - 108 - 8, saveTop + 34}, "Cancel", false)
+	// Button widths follow their labels: translations like "PIN speichern" or
+	// "Сохранить PIN-код" are wider than the English pair.
+	saveWide := textWidth(hdc, "Save PIN", w.fonts.bodyBold) + 28
+	if saveWide < 108 {
+		saveWide = 108
+	}
+	cancelWide := textWidth(hdc, "Cancel", w.fonts.bodyBold) + 28
+	if cancelWide < 96 {
+		cancelWide = 96
+	}
+	w.button(hdc, "settings:pin", rect{saveRight - saveWide, saveTop, saveRight, saveTop + 34}, "Save PIN", len(pin) == 6)
+	w.button(hdc, "settings:pin-cancel", rect{saveRight - saveWide - 8 - cancelWide, saveTop, saveRight - saveWide - 8, saveTop + 34}, "Cancel", false)
 }
 
 func (w *Window) hotspotDialog(hdc uintptr, width, height int32, state snapshot, qr, page *frame, busy string) {

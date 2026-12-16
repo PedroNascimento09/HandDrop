@@ -190,7 +190,7 @@ func (w *Window) brandChrome(hdc uintptr, width int32, state snapshot) {
 	}
 	color := muted
 	if state.Update != nil && state.Update.Available {
-		// A small brass dot says there is something new without turning the
+		// A small accent dot says there is something new without turning the
 		// version into a notification badge. The update card carries the rest.
 		circle(hdc, box.left-9, 29, 3, accent)
 		color = inkSoft

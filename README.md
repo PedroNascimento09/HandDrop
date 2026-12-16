@@ -14,14 +14,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/PedroNascimento09/HandDrop/releases/latest"><img src="https://img.shields.io/github/v/release/PedroNascimento09/HandDrop?style=flat-square&color=C2410C&label=release" alt="Latest release"></a>
+  <a href="https://github.com/PedroNascimento09/HandDrop/releases/latest"><img src="https://img.shields.io/github/v/release/PedroNascimento09/HandDrop?style=flat-square&color=2148A8&label=release" alt="Latest release"></a>
   <a href="https://github.com/PedroNascimento09/HandDrop/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/PedroNascimento09/HandDrop/ci.yml?branch=main&style=flat-square&label=ci" alt="CI status"></a>
   <img src="https://img.shields.io/badge/go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.26">
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/PedroNascimento09/HandDrop?style=flat-square&color=3F6B52" alt="MIT license"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/PedroNascimento09/HandDrop?style=flat-square&color=56607A" alt="MIT license"></a>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/desktop-send.png" alt="The HandDrop window on Windows with the Send tab open" width="100%">
+  <img src="docs/screenshots/desktop-home.png" alt="The HandDrop window on Windows with the three Home cards" width="100%">
 </p>
 
 > **Works offline — no internet connection required.**
@@ -33,6 +33,8 @@ HandDrop turns your PC into a small, private file server. The phone is only a br
 
 ## What's new in 0.1.5
 
+- **A Home that asks one question.** Three cards — **To your phone**, **To another PC** and **From your phone** — open the right tab in one click. When a code is already open, its card says **Continue where you left off**.
+- **A guide only when you want it.** After a code appears, **Show tutorial** explains the batch in a few illustrated steps; **Not now** stays one click away, and the **?** button in the header brings the guide back. The window and the phone pages share a new ink-blue palette on cool paper, light and dark.
 - **PC to PC (Beam).** Drop files in Send, click a nearby PC by name — done. The first contact asks for one **Accept** on the other PC; after that the same pair needs no click again, even after restarts. Send to several PCs at once with **Choose…**; each PC gets its own independent job. Folders arrive as folders, and received video opens in the loopback viewer.
 - **Beam link across Wi-Fi networks.** No shared Wi-Fi? One Windows PC starts a private **Beam link** and copies one invite code; the other PC pastes it, joins, and appears in Send. Several PCs can join one link — files stay direct, with no cloud and no relay. See [Beam link between PCs](#beam-link-between-pcs) and [docs/pc-to-pc.md](docs/pc-to-pc.md).
 - **The updater accepts the newest release.** A newer release is offered even when its version number is lower than an older build's.
@@ -68,13 +70,13 @@ Every batch gets its own 128-bit link. The QR lives for five minutes; an already
 No PC on this Wi-Fi? **Different Wi-Fi? Beam link** creates a private HandDrop network on one Windows PC and pastes the invite on the other, so two — or more — PCs talk directly with no shared router and no relay. The deep dive is [docs/pc-to-pc.md](docs/pc-to-pc.md).
 
 <p align="center">
-  <img src="docs/screenshots/phone-save-sheet.png" width="310" alt="The phone save sheet with three photos">
+  <img src="docs/screenshots/phone-save.png" width="310" alt="The phone save page for a batch of three photos">
   &nbsp;&nbsp;
   <img src="docs/screenshots/phone-receive.png" width="310" alt="The phone picker opened by a receive code">
 </p>
 
 <p align="center">
-  <sub>The save sheet, and the picker a receive code opens on the phone.</sub>
+  <sub>The phone save page for a three-photo batch, and the picker a receive code opens.</sub>
 </p>
 
 ## No shared router? Use the direct link.
@@ -159,6 +161,11 @@ Read the full threat model in [SECURITY.md](SECURITY.md).
 
 ## Screenshots
 
+| Home | Optional tutorial |
+|---|---|
+| <img src="docs/screenshots/desktop-home.png" alt="The Home tab with cards for To your phone, To another PC and From your phone" width="460"> | <img src="docs/screenshots/desktop-tutorial.png" alt="The tutorial dialog for a mixed batch with one photo, two videos and one document" width="460"> |
+| <sub>Three cards, one click to the right tab.</sub> | <sub>The guide follows the batch; Not now skips it.</sub> |
+
 | Send to another PC | Sending to a PC |
 |---|---|
 | <img src="docs/screenshots/desktop-send.png" alt="The Send tab with nearby PCs" width="460"> | <img src="docs/screenshots/desktop-send-pc.png" alt="A mixed batch sending to a nearby PC" width="460"> |
@@ -196,6 +203,7 @@ The best way to shape the roadmap is to [open an issue](https://github.com/Pedro
 - **Up to 1,000 files and 2 GiB per batch.** Both limits are enforced by the server, not hidden in the page.
 - **QR codes last five minutes.** An opened page keeps its two-hour grace period; after that the temporary files are removed.
 - **Originals are byte-for-byte.** No resize, no recompression, no metadata rewrite: an animated GIF stays animated, a video is not transcoded, and the ZIP stores its entries. HEIC is the one exception — the phone shows and saves a full-resolution JPEG because galleries cannot open HEIC, and the untouched HEIC stays on the PC (with a **Keep the original HEIC** action).
+- **The window works from the keyboard.** On Home, <kbd>Tab</kbd> or the arrow keys move the focus ring, <kbd>Enter</kbd> or <kbd>Space</kbd> opens a card and <kbd>Esc</kbd> clears it. With Windows' reduce-motion setting, cards and the tutorial appear without animation.
 - **Fifteen languages, switched in place.** Every phone page, the PC's
   `/history` and the native window carry English, Português, Español, Français,
   Deutsch, Italiano, Nederlands, Polski, Русский, Türkçe, العربية, हिन्दी,

@@ -3,8 +3,8 @@
    Nothing outside this file may hard-code a colour value.
 
    Two moods, one system:
-   light = warm paper + forest green
-   dark  = warm charcoal + the same green
+   light = cool paper + ink blue
+   dark  = midnight ink + the same blue, lifted
    The accent always means "primary action or active", never decoration. */
 
 @font-face {
@@ -20,39 +20,39 @@
 :root {
   color-scheme: light;
 
-  --bg: #F6F0E4;
+  --bg: #F2F4F6;
   --bg-gradient:
-    radial-gradient(1200px 600px at 15% -10%, rgba(255, 255, 255, .8), transparent 60%),
-    radial-gradient(900px 500px at 100% 100%, rgba(43, 92, 69, .05), transparent 60%),
-    #F4EFE5;
-  --surface-1: #FFFDF8;
-  --surface-2: #FAF6EC;
-  --surface-3: #F0EADC;
-  --border: rgba(46, 36, 16, .10);
-  --border-strong: rgba(46, 36, 16, .20);
+    radial-gradient(1200px 600px at 15% -10%, rgba(255, 255, 255, .85), transparent 60%),
+    radial-gradient(900px 500px at 100% 100%, rgba(33, 72, 168, .05), transparent 60%),
+    #F2F4F6;
+  --surface-1: #FFFFFF;
+  --surface-2: #E9EEF3;
+  --surface-3: #DFE6EE;
+  --border: rgba(18, 30, 54, .10);
+  --border-strong: rgba(18, 30, 54, .20);
   /* Boundaries of real controls (inputs, secondary buttons) must clear 3:1,
      which a decorative hairline never will. This is that line. */
   --control-border: color-mix(in srgb, var(--text-2) 68%, transparent);
-  --text-1: #1C1912;
-  --text-2: #4D473A;
-  --text-3: #6B6455;
-  --accent: #2B5C45;
-  --accent-hover: #234C39;
-  --accent-press: #1B3D2E;
-  --accent-soft: rgba(43, 92, 69, .09);
-  --on-accent: #FBF8F1;
-  --success: #2F7D55;
-  --success-soft: rgba(47, 125, 85, .10);
-  --danger: #A8251C;
-  --danger-soft: rgba(168, 37, 28, .10);
-  --warning: #9A6B12;
-  --qr-ink: #14110C;
-  --glass: rgba(246, 240, 228, .72);
-  --grain: .025;
-  --focus-ring: 0 0 0 2px #F6F0E4, 0 0 0 4px #2B5C45;
-  --shadow-sm: 0 1px 2px rgba(60, 45, 15, .08);
-  --shadow-md: 0 1px 0 rgba(255, 255, 255, .9) inset, 0 6px 20px rgba(60, 45, 15, .08);
-  --shadow-lg: 0 1px 0 rgba(255, 255, 255, .9) inset, 0 24px 56px rgba(60, 45, 15, .14);
+  --text-1: #141821;
+  --text-2: #3F4756;
+  --text-3: #5E6878;
+  --accent: #2148A8;
+  --accent-hover: #1A3A8C;
+  --accent-press: #163278;
+  --accent-soft: rgba(33, 72, 168, .09);
+  --on-accent: #FBFCFE;
+  --success: #1F7A4D;
+  --success-soft: rgba(31, 122, 77, .10);
+  --danger: #B3261E;
+  --danger-soft: rgba(179, 38, 30, .10);
+  --warning: #8F6108;
+  --qr-ink: #10141B;
+  --glass: rgba(242, 244, 246, .72);
+  --grain: .018;
+  --focus-ring: 0 0 0 2px #F2F4F6, 0 0 0 4px #2148A8;
+  --shadow-sm: 0 1px 2px rgba(16, 29, 54, .10);
+  --shadow-md: 0 1px 0 rgba(255, 255, 255, .9) inset, 0 6px 20px rgba(16, 29, 54, .10);
+  --shadow-lg: 0 1px 0 rgba(255, 255, 255, .9) inset, 0 24px 56px rgba(16, 29, 54, .16);
 
   /* Motion */
   --ease-out: cubic-bezier(.2, .8, .2, 1);
@@ -113,34 +113,34 @@
   :root:not([data-theme="light"]) {
     color-scheme: dark;
 
-    --bg: #12110E;
+    --bg: #0E1218;
     --bg-gradient:
-      radial-gradient(1200px 600px at 20% -10%, rgba(155, 211, 180, .07), transparent 60%),
-      radial-gradient(900px 500px at 100% 100%, rgba(155, 211, 180, .04), transparent 60%),
-      #12110E;
-    --surface-1: #1A1914;
-    --surface-2: #221F19;
-    --surface-3: #2B2820;
-    --border: rgba(255, 240, 215, .08);
-    --border-strong: rgba(255, 240, 215, .16);
+      radial-gradient(1200px 600px at 20% -10%, rgba(150, 182, 242, .07), transparent 60%),
+      radial-gradient(900px 500px at 100% 100%, rgba(150, 182, 242, .04), transparent 60%),
+      #0E1218;
+    --surface-1: #161C25;
+    --surface-2: #1E2530;
+    --surface-3: #262F3C;
+    --border: rgba(205, 222, 248, .09);
+    --border-strong: rgba(205, 222, 248, .18);
     --control-border: color-mix(in srgb, var(--text-2) 68%, transparent);
-    --text-1: #F5F0E6;
-    --text-2: #C4BCAC;
-    --text-3: #A89B8B;
-    --accent: #9BD3B4;
-    --accent-hover: #B2E0C6;
-    --accent-press: #7CBD97;
-    --accent-soft: rgba(155, 211, 180, .14);
-    --on-accent: #102018;
-    --success: #8FCBA6;
-    --success-soft: rgba(143, 203, 166, .12);
-    --danger: #FF6F5E;
-    --danger-soft: rgba(255, 111, 94, .12);
-    --warning: #E8C170;
-    --qr-ink: #14110C;
-    --glass: rgba(18, 17, 14, .66);
-    --grain: .04;
-    --focus-ring: 0 0 0 2px #12110E, 0 0 0 4px #9BD3B4;
+    --text-1: #F2F5F8;
+    --text-2: #C4CCD8;
+    --text-3: #94A0B0;
+    --accent: #96B6F2;
+    --accent-hover: #B0CAF8;
+    --accent-press: #7C9EE0;
+    --accent-soft: rgba(150, 182, 242, .14);
+    --on-accent: #0B1526;
+    --success: #7FD1A6;
+    --success-soft: rgba(127, 209, 166, .12);
+    --danger: #FF7B6E;
+    --danger-soft: rgba(255, 123, 110, .12);
+    --warning: #E7C06A;
+    --qr-ink: #10141B;
+    --glass: rgba(14, 18, 24, .66);
+    --grain: .03;
+    --focus-ring: 0 0 0 2px #0E1218, 0 0 0 4px #96B6F2;
     --shadow-sm: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 1px 2px rgba(0, 0, 0, .4);
     --shadow-md: 0 1px 0 rgba(255, 255, 255, .04) inset, 0 8px 24px rgba(0, 0, 0, .35);
     --shadow-lg: 0 1px 0 rgba(255, 255, 255, .05) inset, 0 24px 60px rgba(0, 0, 0, .5);
@@ -150,34 +150,34 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --bg: #12110E;
+  --bg: #0E1218;
   --bg-gradient:
-    radial-gradient(1200px 600px at 20% -10%, rgba(155, 211, 180, .07), transparent 60%),
-    radial-gradient(900px 500px at 100% 100%, rgba(155, 211, 180, .04), transparent 60%),
-    #12110E;
-  --surface-1: #1A1914;
-  --surface-2: #221F19;
-  --surface-3: #2B2820;
-  --border: rgba(255, 240, 215, .08);
-  --border-strong: rgba(255, 240, 215, .16);
+    radial-gradient(1200px 600px at 20% -10%, rgba(150, 182, 242, .07), transparent 60%),
+    radial-gradient(900px 500px at 100% 100%, rgba(150, 182, 242, .04), transparent 60%),
+    #0E1218;
+  --surface-1: #161C25;
+  --surface-2: #1E2530;
+  --surface-3: #262F3C;
+  --border: rgba(205, 222, 248, .09);
+  --border-strong: rgba(205, 222, 248, .18);
   --control-border: color-mix(in srgb, var(--text-2) 68%, transparent);
-  --text-1: #F5F0E6;
-  --text-2: #C4BCAC;
-  --text-3: #A89B8B;
-  --accent: #9BD3B4;
-  --accent-hover: #B2E0C6;
-  --accent-press: #7CBD97;
-  --accent-soft: rgba(155, 211, 180, .14);
-  --on-accent: #102018;
-  --success: #8FCBA6;
-  --success-soft: rgba(143, 203, 166, .12);
-  --danger: #FF6F5E;
-  --danger-soft: rgba(255, 111, 94, .12);
-  --warning: #E8C170;
-  --qr-ink: #14110C;
-  --glass: rgba(18, 17, 14, .66);
-  --grain: .04;
-  --focus-ring: 0 0 0 2px #12110E, 0 0 0 4px #9BD3B4;
+  --text-1: #F2F5F8;
+  --text-2: #C4CCD8;
+  --text-3: #94A0B0;
+  --accent: #96B6F2;
+  --accent-hover: #B0CAF8;
+  --accent-press: #7C9EE0;
+  --accent-soft: rgba(150, 182, 242, .14);
+  --on-accent: #0B1526;
+  --success: #7FD1A6;
+  --success-soft: rgba(127, 209, 166, .12);
+  --danger: #FF7B6E;
+  --danger-soft: rgba(255, 123, 110, .12);
+  --warning: #E7C06A;
+  --qr-ink: #10141B;
+  --glass: rgba(14, 18, 24, .66);
+  --grain: .03;
+  --focus-ring: 0 0 0 2px #0E1218, 0 0 0 4px #96B6F2;
   --shadow-sm: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 1px 2px rgba(0, 0, 0, .4);
   --shadow-md: 0 1px 0 rgba(255, 255, 255, .04) inset, 0 8px 24px rgba(0, 0, 0, .35);
   --shadow-lg: 0 1px 0 rgba(255, 255, 255, .05) inset, 0 24px 60px rgba(0, 0, 0, .5);

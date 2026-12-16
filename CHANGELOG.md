@@ -7,6 +7,14 @@ semantic versioning.
 
 ### Added
 
+- **Home cards open the right tab.** Home is now the first screen: three
+  cards — To your phone, To another PC and From your phone — open Send or
+  Receive in one click. A card whose code is still open says Continue where
+  you left off. The cards work from the keyboard, with a visible focus ring.
+- **An optional tutorial, and a ? to reopen it.** After a code appears,
+  Show tutorial offers a short illustrated guide that follows the batch;
+  Not now skips it for that code. The ? button in the header brings the guide
+  back. The Receive guide explains the phone side.
 - **Beam resumes a transfer cut mid-file.** Each original travels as its own
   request and the receiver keeps the partial bytes. If the Wi-Fi drops, the
   sender asks how much arrived and continues from that exact byte instead of
@@ -18,6 +26,11 @@ semantic versioning.
 
 ### Changed
 
+- **Ink-blue palette on cool paper.** The window and the phone pages share a
+  new light and dark palette: cool paper with an ink-blue accent, and deep ink
+  with a lighter sky accent after dark. The old cream and green is gone.
+- **Every pane fits every language.** A permanent test lays out every window
+  pane in all fifteen languages, including the new Home cards and tutorial.
 - **Updates download in the background.** When a published release has its
   installer and checksum, HandDrop downloads and verifies it right away; the
   update card then only asks to restart. The hash check and the unsigned-build

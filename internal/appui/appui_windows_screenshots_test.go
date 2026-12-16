@@ -25,7 +25,15 @@ func TestScreenshots(t *testing.T) {
 		}
 	}
 
-	// Send with nearby PCs (hero shot).
+	// Home cards: the first screen on launch.
+	save("desktop-home.png", proofWindow(paneHome, false))
+	// The optional tutorial for a mixed batch.
+	tut := proofWindow(paneSend, true)
+	tut.send.summary = dropSummary{Photos: 1, Videos: 2, Documents: 1}
+	tut.tutorialDoneSend = "drop1"
+	tut.tutorialKind, tut.tutorialID, tut.tutorialOpen = "send", "drop1", true
+	save("desktop-tutorial.png", tut)
+	// Send with nearby PCs.
 	save("desktop-send.png", beamProofWindow(paneSend, false))
 	// Live mixed batch sending to a PC.
 	sending := beamProofWindow(paneSend, true)
@@ -49,4 +57,26 @@ func TestScreenshots(t *testing.T) {
 	}
 	recv.rebuildReceivedIndexLocked()
 	save("desktop-received-video.png", recv)
+	// Receive waiting for the phone with a code and countdown.
+	receive := proofWindow(paneReceive, false)
+	receive.recvQR = proofQR()
+	receive.receive = &request{id: "req1", expires: clock().Add(4 * time.Minute), state: "open"}
+	save("desktop-receive.png", receive)
+	// Settings with folder, ZIP, PIN and linked phones.
+	save("desktop-settings.png", proofWindow(paneSettings, true))
+	// Direct-link dialog with the Wi-Fi QR, network name and password.
+	link := proofWindow(paneSettings, true)
+	link.state.Hotspot = hotspotStatus{
+		Available: true,
+		State:     "on",
+		SSID:      "HandDrop-ABC123",
+		Password:  "JuniperLake482",
+		Address:   "192.168.137.1",
+		Owned:     true,
+		Clients:   1,
+	}
+	link.hotspotQR = proofQR()
+	link.recvQR = proofQR()
+	link.hotspotPrompt = true
+	save("direct-link.png", link)
 }

@@ -27,7 +27,7 @@
     // was just switched. A hard-coded pair drifted from tokens.css once
     // already; this cannot.
     const background = getComputedStyle(root).getPropertyValue('--bg').trim();
-    const color = background || (theme === 'dark' ? '#12110E' : '#F6F0E4');
+    const color = background || (theme === 'dark' ? '#0E1218' : '#F2F4F6');
     const light = document.querySelector('meta[name="theme-color"][media*="light"]');
     const dark = document.querySelector('meta[name="theme-color"][media*="dark"]');
     if (light) light.content = color;

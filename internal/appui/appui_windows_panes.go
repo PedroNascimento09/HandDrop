@@ -46,10 +46,10 @@ func (w *Window) masthead(hdc uintptr, width int32, state snapshot) {
 // two are quiet labels. The numbered index and the accent rule under the open
 // one read as a table of contents; a chip says "you are here" in one shape.
 
-func (w *Window) tabs(hdc uintptr, width, margin int32, view pane, pause pauseState) {
+func (w *Window) tabs(hdc uintptr, width, margin int32, view pane, pause pauseState, help bool) {
 	x := margin
 	end := x
-	for _, item := range []pane{paneSend, paneReceive, paneSettings} {
+	for _, item := range []pane{paneHome, paneSend, paneReceive, paneSettings} {
 		label := item.name()
 		wide := textWidth(hdc, label, w.fonts.tab) + 26
 		box := rect{x, 66, x + wide, 96}
@@ -72,6 +72,21 @@ func (w *Window) tabs(hdc uintptr, width, margin int32, view pane, pause pauseSt
 		end = box.right
 	}
 
+	// Once the tutorial row on the card is answered, a quiet ? here keeps the
+	// guide reachable for the rest of that code without bringing the row back.
+	metaRight := width - margin
+	if help {
+		metaRight -= 38
+		box := rect{width - margin - 28, 67, width - margin, 95}
+		fillColor, borderColor := paper2, ruleStrong
+		if w.hover == "tutorial:help" {
+			fillColor, borderColor = accentWash, accent
+		}
+		panel(hdc, box, fillColor, borderColor, 14)
+		drawText(hdc, "?", box, w.fonts.bodyBold, accent, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+		w.hit("tutorial:help", box)
+	}
+
 	// The far end of the index says which way the photos travel in this pane.
 	meta := map[pane]string{
 		paneSend:     "This PC → your phone",
@@ -87,15 +102,15 @@ func (w *Window) tabs(hdc uintptr, width, margin int32, view pane, pause pauseSt
 	}
 	if meta != "" {
 		metaWide := textWidth(hdc, meta, w.fonts.small)
-		if end+40+metaWide < width-margin {
-			drawText(hdc, meta, rect{width - margin - metaWide, 66, width - margin, 102}, w.fonts.small, metaColor,
+		if end+40+metaWide < metaRight {
+			drawText(hdc, meta, rect{metaRight - metaWide, 66, metaRight, 102}, w.fonts.small, metaColor,
 				dtSingleLine|dtVCenter|dtNoPrefix)
 		}
 	}
 	fill(hdc, rect{margin, 112, width - 32, 113}, rule)
 }
 
-func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, pause pauseState, drop *drop, code *frame, busy string) {
+func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, pause pauseState, drop *drop, code *frame, busy string, tutorial bool) {
 	total := box.right - box.left
 
 	if drop == nil {
@@ -165,13 +180,14 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, pause pauseStat
 		return
 	}
 
-	// A live drop is one card and nothing else: the code, the live link state
-	// and a way out. The window chrome stays; the pane does not compete with
-	// the thing the phone has to look at.
+	// A live drop is one card and nothing else: the code, the live link state,
+	// the optional tutorial row and a way out. The window chrome stays; the
+	// pane does not compete with the thing the phone has to look at. The card
+	// gives the header enough width for the batch summary beside the title and
+	// keeps a clear column for the close cross.
 	const pad = int32(28)
-	const beamRow int32 = 44
-	cardWidth := qrSide + pad*2
-	cardHeight := qrSide + pad*2 + 96 + beamRow
+	const cardWidth int32 = 344
+	const cardHeight int32 = 464
 	left := box.left + (total-cardWidth)/2
 	top := box.top + (box.bottom-box.top-cardHeight)/2
 	if left < box.left {
@@ -184,22 +200,25 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, pause pauseStat
 	raisedPanel(hdc, card, white, rule, 18)
 
 	drawText(hdc, "SCAN WITH YOUR PHONE",
-		rect{card.left + pad, card.top + 18, card.right - pad - 24, card.top + 36},
+		rect{card.left + pad, card.top + 14, card.right - pad - 42, card.top + 32},
 		w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
 	// What the batch carries, right on the header line: one photo, five
-	// photos and a video, a ZIP, or a whole folder.
+	// photos and a video, a ZIP, or a whole folder. It stops before the
+	// close cross instead of running under it.
 	if composition := describeSummary(drop.summary); composition != "" {
 		headerWide := textWidth(hdc, "SCAN WITH YOUR PHONE", w.fonts.monoBold)
-		room := (card.right - pad) - (card.left + pad + headerWide) - 8
+		headerRight := card.right - pad - 18
+		room := headerRight - (card.left + pad + headerWide) - 8
 		fitted := fitText(hdc, composition, w.fonts.small, room)
 		if fitted != "" {
 			wide := textWidth(hdc, fitted, w.fonts.small)
-			drawText(hdc, fitted, rect{card.right - pad - wide, card.top + 18, card.right - pad, card.top + 36},
+			drawText(hdc, fitted, rect{headerRight - wide, card.top + 14, headerRight, card.top + 32},
 				w.fonts.small, muted, dtSingleLine|dtVCenter|dtNoPrefix)
 		}
 	}
 
-	code4 := rect{card.left + pad, card.top + pad + 28, card.left + pad + qrSide, card.top + pad + 28 + qrSide}
+	qrLeft := card.left + (cardWidth-qrSide)/2
+	code4 := rect{qrLeft, card.top + 42, qrLeft + qrSide, card.top + 42 + qrSide}
 	if code != nil {
 		drawFrame(hdc, code, code4.left, code4.top, qrSide)
 	} else {
@@ -222,11 +241,14 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, pause pauseStat
 	// The code is what people want bigger; clicking it is the shortest path to
 	// a maximised window, and the same click brings the window back.
 	w.hit("win:max", code4)
-	w.connectionStrip(hdc, rect{card.left + pad, code4.bottom + 12, card.right - pad, code4.bottom + 60}, view)
+	w.connectionStrip(hdc, rect{card.left + pad, card.top + 312, card.right - pad, card.top + 356}, view)
 	// The other destination lives on the same card: a nearby PC, or the
 	// state of a PC send already in progress.
-	w.dropBeamRow(hdc, rect{card.left + pad, code4.bottom + 64, card.right - pad, code4.bottom + 92}, state, drop)
-	drawText(hdc, hint, rect{card.left + pad, card.bottom - 30, card.right - pad, card.bottom - 10},
+	w.dropBeamRow(hdc, rect{card.left + pad, card.top + 360, card.right - pad, card.top + 384}, state, drop)
+	if tutorial {
+		w.tutorialPrompt(hdc, rect{card.left + pad, card.top + 390, card.right - pad, card.top + 414})
+	}
+	drawText(hdc, hint, rect{card.left + pad, card.top + 422, card.right - pad, card.top + 440},
 		w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtEndEllipse|dtNoPrefix)
 
 	// The × in the corner discards the batch and spends the link at once.
@@ -332,7 +354,7 @@ func (w *Window) dropCard(hdc uintptr, box rect) {
 
 // statusColumn shows the live side of an open drop.
 
-func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, pause pauseState, request *request, code *frame, busy string) {
+func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, pause pauseState, request *request, code *frame, busy string, tutorial bool) {
 	if request == nil {
 		total := box.right - box.left
 		w.mark("receive-art", 0)
@@ -444,7 +466,7 @@ func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, pause pauseS
 	// to pin it to the left edge and leave the right half of the pane empty;
 	// the pair is centred now, and drops a little on a tall window.
 	total := box.right - box.left
-	const cardW, cardH, gap = 332, 426, 44
+	const cardW, cardH, gap = 332, 456, 44
 	columnW := int32(460)
 	if spare := total - cardW - gap; spare < columnW {
 		columnW = spare
@@ -464,9 +486,9 @@ func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, pause pauseS
 	groupTop := box.top + 6 + drop
 	card := rect{groupLeft, groupTop, groupLeft + cardW, groupTop + cardH}
 	raisedPanel(hdc, card, white, rule, 18)
-	drawText(hdc, "SCAN WITH YOUR PHONE", rect{card.left + 36, card.top + 20, card.right - 36, card.top + 38},
+	drawText(hdc, "SCAN WITH YOUR PHONE", rect{card.left + 36, card.top + 14, card.right - 36, card.top + 32},
 		w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
-	qr := rect{card.left + 36, card.top + 50, card.left + 36 + qrSide, card.top + 50 + qrSide}
+	qr := rect{card.left + 36, card.top + 42, card.left + 36 + qrSide, card.top + 42 + qrSide}
 	if code != nil {
 		drawFrame(hdc, code, qr.left, qr.top, qrSide)
 	} else {
@@ -479,10 +501,13 @@ func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, pause pauseS
 		view.detail = "Join " + state.Hotspot.SSID + ", then scan."
 	}
 	view, hint := connectionStatus(view, receiveConnectionHint(request), pause)
-	w.connectionStrip(hdc, rect{card.left + 36, qr.bottom + 10, card.right - 36, qr.bottom + 58}, view)
-	drawText(hdc, hint, rect{card.left + 36, qr.bottom + 64, card.right - 36, qr.bottom + 82},
+	w.connectionStrip(hdc, rect{card.left + 36, card.top + 310, card.right - 36, card.top + 354}, view)
+	drawText(hdc, hint, rect{card.left + 36, card.top + 358, card.right - 36, card.top + 376},
 		w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtEndEllipse|dtNoPrefix)
-	w.textButton(hdc, "receive:cancel", rect{card.left + 60, qr.bottom + 86, card.right - 60, qr.bottom + 110},
+	if tutorial {
+		w.tutorialPrompt(hdc, rect{card.left + 36, card.top + 382, card.right - 36, card.top + 406})
+	}
+	w.textButton(hdc, "receive:cancel", rect{card.left + 60, card.top + 414, card.right - 60, card.top + 438},
 		"Cancel this code")
 
 	column := rect{card.right + gap, groupTop + 4, card.right + gap + columnW, box.bottom - drop}
@@ -987,7 +1012,7 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 	// window is taller than the two columns need, the block is centred in the
 	// room above the footer instead of leaving a band of empty paper under it.
 	room := box.bottom - box.top
-	const settingsBlock int32 = 566
+	const settingsBlock int32 = 440
 	shift := int32(0)
 	// Only real spare room earns the shift: on a short window the block is
 	// taller than the estimate above, and pushing it down put the PIN row
@@ -1011,7 +1036,9 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 	secondRight := second + colWidth
 	twoColumns := pair > colWidth
 
-	y := top + 74
+	// The rows are spaced so the whole left column, PIN included, clears the
+	// version line even at the 820×660 minimum window.
+	y := top + 68
 	y = w.settingsSection(hdc, left, y, right, "Transfers")
 
 	folderAction := "Choose folder"
@@ -1021,7 +1048,7 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 	w.textButton(hdc, "settings:folder", rect{right - folderWide, y, right, y + 24}, folderAction)
 	drawText(hdc, shortenMiddle(state.ReceiveFolder, 52), rect{left, y + 24, right, y + 46}, w.fonts.small, muted,
 		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-	y += 58
+	y += 52
 
 	// A pause switch sits between what leaves and what arrives: it is the one
 	// setting that changes the other person's experience, not just yours.
@@ -1032,7 +1059,7 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 	pauseHint := pauseSettingHint(pause)
 	drawText(hdc, pauseHint, rect{left, y + 32, right, y + 52}, w.fonts.small, muted,
 		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-	y += 66
+	y += 56
 
 	zipSwitch := rect{right - 76, y + 3, right, y + 31}
 	drawText(hdc, "One ZIP file", rect{left, y, zipSwitch.left - 12, y + 30}, w.fonts.body, ink,
@@ -1040,7 +1067,7 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 	w.switchButton(hdc, "settings:zip", zipSwitch, state.ReceiveZip)
 	drawText(hdc, "Bundle a batch into one archive.", rect{left, y + 32, right, y + 52}, w.fonts.small, muted,
 		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-	y += 66
+	y += 56
 
 	directState := "Off"
 	directAction := "Set up"
@@ -1057,14 +1084,15 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 		directState = "Not available"
 	}
 	directWide := textWidth(hdc, directAction, w.fonts.smallBold)
-	drawText(hdc, "Direct link", rect{left, y, left + 110, y + 30}, w.fonts.body, ink,
+	directLabelWide := textWidth(hdc, "Direct link", w.fonts.body)
+	drawText(hdc, "Direct link", rect{left, y, left + directLabelWide + 4, y + 30}, w.fonts.body, ink,
 		dtSingleLine|dtVCenter|dtNoPrefix)
-	drawText(hdc, shortenMiddle(directState, 40), rect{left + 108, y, right - directWide - 16, y + 30},
+	drawText(hdc, shortenMiddle(directState, 40), rect{left + directLabelWide + 16, y, right - directWide - 16, y + 30},
 		w.fonts.body, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 	w.textButton(hdc, "hotspot:open", rect{right - directWide, y + 2, right, y + 28}, directAction)
 	drawText(hdc, "A private Wi-Fi for a phone without your router.", rect{left, y + 32, right, y + 52},
 		w.fonts.small, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-	y += 76
+	y += 62
 
 	y = w.settingsSection(hdc, left, y, right, "Security")
 	modeSwitch := rect{right - 76, y + 3, right, y + 31}
@@ -1077,7 +1105,7 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 	}
 	drawText(hdc, modeHint, rect{left, y + 32, right, y + 52}, w.fonts.small, muted,
 		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-	y += 66
+	y += 56
 	if !state.SecurityMode && state.PinSet {
 		// A saved PIN that is not being asked for is the most confusing state
 		// in this pane, so it is said out loud instead of hiding in grey.
@@ -1087,9 +1115,10 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 	}
 
 	pinLabel := "Access PIN"
-	drawText(hdc, pinLabel, rect{left, y, left + 150, y + 26}, w.fonts.body, ink,
+	pinLabelWide := textWidth(hdc, pinLabel, w.fonts.body)
+	drawText(hdc, pinLabel, rect{left, y, left + pinLabelWide + 4, y + 26}, w.fonts.body, ink,
 		dtSingleLine|dtVCenter|dtNoPrefix)
-	valueLeft := left + textWidth(hdc, pinLabel, w.fonts.body) + 20
+	valueLeft := left + pinLabelWide + 20
 	value := "Not set"
 	if state.PinSet {
 		value = "Six digits, set"
@@ -1110,7 +1139,7 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 	// The right column answers the other question: who, and which keys.
 	footerY := box.bottom - 8
 	if twoColumns {
-		y2 := top + 74
+		y2 := top + 68
 		y2 = w.settingsSection(hdc, second, y2, secondRight, "Phones")
 		if len(state.Pairs) == 0 {
 			drawText(hdc, "No phones remembered yet.", rect{second, y2, secondRight, y2 + 24}, w.fonts.body, muted,
@@ -1135,6 +1164,12 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 					rows = maxRows
 				}
 			}
+			// Forget sizes itself from its label, so "Dimenticare" fits as
+			// comfortably as "Forget".
+			forgetWide := textWidth(hdc, "Forget", w.fonts.smallBold) + 16
+			if forgetWide < 72 {
+				forgetWide = 72
+			}
 			for _, device := range state.Pairs[:rows] {
 				label := device.Label
 				if label == "" {
@@ -1146,9 +1181,9 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 				if when, err := time.Parse(time.RFC3339, device.LastSeen); err == nil {
 					label += " · " + ago(when)
 				}
-				drawText(hdc, shortenMiddle(label, 34), rect{second, y2, secondRight - 80, y2 + 26}, w.fonts.body, ink,
+				drawText(hdc, shortenMiddle(label, 34), rect{second, y2, secondRight - forgetWide - 8, y2 + 26}, w.fonts.body, ink,
 					dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-				w.textButton(hdc, "pair:"+device.ID, rect{secondRight - 72, y2 + 1, secondRight, y2 + 25}, "Forget")
+				w.textButton(hdc, "pair:"+device.ID, rect{secondRight - forgetWide, y2 + 1, secondRight, y2 + 25}, "Forget")
 				y2 += 34
 			}
 			if rows < len(state.Pairs) {
@@ -1233,7 +1268,7 @@ func (w *Window) settingsSection(hdc uintptr, left, y, right int32, title string
 	drawText(hdc, title, rect{left, y, left + 260, y + 20}, w.fonts.smallBold, ink,
 		dtSingleLine|dtVCenter|dtNoPrefix)
 	fill(hdc, rect{left, y + 22, right, y + 23}, rule)
-	return y + 32
+	return y + 30
 }
 
 // shortcutRow is one editable shortcut: the keys, and the action that puts the
@@ -1241,18 +1276,28 @@ func (w *Window) settingsSection(hdc uintptr, left, y, right int32, title string
 
 func (w *Window) shortcutRow(hdc uintptr, left, y, right int32, label, keys, which string) int32 {
 	drawText(hdc, label, rect{left, y, left + 170, y + 24}, w.fonts.body, ink, dtSingleLine|dtVCenter|dtNoPrefix)
+	// The action buttons size themselves from their label so a longer
+	// translation never spills out of a fixed-width slot.
+	changeWide := textWidth(hdc, "Change", w.fonts.smallBold) + 14
+	if changeWide < 64 {
+		changeWide = 64
+	}
+	cancelWide := textWidth(hdc, "Cancel", w.fonts.smallBold) + 18
+	if cancelWide < 56 {
+		cancelWide = 56
+	}
 	if w.recording == which {
-		drawText(hdc, "PRESS KEYS…", rect{left + 170, y, right - 64, y + 24}, w.fonts.monoBold, accent,
-			dtSingleLine|dtVCenter|dtNoPrefix)
-		w.textButton(hdc, "shortcut:cancel", rect{right - 56, y, right, y + 24}, "Cancel")
+		drawText(hdc, "PRESS KEYS…", rect{left + 170, y, right - cancelWide - 12, y + 24}, w.fonts.monoBold, accent,
+			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+		w.textButton(hdc, "shortcut:cancel", rect{right - cancelWide, y, right, y + 24}, "Cancel")
 		return y + 30
 	}
 	keysWide := textWidth(hdc, keys, w.fonts.monoBold) + 20
-	keysBox := rect{right - 74 - keysWide, y + 2, right - 74, y + 26}
+	keysBox := rect{right - changeWide - 10 - keysWide, y + 2, right - changeWide - 10, y + 26}
 	panel(hdc, keysBox, paper2, ruleStrong, 6)
 	drawText(hdc, keys, rect{keysBox.left, keysBox.top, keysBox.right, keysBox.bottom}, w.fonts.monoBold, ink,
 		dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
-	w.textButton(hdc, "shortcut:"+which, rect{right - 64, y, right, y + 24}, "Change")
+	w.textButton(hdc, "shortcut:"+which, rect{right - changeWide, y, right, y + 24}, "Change")
 	return y + 30
 }
 

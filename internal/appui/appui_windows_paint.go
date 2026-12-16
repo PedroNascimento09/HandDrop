@@ -10,37 +10,38 @@ import (
 
 // Frame setup, fonts, surfaces and the paint entry point.
 
-// The palette, type scale and shapes are the ones the browser page used: warm
-// paper, green-black ink, one deep evergreen accent, printed rather than
-// webby. GDI has no CSS, so the tokens are written out here, in design units;
-// gdiZoom turns them into the display's pixels once per frame.
-// The values below are the light room. applyPalette swaps the whole set on
-// every frame, so both themes live in appui_windows_theme.go; these are only
+// The palette, type scale and shapes are the ones the browser page used: cool
+// paper, blue-black ink, one ink-blue accent, printed rather than webby. The
+// blue comes from the hand mark itself, so the logo and the interface finally
+// belong to the same drawing. GDI has no CSS, so the tokens are written out
+// here, in design units; gdiZoom turns them into the display's pixels once per
+// frame. The values below are the light room. applyPalette swaps the whole set
+// on every frame, so both themes live in appui_windows_theme.go; these are only
 // the starting point before the first paint.
 var (
-	ink         = rgb(0x1c, 0x17, 0x12)
-	inkSoft     = rgb(0x4a, 0x41, 0x37)
-	muted       = rgb(0x6d, 0x63, 0x55)
-	paper       = rgb(0xf6, 0xf0, 0xe4)
-	paper2      = rgb(0xff, 0xfd, 0xf7)
-	paper3      = rgb(0xfb, 0xf5, 0xe9)
-	rule        = rgb(0xe7, 0xdd, 0xcb)
-	ruleStrong  = rgb(0xd2, 0xc5, 0xac)
-	accent      = rgb(0x2b, 0x5c, 0x45)
-	accentPress = rgb(0x1b, 0x3d, 0x2e)
-	accentWash  = rgb(0xe6, 0xed, 0xe8)
-	accentSoft  = rgb(0xa9, 0xc6, 0xb6)
-	bad         = rgb(0xa8, 0x25, 0x1c)
+	ink         = rgb(0x14, 0x18, 0x21)
+	inkSoft     = rgb(0x3f, 0x47, 0x56)
+	muted       = rgb(0x5e, 0x68, 0x78)
+	paper       = rgb(0xf2, 0xf4, 0xf6)
+	paper2      = rgb(0xff, 0xff, 0xff)
+	paper3      = rgb(0xe9, 0xee, 0xf3)
+	rule        = rgb(0xdc, 0xe2, 0xe9)
+	ruleStrong  = rgb(0xc2, 0xcc, 0xd8)
+	accent      = rgb(0x21, 0x48, 0xa8)
+	accentPress = rgb(0x16, 0x32, 0x78)
+	accentWash  = rgb(0xe4, 0xeb, 0xf8)
+	accentSoft  = rgb(0xb3, 0xc5, 0xe8)
+	bad         = rgb(0xb3, 0x26, 0x1e)
 	white       = rgb(0xff, 0xff, 0xff)
 	// shadow is drawn under every raised card. It is a real shadow in both
 	// rooms; blending toward ink in the dark palette used to turn it into a
 	// pale halo around every panel.
-	shadow = rgb(0xd8, 0xcc, 0xb8)
+	shadow = rgb(0xd2, 0xda, 0xe5)
 
 	// backdropTop and backdropBottom give the page a soft paper fall without
 	// a flat wall of one colour behind the cards.
-	backdropTop    = rgb(0xf8, 0xf2, 0xe7)
-	backdropBottom = rgb(0xef, 0xe6, 0xd6)
+	backdropTop    = rgb(0xf7, 0xf9, 0xfb)
+	backdropBottom = rgb(0xe9, 0xed, 0xf2)
 )
 
 const (
@@ -120,6 +121,7 @@ type surface struct {
 	old    syscall.Handle
 	width  int32
 	height int32
+	bits   unsafe.Pointer
 }
 
 // solid paints, pens and measured strings are reused for the life of the
@@ -218,6 +220,18 @@ func (w *Window) releaseFonts() {
 	fontTracking = map[syscall.Handle]int32{}
 }
 
+// surfacePixels hands out the frame buffer the surface DC draws into, so the
+// compose pass can blend over pixels that GDI calls have already laid down.
+func (w *Window) surfacePixels() []byte {
+	w.mu.Lock()
+	surface := w.surface
+	w.mu.Unlock()
+	if surface == nil || surface.bits == nil || surface.width <= 0 || surface.height <= 0 {
+		return nil
+	}
+	return unsafe.Slice((*byte)(surface.bits), int(surface.width)*int(surface.height)*4)
+}
+
 // ensureSurface returns the memory DC for this size, building it only when the
 // size actually changed.
 
@@ -233,14 +247,20 @@ func (w *Window) ensureSurface(reference uintptr, width, height int32) uintptr {
 	if dc == 0 {
 		return 0
 	}
-	bitmap, _, _ := procCreateCompatibleBitmap.Call(reference, uintptr(width), uintptr(height))
-	if bitmap == 0 {
+	// A DIB section rather than a device bitmap: same pixels on screen, but
+	// the frame buffer is addressable, which is what lets the tutorial veil
+	// blend the page it dims instead of painting a solid wall over it.
+	var bits unsafe.Pointer
+	info := bitmapInfo{size: 40, width: width, height: -height, planes: 1, bitCount: 32}
+	bitmap, _, _ := procCreateDIBSection.Call(dc, uintptr(unsafe.Pointer(&info)), 0,
+		uintptr(unsafe.Pointer(&bits)), 0, 0)
+	if bitmap == 0 || bits == nil {
 		procDeleteDC.Call(dc)
 		return 0
 	}
 	old, _, _ := procSelectObject.Call(dc, bitmap)
 
-	next := &surface{dc: dc, bitmap: syscall.Handle(bitmap), old: syscall.Handle(old), width: width, height: height}
+	next := &surface{dc: dc, bitmap: syscall.Handle(bitmap), old: syscall.Handle(old), width: width, height: height, bits: bits}
 	w.mu.Lock()
 	previous := w.surface
 	w.surface = next
@@ -355,7 +375,11 @@ func paintWindow(handle syscall.Handle) {
 	if mem == 0 {
 		return
 	}
-	w.compose(mem, width, height, zoom)
+	pixels := w.surfacePixels()
+	if pixels == nil {
+		return
+	}
+	w.compose(mem, pixels, width, height, zoom)
 	procBitBlt.Call(hdc, 0, 0, uintptr(width), uintptr(height), mem, 0, 0, srccopy)
 }
 
@@ -364,7 +388,7 @@ func paintWindow(handle syscall.Handle) {
 // scale proofs render through the same call, so a measured frame and a real
 // frame cannot drift apart.
 
-func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
+func (w *Window) compose(dc uintptr, pixels []byte, width, height int32, zoom float64) {
 	gdiZoom = zoom
 	w.ensureFonts(zoom)
 	if audit != nil {
@@ -402,6 +426,11 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 	beamPicker := w.beamPicker
 	beamLink := w.beamLink
 	beamPickPage := w.beamPickPage
+	homeFocus := w.homeFocus
+	tutorialOpen := w.tutorialOpen
+	tutorialKind := w.tutorialKind
+	tutorialDoneSend := w.tutorialDoneSend
+	tutorialDoneReceive := w.tutorialDoneReceive
 	var beamPicked map[string]bool
 	if len(w.beamPick) > 0 {
 		beamPicked = make(map[string]bool, len(w.beamPick))
@@ -422,9 +451,23 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 	designW := int32(math.Round(float64(width) / zoom))
 	designH := int32(math.Round(float64(height) / zoom))
 
+	// The tutorial row is offered once per open code; answering it, either
+	// way, keeps it hidden until a new code replaces the old one. A modal
+	// over the pane also hides it: nothing behind a card is clickable.
+	modalOpen := updatePrompt || hotspotPrompt || beamPicker || beamLink || beamOffer != nil ||
+		(view == paneSettings && pinEditing)
+	showSendTutorial := send != nil && send.id != "" && send.id != tutorialDoneSend && !modalOpen
+	showReceiveTutorial := request != nil && request.id != "" && len(request.files) == 0 &&
+		request.id != tutorialDoneReceive && !modalOpen
+	// Once the row is answered the ? in the tab strip takes over for the
+	// rest of that code, in both directions.
+	showTutorialHelp := !modalOpen && !tutorialOpen &&
+		((view == paneSend && send != nil && send.id != "" && send.id == tutorialDoneSend) ||
+			(view == paneReceive && request != nil && request.id != "" && len(request.files) == 0 && request.id == tutorialDoneReceive))
+
 	margin := int32(32)
 	w.masthead(dc, designW, state)
-	w.tabs(dc, designW, margin, view, pause)
+	w.tabs(dc, designW, margin, view, pause, showTutorialHelp)
 
 	box := rect{margin, 126, designW - margin, designH - 58}
 	w.region("footer", rect{0, designH - 58, designW, designH})
@@ -441,12 +484,14 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 	}
 	if box.right > box.left && box.bottom > box.top {
 		switch view {
+		case paneHome:
+			w.homePane(dc, box, send, request, homeFocus)
 		case paneReceive:
-			w.receivePane(dc, box, state, pause, request, receiveQR, busy)
+			w.receivePane(dc, box, state, pause, request, receiveQR, busy, showReceiveTutorial)
 		case paneSettings:
 			w.settingsPane(dc, box, state, pause)
 		default:
-			w.sendPane(dc, box, state, pause, send, sendQR, busy)
+			w.sendPane(dc, box, state, pause, send, sendQR, busy, showSendTutorial)
 		}
 		// A transfer just landed: the content area takes the signature
 		// colour for a beat and settles back to paper.
@@ -486,6 +531,21 @@ func (w *Window) compose(dc uintptr, width, height int32, zoom float64) {
 	}
 	if beamLink && beamOffer == nil && !beamPicker && !updatePrompt && !hotspotPrompt && !(view == paneSettings && pinEditing) {
 		w.beamLinkDialog(dc, designW, designH, state, busy)
+	}
+	if tutorialOpen && !updatePrompt && !hotspotPrompt && beamOffer == nil && !beamPicker && !beamLink {
+		// A real translucent veil settles the page behind the guide, so the
+		// tabs and the code do not compete with it on a small window. The wash
+		// blends into the frame buffer; a solid fill would bury the page.
+		veilColor, veilAlpha := ink, byte(58)
+		if state.Theme == "dark" {
+			veilColor, veilAlpha = shadow, byte(120)
+		}
+		veil(pixels, width, height, veilColor, veilAlpha)
+		summary := dropSummary{}
+		if tutorialKind == "send" && send != nil {
+			summary = send.summary
+		}
+		w.tutorialDialog(dc, designW, designH, tutorialKind, summary)
 	}
 	if toast != "" {
 		w.toastCard(dc, toast, designW, designH)

@@ -180,12 +180,12 @@ func receiveConnectionHint(request *request) string {
 }
 
 // connectionStrip paints the one status a person needs, with the same shape in
-// both directions. Green marks a live path; the neutral room is used only
+// both directions. The accent marks a live path; the neutral room is used only
 // while the code is still waiting to be scanned.
 func (w *Window) connectionStrip(hdc uintptr, box rect, view connectionView) {
 	background, border, labelColor, dot := paper3, rule, muted, muted
 	if view.paused {
-		// Paused is a deliberate state, not a dead one: the brass treatment
+		// Paused is a deliberate state, not a dead one: the accent wash
 		// and the two bars keep it from reading as "still connecting".
 		background, border, labelColor, dot = accentWash, accentSoft, accent, accent
 	} else if view.live {
