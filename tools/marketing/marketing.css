@@ -166,16 +166,16 @@ img { display: block; }
   position: absolute;
   right: 0;
   top: 0;
-  width: 1060px;
+  width: 900px;
   height: 900px;
   z-index: 2;
 }
 
 .hero-window {
   position: absolute;
-  right: -150px;
-  top: 128px;
-  width: 890px;
+  right: -8px;
+  top: 216px;
+  width: 640px;
   padding: 9px;
   background: #fff;
   border: 1px solid rgba(14, 26, 47, .07);
@@ -188,7 +188,7 @@ img { display: block; }
 
 .hero-phone {
   position: absolute;
-  left: 34px;
+  left: 60px;
   bottom: 66px;
   width: 264px;
   padding: 9px;

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Renders the marketing cards in tools/marketing/ to docs/marketing/*.png
 # with headless Chrome or Edge. Same sources, same pixels, every time.
+# Every card renders at 2x so text and edges stay sharp on 4K screens.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -42,7 +43,7 @@ render() {
     --no-default-browser-check \
     --disable-extensions \
     --allow-file-access-from-files \
-    --force-device-scale-factor=1 \
+    --force-device-scale-factor=2 \
     --user-data-dir="$PROFILE" \
     --window-size="$width,$height" \
     --virtual-time-budget=2000 \
