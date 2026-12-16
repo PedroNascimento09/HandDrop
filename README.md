@@ -25,6 +25,14 @@
   <sub><strong>Windows</strong> &nbsp;·&nbsp; Free &amp; open source &nbsp;·&nbsp; Works offline</sub>
 </p>
 
+<p align="center">
+  <a href="https://github.com/PedroNascimento09/HandDrop/releases/latest"><strong>Download for Windows</strong></a> &nbsp;·&nbsp; or <code>winget install HandDrop.HandDrop</code>
+</p>
+
+<p align="center">
+  <img src="docs/marketing/demo.gif" alt="HandDrop in motion: open Receive on the PC, pick three photos on the phone, save the originals on the PC" width="100%">
+</p>
+
 ## Install
 
 ```powershell
@@ -68,7 +76,7 @@ No router? **Phone on another Wi-Fi** creates a private WPA2 network straight fr
 ## Private by construction
 
 <p align="center">
-  <img src="docs/marketing/dark.png" alt="HandDrop by the numbers: 2 GB per batch, 15 languages, 0 bytes to the cloud, 256-bit encrypted Beam" width="100%">
+  <img src="docs/marketing/privacy.png" alt="HandDrop by the numbers: 2 GB per batch, 15 languages, 0 bytes to the cloud, 256-bit encrypted Beam" width="100%">
 </p>
 
 - **The PC is the server.** No account, no telemetry, no cloud. Files move over your own network and stay there.

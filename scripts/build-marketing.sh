@@ -57,7 +57,7 @@ render() {
 }
 
 render hero 1600 900
-render dark 1600 760
+render privacy 1600 760
 render flow-phone 1200 700
 render flow-beam 1200 700
 render flow-offline 1200 700
