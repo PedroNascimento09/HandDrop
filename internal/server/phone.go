@@ -254,6 +254,11 @@ func (s *Server) handlePhonePage(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handlePhoneAsset(name, contentType string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if name == "sw.js" {
+			// The page registers the worker for /phone without the trailing
+			// slash; this header lets that scope extend to the page itself.
+			w.Header().Set("Service-Worker-Allowed", "/phone")
+		}
 		body, err := fs.ReadFile(handdrop.PhoneFS, "frontend/phone/"+name)
 		if err != nil {
 			writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "not found"})
