@@ -503,7 +503,10 @@ func (s *Server) deliver(drop drops.Drop, peer discovery.Service, key string) {
 				}
 				token, openErr := decryptBeamGrant(sessionKey, status.Grant)
 				if openErr != nil {
-					s.setOutbound(key, func(job *outboundBeam) { job.State = "failed"; job.Error = "the other PC sent an invalid pairing grant" })
+					s.setOutbound(key, func(job *outboundBeam) {
+						job.State = "failed"
+						job.Error = "the other PC sent an invalid pairing grant"
+					})
 					return
 				}
 				if err := s.beam.Remember(peer.ID, peer.Name, base, token); err != nil {

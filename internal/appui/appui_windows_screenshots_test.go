@@ -9,8 +9,9 @@ import (
 	"time"
 )
 
-// Regenerates the README screenshots in docs/screenshots from the proof
-// windows, so the pictures cannot drift from the code:
+// Regenerates the review screenshots in docs/screenshots (local output, not
+// tracked) from the proof windows, so the pictures cannot drift from the code.
+// The README cards use the 2x captures in docs/marketing/source:
 //
 //	go test ./internal/appui -tags proofs -run TestScreenshots -count=1
 func TestScreenshots(t *testing.T) {

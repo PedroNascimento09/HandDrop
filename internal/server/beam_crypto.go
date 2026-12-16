@@ -44,6 +44,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strings"
 
 	"github.com/PedroNascimento09/handdrop/internal/beam"
@@ -235,6 +236,9 @@ func newBeamAEAD(key []byte) (cipher.AEAD, error) {
 // unique per session, and the nonce carries the file index and chunk number.
 func beamNonce(fileIndex int, chunk uint64) []byte {
 	nonce := make([]byte, 12)
+	if fileIndex < 0 || fileIndex > math.MaxUint32 {
+		fileIndex = 0
+	}
 	binary.BigEndian.PutUint32(nonce[0:4], uint32(fileIndex))
 	binary.BigEndian.PutUint64(nonce[4:12], chunk)
 	return nonce

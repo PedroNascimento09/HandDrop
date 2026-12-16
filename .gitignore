@@ -14,8 +14,7 @@ bin/
 # metrics.json describe one machine's measurement run. Only the curated images
 # the README shows are tracked.
 /screenshots/
-/docs/screenshots/scale/
-/docs/screenshots/hot/
+/docs/screenshots/
 /internal/appui/screenshots/
 
 # Working notes kept on this machine only: the change and audit log, the launch
