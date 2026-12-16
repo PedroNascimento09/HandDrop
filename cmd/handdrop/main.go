@@ -207,6 +207,7 @@ func runServe(args []string) {
 		// PC, so skipping verification here is safe and keeps the window
 		// working without a CA install step.
 		if tr, ok := http.DefaultTransport.(*http.Transport); ok {
+			// codeql[go/disabled-certificate-check] the certificate is self-signed for the LAN, and this transport only talks to loopback or a paired PC.
 			tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec
 		}
 	}

@@ -167,12 +167,6 @@ func iconFillCircle(color uintptr, cx, cy, radius float64) iconPrimitive {
 	}}
 }
 
-func iconStrokeCircle(color uintptr, cx, cy, radius, halfWidth float64) iconPrimitive {
-	return iconPrimitive{color: color, sdf: func(x, y float64) float64 {
-		return math.Abs(math.Hypot(x-cx, y-cy)-radius) - halfWidth
-	}}
-}
-
 func iconStrokeBox(color uintptr, x0, y0, x1, y1, radius, halfWidth float64) iconPrimitive {
 	cx, cy := (x0+x1)/2, (y0+y1)/2
 	hx, hy := (x1-x0)/2, (y1-y0)/2
