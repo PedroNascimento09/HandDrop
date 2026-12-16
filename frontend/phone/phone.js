@@ -426,6 +426,8 @@
           attempts = 0;
           paint();
         } catch (err) {
+          const status = err && err.status;
+          if (status === 401 || status === 413 || status === 503) { fail(err); return; }
           attempts += 1;
           if (attempts > 5) { fail(err); return; }
           // The server kept the bytes it received. Resending from the same
