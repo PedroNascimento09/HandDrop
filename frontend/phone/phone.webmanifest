@@ -7,6 +7,15 @@
   "display": "standalone",
   "background_color": "#EFEDE6",
   "theme_color": "#2F5B4A",
+  "share_target": {
+    "action": "/phone/share",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  },
   "icons": [
     {
       "src": "/icon.png",

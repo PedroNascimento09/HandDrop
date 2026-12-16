@@ -7,6 +7,8 @@ semantic versioning.
 
 ### Added
 
+- **Byte-level phone resume.** The linked phone now sends each file in 1 MiB chunks through `POST /api/phone/chunk`. A dropped Wi-Fi or a closed page continues from the last byte the PC holds, not from zero. The pending copy is staged in a temporary folder and removed after saving or after 30 idle minutes.
+- **Share into HandDrop from the phone.** The PWA manifest registers a share target (`/phone/share`), so text and links from the system share sheet open in the note box, ready to send. The page also recovers by itself when Wi-Fi comes back.
 - **History on the phone.** The linked `/phone` page links to `/phone/history`: newest first, with kind, name, time, size, source and whether the file is still on the PC. Served by `GET /api/phone/history`, which requires the linked-phone cookie and never returns a PC path or folder.
 
 - **Clean paper, no grain.** Removed the dotted paper-grain background (`feTurbulence`) from the phone pages, turned dashed card borders solid, and dropped `background-attachment: fixed`. The pages are cleaner and scroll smoother.

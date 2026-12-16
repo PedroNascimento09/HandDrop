@@ -137,6 +137,8 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /phone/history.css", s.handlePhoneAsset("history.css", "text/css; charset=utf-8"))
 	mux.HandleFunc("GET /phone/history.js", s.handlePhoneAsset("history.js", "text/javascript; charset=utf-8"))
 	mux.HandleFunc("POST /api/phone/upload", s.handlePhoneUpload)
+	mux.HandleFunc("POST /api/phone/chunk", s.handlePhoneChunk)
+	mux.HandleFunc("GET /phone/share", s.handlePhoneShare)
 	mux.HandleFunc("POST /api/phone/forget", s.handlePhoneForget)
 	s.local("GET /api/phone/inbox", s.handlePhoneInbox)
 	s.local("GET /api/pairs", s.handlePairs)

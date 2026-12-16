@@ -202,9 +202,11 @@ HandDrop is deliberately focused: any file, with the same private, QR-first flow
 - [x] **PC to PC (Beam) and Beam link.** Drop files, click the other PC — even across different Wi-Fi networks. See [docs/pc-to-pc.md](docs/pc-to-pc.md).
 - [x] **`handdrop send` CLI and Explorer context menu.** See [docs/sending-from-a-terminal.md](docs/sending-from-a-terminal.md).
 - [x] **Installable phone page.** The linked `/phone` page is a PWA with a service worker; add it to the home screen.
-- [ ] **E2E Beam encryption and byte-level phone resume.** Protocol work; Beam already resumes per file and phone retries are duplicate-safe.
+- [x] **Byte-level phone resume.** The linked phone sends each file in chunks through `POST /api/phone/chunk`; a dropped Wi-Fi continues from the last byte the PC holds.
+- [x] **Share into HandDrop from the phone.** The PWA is a share target (`/phone/share`), so text and links from the system share sheet open in the note box ready to send.
+- [ ] **E2E Beam encryption.** Protocol work; Beam already resumes per file.
 - [ ] **More direct-link platforms.** Bring the no-router path to macOS and Linux.
-- [ ] **More phone conveniences.** Improve native share and background transfers without adding an app.
+- [ ] **Background transfers on the phone.** Keep a transfer running with the page closed, without adding a native app.
 
 The best way to shape the roadmap is to [open an issue](https://github.com/PedroNascimento09/HandDrop/issues) with the file type or workflow you need.
 

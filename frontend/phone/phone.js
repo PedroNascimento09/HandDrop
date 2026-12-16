@@ -293,7 +293,44 @@
     show('unpaired');
   };
 
-  const send = (attempt = 0) => {
+  // Byte-level resume: each file travels in 1 MiB chunks with a stable
+  // upload id. If Wi-Fi drops, the next chunk continues from the offset the
+  // server holds — never from zero.
+  const CHUNK = 1024 * 1024;
+  const newUploadId = () => (window.crypto && crypto.randomUUID)
+    ? crypto.randomUUID()
+    : `u-${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+
+  const postChunk = (id, file, rel, offset, onChunkProgress) => new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/phone/chunk');
+    xhr.setRequestHeader('X-Upload-Id', id);
+    xhr.setRequestHeader('X-Upload-Offset', String(offset));
+    xhr.setRequestHeader('X-Upload-Size', String(file.size));
+    xhr.setRequestHeader('X-Upload-Name', file.name || 'file.bin');
+    if (rel) xhr.setRequestHeader('X-Upload-Rel', rel);
+    xhr.upload.addEventListener('progress', (event) => {
+      if (event.lengthComputable) onChunkProgress(event.loaded, event.total);
+    });
+    xhr.addEventListener('load', () => {
+      let body = null;
+      try { body = JSON.parse(xhr.responseText); } catch { body = null; }
+      if (xhr.status === 200 && body) { resolve(body); return; }
+      if (xhr.status === 409 && body && Number.isFinite(Number(body.offset))) {
+        resolve({ conflict: true, offset: Number(body.offset) });
+        return;
+      }
+      const err = new Error(`chunk failed: ${xhr.status}`);
+      err.status = xhr.status;
+      err.body = body;
+      reject(err);
+    });
+    xhr.addEventListener('error', () => reject(new Error('network')));
+    xhr.addEventListener('abort', () => reject(new Error('aborted')));
+    xhr.send(file.slice(offset, offset + CHUNK));
+  });
+
+  const send = async () => {
     if (state.sending || !state.paired || !state.files.length) return;
 
     disarmAutoSend();
@@ -304,85 +341,38 @@
     el.sendingSub.textContent = 'Keep this page open for a moment.';
     show('sending');
 
-    const form = new FormData();
-    for (const file of state.files) {
-      const rel = folderPaths.get(file);
-      if (rel) form.append('path', rel);
-      form.append('file', file, file.name || 'file.bin');
-    }
-
+    const files = state.files.slice();
+    const total = files.reduce((sum, file) => sum + (Number(file.size) || 0), 0) || 1;
     const upStart = performance.now();
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', '/api/phone/upload');
+    let doneBytes = 0;
 
-    xhr.upload.addEventListener('progress', (event) => {
-      if (!event.lengthComputable) return;
-      el.progress.style.width = `${Math.round((event.loaded / event.total) * 100)}%`;
-      const rate = event.timeStamp ? event.loaded / Math.max(1, (event.timeStamp - upStart) / 1000) : 0;
-      const eta = rate > 0 ? Math.ceil((event.total - event.loaded) / rate) : 0;
-      el.sendingSub.textContent = `${formatSize(event.loaded)} of ${formatSize(event.total)}` + (rate > 0 ? ` · ${formatSize(rate)}/s` + (eta > 1 ? ` · ~${eta}s left` : '') : '');
-    });
+    const paint = () => {
+      el.progress.style.width = `${Math.min(100, Math.round((doneBytes / total) * 100))}%`;
+      const rate = doneBytes / Math.max(1, (performance.now() - upStart) / 1000);
+      const eta = rate > 0 ? Math.ceil((total - doneBytes) / rate) : 0;
+      el.sendingSub.textContent = `${formatSize(doneBytes)} of ${formatSize(total)}` + (rate > 0 ? ` \u00b7 ${formatSize(rate)}/s` + (eta > 1 ? ` \u00b7 ~${eta}s left` : '') : '');
+    };
 
-    xhr.addEventListener('load', () => {
+    const fail = (err) => {
       state.sending = false;
       releaseScreen();
-
-      if (xhr.status === 200) {
-        let body = null;
-        try { body = JSON.parse(xhr.responseText); } catch { body = null; }
-
-        const count = body && Number(body.count) || 0;
-        const already = body && Number(body.already) || 0;
-        const failed = body && Number(body.failed) || 0;
-
-        if (count > 0) {
-          el.doneTitle.textContent = count === 1 ? 'Sent to the PC' : `${count} files sent`;
-          el.doneSub.textContent = count === 1
-            ? 'Saved on the PC.'
-            : `${count} files saved on the PC.`;
-          if (failed) el.doneSub.textContent += ` ${failed} did not go through.`;
-          if (body && body.too_many) el.doneSub.textContent += ' Only the first 1,000 were sent.';
-        } else if (already > 0) {
-          el.doneTitle.textContent = 'Already saved';
-          el.doneSub.textContent = already === 1
-            ? 'That file is already on the PC.'
-            : 'Those files are already on the PC.';
-        } else {
-          el.error.textContent = 'The PC did not save those files. Try again.';
-          el.error.hidden = false;
-          show('confirm');
-          return;
-        }
-
-        resetFiles();
-        show('done');
-    if ('Notification' in window && Notification.permission === 'granted') new Notification('HandDrop: sent');
-        if (navigator.vibrate) navigator.vibrate(14);
+      const body = (err && err.body) || null;
+      const status = err && err.status;
+      if (status === 503 && body && body.paused) {
+        el.error.textContent = body.error || "The PC paused transfers. Turn them back on in HandDrop's Settings.";
+        el.error.hidden = false;
+        markPaused();
+        show('confirm');
         return;
       }
-
-      if (xhr.status === 503) {
-        let body = null;
-        try { body = JSON.parse(xhr.responseText); } catch { body = null; }
-        if (body && body.paused) {
-          el.error.textContent = body.error || "The PC paused transfers. Turn them back on in HandDrop's Settings.";
-          el.error.hidden = false;
-          markPaused();
-          show('confirm');
-          return;
-        }
-        if (body && body.retryable) {
-          el.error.textContent = body.error || 'The PC is busy. Try again in a moment.';
-          el.error.hidden = false;
-          markRetry('The PC is busy; try again in a moment.');
-          show('confirm');
-          return;
-        }
+      if (status === 503 && body && body.retryable) {
+        el.error.textContent = body.error || 'The PC is busy. Try again in a moment.';
+        el.error.hidden = false;
+        markRetry('The PC is busy; try again in a moment.');
+        show('confirm');
+        return;
       }
-
-      if (xhr.status === 401) {
-        let body = null;
-        try { body = JSON.parse(xhr.responseText); } catch { body = null; }
+      if (status === 401) {
         if (body && body.security) {
           resetFiles();
           el.pinError.textContent = 'Enter the Access PIN to unlock this phone.';
@@ -397,64 +387,79 @@
         );
         return;
       }
-
-      if (xhr.status === 400 || xhr.status === 500 || xhr.status === 507) {
-        let body = null;
-        try { body = JSON.parse(xhr.responseText); } catch { body = null; }
-        const count = body && Number(body.count) || 0;
-        if (xhr.status === 400 && count > 0) {
-          el.error.textContent = count === 1
-            ? 'One file reached the PC, but the transfer was interrupted. Try again for the rest.'
-            : `${count} files reached the PC, but the transfer was interrupted. Try again for the rest.`;
-          el.error.hidden = false;
-          show('confirm');
-          return;
-        }
-        el.error.textContent = body && body.error
-          ? body.error
-          : (xhr.status === 507
-            ? 'The PC is out of disk space. Free some space and try again.'
-            : 'The PC could not save the files. Try again.');
+      if (status === 413) {
+        el.error.textContent = 'That batch is too large. Try fewer or smaller files.';
         el.error.hidden = false;
         markRetry();
         show('confirm');
-        return;
-      }
-
-      if (xhr.status === 413) {
-        let body = null;
-        try { body = JSON.parse(xhr.responseText); } catch { body = null; }
-        if (body && Number(body.count) > 0) {
-          el.error.textContent = `${body.count} files reached the PC, but the rest were too large. Try fewer at a time.`;
-          el.error.hidden = false;
-          show('confirm');
-          return;
-        }
-      }
-
-      el.error.textContent = xhr.status === 413
-        ? 'That batch is too large. Try fewer or smaller files.'
-        : 'The PC did not respond. Check the Wi-Fi and try again.';
-      el.error.hidden = false;
-      markRetry();
-      show('confirm');
-    });
-
-    xhr.addEventListener('error', () => {
-      state.sending = false;
-      releaseScreen();
-      if (attempt < 3) {
-        el.sendingSub.textContent = 'Connection lost — retrying�…';
-        setTimeout(() => { if (!state.sending) send(attempt + 1); }, 1200 * (attempt + 1));
         return;
       }
       el.error.textContent = 'Could not reach the PC. Check that both devices are on the same Wi-Fi.';
       el.error.hidden = false;
       markRetry();
       show('confirm');
-    });
+    };
 
-    xhr.send(form);
+    let saved = 0, already = 0;
+    for (const file of files) {
+      if (!file.size) continue;
+      const rel = folderPaths.get(file) || '';
+      const id = newUploadId();
+      let offset = 0;
+      let attempts = 0;
+      while (offset < file.size) {
+        try {
+          const res = await postChunk(id, file, rel, offset, (loaded) => {
+            const ahead = doneBytes + loaded;
+            el.progress.style.width = `${Math.min(100, Math.round((ahead / total) * 100))}%`;
+          });
+          if (res.conflict) { offset = res.offset; continue; }
+          if (res.done) {
+            doneBytes = Math.min(total, doneBytes + (file.size - offset));
+            offset = file.size;
+            if (Number(res.count) > 0) saved += Number(res.count); else if (Number(res.already) > 0) already += Number(res.already);
+          } else {
+            doneBytes += Math.max(0, (Number(res.offset) || offset) - offset);
+            offset = Number(res.offset) || offset + Math.min(CHUNK, file.size - offset);
+          }
+          attempts = 0;
+          paint();
+        } catch (err) {
+          attempts += 1;
+          if (attempts > 5) { fail(err); return; }
+          // The server kept the bytes it received. Resending from the same
+          // offset resyncs it; a lost chunk answer meets a 409, not a
+          // duplicate copy.
+          el.sendingSub.textContent = 'Connection lost \u2014 resuming\u2026';
+          await new Promise((resolve) => setTimeout(resolve, 800 * attempts));
+        }
+      }
+    }
+
+    state.sending = false;
+    releaseScreen();
+
+    if (saved > 0) {
+      el.doneTitle.textContent = saved === 1 ? 'Sent to the PC' : `${saved} files sent`;
+      el.doneSub.textContent = saved === 1
+        ? 'Saved on the PC.'
+        : `${saved} files saved on the PC.`;
+    } else if (already > 0) {
+      el.doneTitle.textContent = 'Already saved';
+      el.doneSub.textContent = already === 1
+        ? 'That file is already on the PC.'
+        : 'Those files are already on the PC.';
+    } else {
+      el.error.textContent = 'The PC did not save those files. Try again.';
+      el.error.hidden = false;
+      show('confirm');
+      return;
+    }
+
+    resetFiles();
+    show('done');
+    if ('Notification' in window && Notification.permission === 'granted') new Notification('HandDrop: sent');
+    if (navigator.vibrate) navigator.vibrate(14);
   };
 
   const load = async () => {
@@ -667,11 +672,36 @@
     });
   }
 
+  // A share from the phone's share sheet lands here with the text or link.
+  // Put it in the note box so one tap sends it, then clean the address.
+  const takeSharedText = () => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const shared = params.get('handdrop_share_text');
+      if (!shared) return;
+      params.delete('handdrop_share_text');
+      const rest = params.toString();
+      window.history.replaceState(null, '', window.location.pathname + (rest ? `?${rest}` : ''));
+      if (el.textInput) {
+        el.textInput.value = shared.slice(0, 32000);
+        el.textInput.dispatchEvent(new Event('input'));
+        const box = el.textInput.closest('.textBox');
+        if (box) box.open = true;
+      }
+    } catch { /* older browser: the page still works without the prefill */ }
+  };
+
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
     if (!state.paired && !state.files.length && !state.sending) load();
   });
 
+  // Back online: a page left open while Wi-Fi dropped recovers by itself.
+  window.addEventListener('online', () => {
+    if (!state.paired && !state.sending) load();
+  });
+
+  takeSharedText();
   load();
 })();
 

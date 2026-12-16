@@ -124,6 +124,12 @@ type Server struct {
 	phoneMu    sync.Mutex
 	phoneFiles []phoneFile
 
+	// resumeMu guards the chunked phone uploads: each in-flight file has a
+	// temporary copy on disk, so a dropped Wi-Fi resumes from the last byte
+	// instead of sending the whole file again.
+	resumeMu    sync.Mutex
+	resumeSess  map[string]*resumeSession
+
 	// These two are changed at runtime from the PC's Settings drawer. The
 	// rest of the configuration is loaded once at start.
 	security   atomic.Bool
@@ -215,6 +221,7 @@ func New(cfg config.Config, sess *session.Session, store *storage.Store, trusted
 		uploads:    make(chan struct{}, maxConcurrentUploads),
 		uploadWait: defaultUploadWait,
 		outbound:   make(map[string]*outboundBeam),
+		resumeSess:  make(map[string]*resumeSession),
 		linkPeers:  make(map[string]discovery.Service),
 		linkJoin:   hotspot.Join,
 		linkLeave:  hotspot.Leave,
