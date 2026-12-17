@@ -402,12 +402,10 @@ func (w *Window) run(id string) {
 			w.delete("/api/receive/" + request.id)
 		}
 		w.repaint()
-	case id == "receive:save":
-		w.reviewReceive()
+	case id == "receive:save", id == "receive:confirm":
+		w.confirmReceive()
 	case id == "receive:change":
 		w.chooseReceiveFolder()
-	case id == "receive:confirm":
-		w.confirmReceive()
 	case id == "receive:discard":
 		w.discardReceive()
 	case id == "receive:zip":
@@ -1339,21 +1337,6 @@ func (w *Window) startReceive() {
 	w.repaint()
 }
 
-// reviewReceive opens the destination card. Nothing is written to the PC yet:
-// Save is a request to see where the photos would land, and Confirm is the
-// only thing that copies them there.
-func (w *Window) reviewReceive() {
-	w.mu.Lock()
-	if request := w.receive; request != nil && len(request.files) > 0 {
-		request.reviewing = true
-		if request.chosen == "" {
-			request.chosen = receiveStartFolder(request, w.state)
-		}
-	}
-	w.mu.Unlock()
-	w.repaint()
-}
-
 // chooseReceiveFolder opens the native folder picker for the destination card.
 // The work runs off the window thread: the dialog is modal to the app by
 // design, but the window keeps painting, so browsing for a folder never looks
@@ -1380,7 +1363,6 @@ func (w *Window) chooseReceiveFolder() {
 			w.receive.choosing = false
 			if err == nil && !cancelled && folder != "" {
 				w.receive.chosen = folder
-				w.receive.reviewing = true
 			}
 		}
 		w.mu.Unlock()

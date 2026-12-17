@@ -530,13 +530,11 @@ type request struct {
 	// whether this batch becomes one archive.
 	folder string
 	zip    bool
-	// reviewing is the second step of the save: the card has been opened and
-	// the photos wait for Confirm. chosen is the folder that card shows, which
-	// Change replaces; choosing is set while the native picker is open, so the
-	// window can keep painting and the Change button cannot be pressed twice.
-	reviewing bool
-	chosen    string
-	choosing  bool
+	// chosen is the folder the save card shows and Save uses; choosing is set
+	// while the native picker is open, so the window can keep painting and the
+	// Change button cannot be pressed twice.
+	chosen   string
+	choosing bool
 	// count is how many photos the phone promised, so a paused upload can
 	// say how much of the hand-off has actually landed. uploaded is the
 	// live staged count while Files is still empty.
@@ -1615,7 +1613,6 @@ func (w *Window) pollReceive(client *http.Client, id string) {
 	if arrived {
 		// A new batch starts a new save decision: a half-open destination card
 		// belongs to the photos it was opened for, not to these.
-		w.receive.reviewing = false
 		w.receive.chosen = ""
 		w.receive.choosing = false
 		// The phone has just finished. Show the receive pane and raise the PC

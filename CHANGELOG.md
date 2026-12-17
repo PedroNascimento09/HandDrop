@@ -57,6 +57,11 @@ semantic versioning.
 
 ### Changed
 
+- **One-click save for received files.** The Save card shows the destination
+  folder and a **Change** button before saving, so one press on **Save** copies
+  the batch with no second confirmation. The Home shortcut hint now says to
+  select files in Explorer before pressing Ctrl+Shift+V, which matches what
+  the shortcut does.
 - **A calmer, more elegant window.** The native UI now uses Segoe UI Variable
   throughout instead of the condensed signage face and tracked labels. The
   window sits on warm paper with flat hairline cards (no block shadows),

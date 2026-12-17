@@ -163,7 +163,7 @@ func (w *Window) homeShortcut(hdc uintptr, hero rect, right int32, hotkey string
 	if capsWide <= 0 {
 		return
 	}
-	const prefix = "Pick files with"
+	const prefix = "Select in Explorer, then press"
 	const caption = "Scan the code with your phone."
 	prefixWide := textWidth(hdc, prefix, w.fonts.small) + 2
 	captionWide := textWidth(hdc, caption, w.fonts.small) + 2
