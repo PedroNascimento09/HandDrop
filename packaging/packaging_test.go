@@ -908,8 +908,18 @@ func TestFlatpakManifestIsRenderedByTheScript(t *testing.T) {
 		t.Fatalf("writing checksums: %v", err)
 	}
 
+	// The committed manifest carries the release date. Pinning RELEASE_DATE to
+	// it keeps the comparison about the rendering, not about the day the test
+	// happens to run.
+	installerPath := filepath.Join(root, "packaging", "winget", "manifests", "h", "HandDrop", "HandDrop", version, "HandDrop.HandDrop.installer.yaml")
+	releaseDate := "2026-12-15"
+	if match := regexp.MustCompile(`(?m)^ReleaseDate: (\d{4}-\d{2}-\d{2})$`).FindStringSubmatch(readFile(t, installerPath)); match != nil {
+		releaseDate = match[1]
+	}
+
 	cmd := exec.Command("bash", "scripts/update-packaging.sh", version, "dist/checksums.txt")
 	cmd.Dir = work
+	cmd.Env = append(os.Environ(), "RELEASE_DATE="+releaseDate)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("rendering the manifests failed: %v\n%s", err, output)
 	}
