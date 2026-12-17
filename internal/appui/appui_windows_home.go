@@ -57,10 +57,10 @@ func (w *Window) homePane(hdc uintptr, box rect, send *drop, request *request, f
 	w.homeCard(hdc, rect{left + cardW + homeCardsGap, y, right, y + homeCardH}, "home:pc", "pc",
 		"To another PC", "Same Wi-Fi. Pick the PC, then the files.", focus == 2)
 	y += homeCardH + homeCardsGap
-	w.homeCard(hdc, rect{left, y, left + cardW, y + homeCardH}, "home:link", "link",
-		"PC on another Wi-Fi", "No shared Wi-Fi. Create or join a Beam link.", focus == 3)
-	w.homeCard(hdc, rect{left + cardW + homeCardsGap, y, right, y + homeCardH}, "home:direct", "wifi",
-		"Phone on another Wi-Fi", "No router? Make a private Wi-Fi for the phone.", focus == 4)
+	w.homeCard(hdc, rect{left, y, left + cardW, y + homeCardH}, "home:direct", "wifi",
+		"Phone on another Wi-Fi", "No router? Make a private Wi-Fi for the phone.", focus == 3)
+	w.homeCard(hdc, rect{left + cardW + homeCardsGap, y, right, y + homeCardH}, "home:link", "link",
+		"PC on another Wi-Fi", "No shared Wi-Fi. Create or join a Beam link.", focus == 4)
 	y += homeCardH + homeGroupsGap
 	w.homeCard(hdc, rect{left, y, right, y + homeWideH}, "home:receive", "receive",
 		"Receive from your phone", receiveDesc, focus == 5)
@@ -74,9 +74,9 @@ func homeCardID(focus int) string {
 	case 2:
 		return "home:pc"
 	case 3:
-		return "home:link"
-	case 4:
 		return "home:direct"
+	case 4:
+		return "home:link"
 	case 5:
 		return "home:receive"
 	}
