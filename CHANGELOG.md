@@ -72,8 +72,9 @@ semantic versioning.
   pane in all fifteen languages, including the new Home cards and tutorial.
 - **Updates download in the background.** When a published release has its
   installer and checksum, HandDrop downloads and verifies it right away; the
-  update card then only asks to restart. The hash check and the unsigned-build
-  policy are unchanged.
+  update card opens with the progress bar already moving and changes to
+  **Restart now** when the file is verified. The hash check and the
+  unsigned-build policy are unchanged.
 
 ## [0.1.5] - 2026-12-15
 

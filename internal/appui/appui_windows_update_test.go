@@ -71,3 +71,28 @@ func TestUpdateDialogShowsProgressThenRestart(t *testing.T) {
 		t.Fatalf("the failed dialog has no retry control: %v", ids)
 	}
 }
+
+func TestUpdateProgressMirrorsTheBackgroundDownload(t *testing.T) {
+	w := proofWindow(paneSend, false)
+	w.updatePrompt = true
+
+	w.applyUpdateProgress(map[string]any{
+		"stage":      "downloading",
+		"downloaded": float64(1 << 20),
+		"total":      float64(5 << 20),
+		"ready":      false,
+	})
+	if w.updateState.Stage != "downloading" || w.updateState.Downloaded != 1<<20 || w.updateState.Total != 5<<20 || w.updateState.Ready {
+		t.Fatalf("downloading progress not mirrored: %+v", w.updateState)
+	}
+
+	w.applyUpdateProgress(map[string]any{
+		"stage":      "ready",
+		"downloaded": float64(5 << 20),
+		"total":      float64(5 << 20),
+		"ready":      true,
+	})
+	if w.updateState.Stage != "ready" || !w.updateState.Ready || w.updateState.Downloaded != 5<<20 {
+		t.Fatalf("verified installer not mirrored as ready: %+v", w.updateState)
+	}
+}

@@ -316,6 +316,7 @@ type Window struct {
 	updateDismissed string
 	updateFor       string
 	updateState     downloadState
+	updatePolling   bool
 	hotspotPrompt   bool
 	noticeBad       bool
 	notice          string
@@ -1175,6 +1176,7 @@ func (w *Window) fetch() bool {
 	next.At = time.Now()
 
 	recordOnboarding := false
+	startUpdatePoll := false
 	w.mu.Lock()
 	// A failed or partial state response must not erase the saved room. The
 	// fallback is the theme this window started with, or the last good one.
@@ -1294,6 +1296,7 @@ func (w *Window) fetch() bool {
 		}
 	} else if next.Update.Version != "" && next.Update.Version != w.updateDismissed && !w.updatePrompt {
 		w.updatePrompt = true
+		startUpdatePoll = true
 		changed = true
 	}
 	if setUILanguage(next.Language) {
@@ -1391,6 +1394,12 @@ func (w *Window) fetch() bool {
 	}
 	w.reconcileReceivedSelectionLocked()
 	w.mu.Unlock()
+	if startUpdatePoll {
+		// The server starts downloading as soon as a release is found. Mirror
+		// its progress into the card as soon as the card opens, so the bar and
+		// the Restart button arrive without a second click.
+		go w.pollUpdateProgress()
+	}
 	if raiseOffer && w.hwnd != 0 {
 		go Activate()
 	}

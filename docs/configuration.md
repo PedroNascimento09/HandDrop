@@ -50,7 +50,7 @@ HandDrop is usually started by double-clicking an executable, so there is no con
 
 ## The only outbound request
 
-Everything HandDrop does happens on your network. The one exception is the update check: every fifteen minutes the server asks GitHub for the latest release, and an installer is downloaded only when you choose **Update**. No file, phone name or usage data is sent, and without internet the check fails quietly while every other feature keeps working. Nothing is uploaded for you and there is no telemetry.
+Everything HandDrop does happens on your network. The one exception is the update check: every fifteen minutes the server asks GitHub for the latest release, and when a newer release has its installer and checksum, it downloads and verifies that installer in the background so the update card only asks to restart. No file, phone name or usage data is sent, and without internet the check fails quietly while every other feature keeps working. Nothing is uploaded for you and there is no telemetry.
 
 ## Theme, save and security
 

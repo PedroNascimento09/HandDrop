@@ -811,11 +811,22 @@ func (w *Window) downloadUpdate() {
 // modal. It stops as soon as the download is ready, failed, or the card is
 // gone; there is no background polling afterwards.
 func (w *Window) pollUpdateProgress() {
+	w.mu.Lock()
+	if w.updatePolling {
+		w.mu.Unlock()
+		return
+	}
+	w.updatePolling = true
+	w.mu.Unlock()
+	defer func() {
+		w.mu.Lock()
+		w.updatePolling = false
+		w.mu.Unlock()
+	}()
 	for {
 		w.mu.Lock()
-		active := w.updatePrompt && w.updateState.Stage != "" &&
-			w.updateState.Stage != "ready" && w.updateState.Stage != "failed" &&
-			w.updateState.Stage != "restarting"
+		active := w.updatePrompt && w.updateState.Stage != "ready" &&
+			w.updateState.Stage != "failed" && w.updateState.Stage != "restarting"
 		w.mu.Unlock()
 		if !active {
 			return
