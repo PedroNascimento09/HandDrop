@@ -4,6 +4,8 @@ package appui
 
 import (
 	"math"
+	"os"
+	"path/filepath"
 	"syscall"
 	"unsafe"
 )
@@ -19,29 +21,26 @@ import (
 // on every frame, so both themes live in appui_windows_theme.go; these are only
 // the starting point before the first paint.
 var (
-	ink         = rgb(0x14, 0x18, 0x21)
-	inkSoft     = rgb(0x3f, 0x47, 0x56)
-	muted       = rgb(0x5e, 0x68, 0x78)
-	paper       = rgb(0xf2, 0xf4, 0xf6)
+	ink         = rgb(0x1a, 0x1b, 0x1f)
+	inkSoft     = rgb(0x4a, 0x4e, 0x57)
+	muted       = rgb(0x68, 0x6d, 0x77)
+	paper       = rgb(0xf7, 0xf6, 0xf2)
 	paper2      = rgb(0xff, 0xff, 0xff)
-	paper3      = rgb(0xe9, 0xee, 0xf3)
-	rule        = rgb(0xdc, 0xe2, 0xe9)
-	ruleStrong  = rgb(0xc2, 0xcc, 0xd8)
+	paper3      = rgb(0xef, 0xed, 0xe7)
+	rule        = rgb(0xe7, 0xe4, 0xdc)
+	ruleStrong  = rgb(0xd4, 0xd1, 0xc7)
 	accent      = rgb(0x21, 0x48, 0xa8)
 	accentPress = rgb(0x16, 0x32, 0x78)
-	accentWash  = rgb(0xe4, 0xeb, 0xf8)
-	accentSoft  = rgb(0xb3, 0xc5, 0xe8)
+	accentWash  = rgb(0xed, 0xf2, 0xfa)
+	accentSoft  = rgb(0xc5, 0xd4, 0xec)
 	bad         = rgb(0xb3, 0x26, 0x1e)
 	white       = rgb(0xff, 0xff, 0xff)
-	// shadow is drawn under every raised card. It is a real shadow in both
-	// rooms; blending toward ink in the dark palette used to turn it into a
-	// pale halo around every panel.
-	shadow = rgb(0xd2, 0xda, 0xe5)
+	shadow = rgb(0xe9, 0xe6, 0xdf)
 
-	// backdropTop and backdropBottom give the page a soft paper fall without
-	// a flat wall of one colour behind the cards.
-	backdropTop    = rgb(0xf7, 0xf9, 0xfb)
-	backdropBottom = rgb(0xe9, 0xed, 0xf2)
+	// A flat warm-paper room; the backdrop keeps the same colour top to
+	// bottom so cards sit on one quiet surface.
+	backdropTop    = rgb(0xf7, 0xf6, 0xf2)
+	backdropBottom = rgb(0xf7, 0xf6, 0xf2)
 )
 
 const (
@@ -161,46 +160,32 @@ func (w *Window) ensureFonts(zoom float64) {
 		}
 		return value
 	}
-	// Two voices: Georgia for the printed headings and the wordmark, Segoe UI
-	// for everything a person reads or clicks. Georgia is the closest face
-	// Windows ships to the web page's Newsreader; Segoe is what makes the
-	// window feel like an app instead of a scanned leaflet.
-	//
-	// Every weight below has a real face on the machine: GDI only switches to
-	// the bold cut at 700, so asking Segoe for 600 is the semibold cut, which
-	// stays crisp at ten pixels where a smeared bold would not.
-	// Bahnschrift is the one face Windows ships that has a voice of its own:
-	// condensed, geometric, closer to signage than to a magazine. It carries
-	// the headings and the wordmark; Segoe UI still carries the body, because
-	// Bahnschrift at reading sizes is all edges.
-	w.fonts.brand = makeFont(size(21), fwSemibold, false, "Bahnschrift")
-	w.fonts.brandItalic = makeFont(size(21), fwSemibold, false, "Bahnschrift")
-	w.fonts.display = makeFont(size(36), fwSemibold, false, "Bahnschrift")
-	w.fonts.italic = makeFont(size(36), fwSemibold, false, "Bahnschrift")
-	w.fonts.lead = makeFont(size(28), fwSemibold, false, "Bahnschrift")
-	w.fonts.mid = makeFont(size(20), fwSemibold, false, "Bahnschrift")
-	// The Home cards carry the first screen, so their titles use the bold cut
-	// and their copy sits a step larger than the rest of the window.
-	w.fonts.homeTitle = makeFont(size(22), fwBold, false, "Bahnschrift")
-	w.fonts.homeBody = makeFont(size(15), fwNormal, false, "Segoe UI")
-	w.fonts.body = makeFont(size(14), fwNormal, false, "Segoe UI")
-	w.fonts.bodyBold = makeFont(size(13), fwSemibold, false, "Segoe UI")
-	w.fonts.small = makeFont(size(12), fwNormal, false, "Segoe UI")
-	w.fonts.smallBold = makeFont(size(12), fwSemibold, false, "Segoe UI")
-	w.fonts.mono = makeFont(size(10), fwSemibold, false, "Segoe UI")
-	w.fonts.monoBold = makeFont(size(10), fwBold, false, "Segoe UI")
-	w.fonts.tab = makeFont(size(11), fwSemibold, false, "Segoe UI")
+	// One native family throughout, with the display cut for headings and the
+	// text cut for reading. Windows 11 ships Segoe UI Variable; older Windows
+	// falls back to Segoe UI. The old condensed signage face and the tracked
+	// all-caps labels were what made the window feel uneven and dated.
+	displayFace, textFace := "Segoe UI", "Segoe UI"
+	if _, err := os.Stat(filepath.Join(os.Getenv("WINDIR"), "Fonts", "SegUIVar.ttf")); err == nil {
+		displayFace, textFace = "Segoe UI Variable Display", "Segoe UI Variable Text"
+	}
+	w.fonts.brand = makeFont(size(20), fwSemibold, false, displayFace)
+	w.fonts.brandItalic = w.fonts.brand
+	w.fonts.display = makeFont(size(32), fwSemibold, false, displayFace)
+	w.fonts.italic = w.fonts.display
+	w.fonts.lead = makeFont(size(24), fwSemibold, false, displayFace)
+	w.fonts.mid = makeFont(size(18), fwSemibold, false, displayFace)
+	// The Home cards carry the first screen: their titles sit one step above
+	// the body and their copy stays quiet and readable.
+	w.fonts.homeTitle = makeFont(size(20), fwSemibold, false, displayFace)
+	w.fonts.homeBody = makeFont(size(14), fwNormal, false, textFace)
+	w.fonts.body = makeFont(size(14), fwNormal, false, textFace)
+	w.fonts.bodyBold = makeFont(size(13), fwSemibold, false, textFace)
+	w.fonts.small = makeFont(size(12), fwNormal, false, textFace)
+	w.fonts.smallBold = makeFont(size(12), fwSemibold, false, textFace)
+	w.fonts.mono = makeFont(size(11), fwNormal, false, textFace)
+	w.fonts.monoBold = makeFont(size(11), fwSemibold, false, textFace)
+	w.fonts.tab = makeFont(size(13), fwSemibold, false, textFace)
 	w.fontScale = zoom
-
-	// The page sets its small labels apart with letter-spacing; without it the
-	// tracked lines read as a grey smear at this size.
-	tracking := devicePixels(1, zoom)
-	if tracking < 1 {
-		tracking = 1
-	}
-	for _, font := range []syscall.Handle{w.fonts.mono, w.fonts.monoBold, w.fonts.tab} {
-		fontTracking[font] = tracking
-	}
 }
 
 func (w *Window) dropFonts() {
@@ -212,13 +197,15 @@ func (w *Window) dropFonts() {
 // last frame used. Off-screen proofs inspect that scale after rendering; the
 // next ensureFonts sees no handles and cuts a fresh set.
 func (w *Window) releaseFonts() {
+	seen := map[syscall.Handle]bool{}
 	for _, font := range []syscall.Handle{
 		w.fonts.brand, w.fonts.brandItalic, w.fonts.display, w.fonts.italic, w.fonts.lead, w.fonts.mid,
 		w.fonts.homeTitle, w.fonts.homeBody,
 		w.fonts.body, w.fonts.bodyBold, w.fonts.small, w.fonts.smallBold,
 		w.fonts.mono, w.fonts.monoBold, w.fonts.tab,
 	} {
-		if font != 0 {
+		if font != 0 && !seen[font] {
+			seen[font] = true
 			procDeleteObject.Call(uintptr(font))
 		}
 	}
@@ -619,14 +606,15 @@ func (w *Window) footer(hdc uintptr, width, height, margin int32, message string
 	// The Settings page's messages sit at the right end of the line, directly
 	// under the link that produced them. The promise is what gives way: a
 	// sentence about this window matters more than the slogan beside it.
+	font := w.fonts.small
 	if message != "" && messageRight {
-		wide := textWidth(hdc, message, w.fonts.monoBold)
+		wide := textWidth(hdc, message, w.fonts.smallBold)
 		box := rect{line.right - wide, line.top, line.right, line.bottom}
 		if box.left < line.left+14 {
 			box.left = line.left + 14
 		}
 		circle(hdc, box.left-9, line.top+11, 3, ink)
-		drawText(hdc, message, box, w.fonts.monoBold, ink,
+		drawText(hdc, message, box, w.fonts.smallBold, ink,
 			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix|dtRight)
 		w.mark("footer-message-right", boolValue(true))
 		return
@@ -638,16 +626,16 @@ func (w *Window) footer(hdc uintptr, width, height, margin int32, message string
 	}
 	if footerRightFits(width) {
 		const promise = "No app on the phone · Nothing leaves your Wi-Fi"
-		wide := textWidth(hdc, promise, w.fonts.monoBold)
+		wide := textWidth(hdc, promise, font)
 		if line.left+wide+40 < line.right-wide {
 			drawText(hdc, message, rect{line.left, line.top, line.right - wide - 40, line.bottom},
-				w.fonts.monoBold, ink, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+				font, ink, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 			drawText(hdc, promise, rect{line.right - wide, line.top, line.right, line.bottom},
-				w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtNoPrefix|dtRight)
+				font, muted, dtSingleLine|dtVCenter|dtNoPrefix|dtRight)
 			return
 		}
 	}
-	drawText(hdc, message, line, w.fonts.monoBold, ink,
+	drawText(hdc, message, line, font, ink,
 		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 }
 

@@ -254,8 +254,8 @@ func penFor(color uintptr, width int32) uintptr {
 // window into a drop-shadow exercise.
 
 func raisedPanel(hdc uintptr, box rect, background, border uintptr, radius int32) {
-	shade := rect{box.left + 2, box.top + 5, box.right + 2, box.bottom + 5}
-	panel(hdc, shade, shadow, shadow, radius)
+	// Flat surfaces: a hairline border separates a card from the paper. The
+	// old offset block shadow read as a sticker and made every pane heavy.
 	panel(hdc, box, background, border, radius)
 }
 

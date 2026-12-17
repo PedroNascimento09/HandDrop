@@ -2,20 +2,16 @@
 
 package appui
 
-// The Home pane: one friendly question and five destination cards. Every card
-// is one situation (same Wi-Fi or not, phone or PC, send or receive), so the
-// steps a person needs are already chosen before the next page opens.
+// The Home pane: one quiet question and five destinations. The cards are the
+// page; there are no section captions or hero badges to read before them.
 
 const (
-	homeMaxWidth  int32 = 1080
-	homeHeroH     int32 = 84
-	homeBlockGap  int32 = 8
-	homeLabelH    int32 = 18
-	homeLabelGap  int32 = 4
+	homeMaxWidth  int32 = 980
+	homeHeroH     int32 = 64
+	homeCardsGap  int32 = 12
 	homeCardH     int32 = 114
-	homeCardsGap  int32 = 10
-	homeWideH     int32 = 84
-	homeGroupsGap int32 = 10
+	homeGroupsGap int32 = 22
+	homeWideH     int32 = 96
 )
 
 func (w *Window) homePane(hdc uintptr, box rect, send *drop, request *request, focus int, hotkey string) {
@@ -27,22 +23,16 @@ func (w *Window) homePane(hdc uintptr, box rect, send *drop, request *request, f
 	left := box.left + (total-width)/2
 	right := left + width
 
-	blockH := homeHeroH + homeBlockGap +
-		homeLabelH + homeLabelGap + homeCardH + homeCardsGap + homeCardH +
-		homeGroupsGap +
-		homeLabelH + homeLabelGap + homeWideH
+	blockH := homeHeroH + homeGroupsGap +
+		homeCardH + homeCardsGap + homeCardH +
+		homeGroupsGap + homeWideH
 	top := box.top
 	if room := box.bottom - box.top; room > blockH {
 		top += (room - blockH) / 2
 	}
 	w.mark("home-block", blockH)
 
-	fill(hdc, rect{left, top + 6, left + 22, top + 8}, accent)
-	drawText(hdc, "START HERE", rect{left + 30, top, right, top + 16}, w.fonts.smallBold, accent,
-		dtSingleLine|dtVCenter|dtNoPrefix)
-	drawText(hdc, "What do you want to do?", rect{left, top + 12, right, top + 64}, w.fonts.display, ink,
-		dtSingleLine|dtVCenter|dtNoPrefix)
-	drawText(hdc, "Pick a card. HandDrop does the rest.", rect{left, top + 64, right, top + 84}, w.fonts.body, inkSoft,
+	drawText(hdc, "What do you want to do?", rect{left, top, right, top + 46}, w.fonts.display, ink,
 		dtSingleLine|dtVCenter|dtNoPrefix)
 	w.homeShortcut(hdc, rect{left, top, right, top + homeHeroH}, right, hotkey)
 
@@ -60,9 +50,7 @@ func (w *Window) homePane(hdc uintptr, box rect, send *drop, request *request, f
 		}
 	}
 
-	y := top + homeHeroH + homeBlockGap
-	w.homeGroup(hdc, left, right, y, "SEND FROM THIS PC")
-	y += homeLabelH + homeLabelGap
+	y := top + homeHeroH + homeGroupsGap
 	cardW := (width - homeCardsGap) / 2
 	w.homeCard(hdc, rect{left, y, left + cardW, y + homeCardH}, "home:phone", "phone",
 		"Send to your phone", phoneDesc, focus == 1)
@@ -74,8 +62,6 @@ func (w *Window) homePane(hdc uintptr, box rect, send *drop, request *request, f
 	w.homeCard(hdc, rect{left + cardW + homeCardsGap, y, right, y + homeCardH}, "home:direct", "wifi",
 		"Phone on another Wi-Fi", "No router? Make a private Wi-Fi for the phone.", focus == 4)
 	y += homeCardH + homeGroupsGap
-	w.homeGroup(hdc, left, right, y, "RECEIVE ON THIS PC")
-	y += homeLabelH + homeLabelGap
 	w.homeCard(hdc, rect{left, y, right, y + homeWideH}, "home:receive", "receive",
 		"Receive from your phone", receiveDesc, focus == 5)
 }
@@ -166,9 +152,9 @@ func (w *Window) homeKeyWith(vk uint32, shift bool) bool {
 	return true
 }
 
-// homeShortcut puts the quickest way to start a hand-off beside the hero
-// heading, with real keycaps instead of a toast over the cards. It stays out
-// of the way when the window is too narrow for the heading and the hint.
+// homeShortcut keeps the quickest way to start a hand-off beside the heading,
+// as quiet text with small keycaps. It tucks away when the window is too
+// narrow for both.
 func (w *Window) homeShortcut(hdc uintptr, hero rect, right int32, hotkey string) {
 	if hotkey == "" {
 		return
@@ -190,64 +176,52 @@ func (w *Window) homeShortcut(hdc uintptr, hero rect, right int32, hotkey string
 	if blockWide > 420 || hero.left+headingWide+36 > right-blockWide {
 		return
 	}
-	lineTop := hero.top + 33
+	top := hero.centerY() - 20
+	lineTop := top
 	lineLeft := right - lineWide
-	drawText(hdc, prefix, rect{lineLeft, lineTop, lineLeft + prefixWide, lineTop + 24}, w.fonts.small, muted,
+	drawText(hdc, prefix, rect{lineLeft, lineTop, lineLeft + prefixWide, lineTop + 22}, w.fonts.small, muted,
 		dtSingleLine|dtVCenter|dtNoPrefix)
-	w.drawHotkeyCaps(hdc, hotkey, lineLeft+prefixWide+10, lineTop, 24)
-	drawText(hdc, caption, rect{right - captionWide, lineTop + 28, right, lineTop + 46}, w.fonts.small, muted,
+	w.drawHotkeyCaps(hdc, hotkey, lineLeft+prefixWide+10, lineTop, 22)
+	drawText(hdc, caption, rect{right - captionWide, lineTop + 26, right, lineTop + 42}, w.fonts.small, muted,
 		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 }
 
-// homeGroup labels one side of the page: a tracked accent caption with a
-// hairline that carries it across the column like a section rule in print.
-func (w *Window) homeGroup(hdc uintptr, left, right, y int32, label string) {
-	wide := textWidth(hdc, label, w.fonts.smallBold) + 1
-	drawText(hdc, label, rect{left, y, left + wide, y + 18}, w.fonts.smallBold, accent,
-		dtSingleLine|dtVCenter|dtNoPrefix)
-	if lineLeft := left + wide + 14; right-lineLeft > 24 {
-		fill(hdc, rect{lineLeft, y + 9, right, y + 10}, rule)
-	}
-}
-
-// homeCard is one destination. The whole sheet is the button: an icon tile
-// says what it is about, two lines of type say what will happen and the arrow
-// promises the next screen.
+// homeCard is one destination. The whole card is the button: a quiet line icon,
+// a title and one sentence, with a small arrow that wakes on hover. There is no
+// raised shadow, no icon tile and no second border.
 func (w *Window) homeCard(hdc uintptr, box rect, id, icon, title, desc string, focused bool) {
 	background, border := paper2, rule
 	hovered := w.hover == id
 	if hovered {
-		background, border = paper3, accent
+		background, border = paper3, ruleStrong
 	}
 	if focused {
 		border = accent
 	}
-	raisedPanel(hdc, box, background, border, cardRadius)
+	panel(hdc, box, background, border, cardRadius)
 	if focused {
-		// The keyboard focus ring sits just outside the sheet, so it reads as
-		// a ring around the card rather than a second border on it.
 		stroke(hdc, rect{box.left - 3, box.top - 3, box.right + 3, box.bottom + 3}, accent, 2, 0, cardRadius+3)
 	}
 
-	const tileSide int32 = 44
-	tile := rect{box.left + 16, box.centerY() - tileSide/2, box.left + 16 + tileSide, box.centerY() + tileSide/2}
-	panel(hdc, tile, accentWash, accentWash, 11)
-	drawHomeIcon(hdc, tile, icon)
-
-	arrowX, arrowY := box.right-28, box.centerY()
-	if hovered {
-		circle(hdc, arrowX, arrowY, 13, accent)
-		drawArrow(hdc, arrowX, arrowY, paper2, accent)
-	} else {
-		circle(hdc, arrowX, arrowY, 13, accentWash)
-		drawArrow(hdc, arrowX, arrowY, accent, accentWash)
+	const iconSide int32 = 28
+	iconBox := rect{box.left + 24, box.centerY() - iconSide/2, box.left + 24 + iconSide, box.centerY() + iconSide/2}
+	iconColor := inkSoft
+	if hovered || focused {
+		iconColor = accent
 	}
+	drawHomeIcon(hdc, iconBox, icon, iconColor, background)
 
-	textL := tile.right + 14
-	textR := box.right - 50
-	drawText(hdc, fitText(hdc, title, w.fonts.homeTitle, textR-textL), rect{textL, box.top + 12, textR, box.top + 41}, w.fonts.homeTitle, ink,
+	arrowColor := muted
+	if hovered || focused {
+		arrowColor = accent
+	}
+	drawArrow(hdc, box.right-30, box.centerY(), arrowColor, background)
+
+	textL := iconBox.right + 18
+	textR := box.right - 54
+	drawText(hdc, fitText(hdc, title, w.fonts.homeTitle, textR-textL), rect{textL, box.top + 18, textR, box.top + 45}, w.fonts.homeTitle, ink,
 		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-	drawText(hdc, desc, rect{textL, box.top + 43, textR, box.bottom - 9}, w.fonts.homeBody, inkSoft,
+	drawText(hdc, desc, rect{textL, box.top + 46, textR, box.bottom - 8}, w.fonts.homeBody, muted,
 		dtWordBreak|dtNoPrefix)
 	w.hit(id, box)
 }

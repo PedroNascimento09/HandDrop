@@ -41,52 +41,41 @@ type iconPrimitive struct {
 	sdf   func(x, y float64) float64
 }
 
-// drawHomeIcon draws one destination pictogram centred in its rounded tile.
-// The tile wash is passed as the backing colour so antialiased edges melt into
-// the tile instead of showing a fringe.
-func drawHomeIcon(hdc uintptr, tile rect, icon string) {
-	const inset = 4
-	left := devicePixels(tile.left, gdiZoom)
-	top := devicePixels(tile.top, gdiZoom)
-	width := devicePixels(tile.right, gdiZoom) - left
-	height := devicePixels(tile.bottom, gdiZoom) - top
+// drawHomeIcon draws one destination pictogram directly on the card, with no
+// tile behind it. The card colour is the backing so antialiased edges melt
+// into the surface instead of showing a fringe.
+func drawHomeIcon(hdc uintptr, box rect, icon string, color, wall uintptr) {
+	left := devicePixels(box.left, gdiZoom)
+	top := devicePixels(box.top, gdiZoom)
+	width := devicePixels(box.right, gdiZoom) - left
+	height := devicePixels(box.bottom, gdiZoom) - top
 	side := width
 	if height < side {
 		side = height
 	}
-	pad := devicePixels(inset, gdiZoom)
-	if pad < 2 {
-		pad = 2
-	}
-	inner := side - 2*pad
-	// Keep the bitmap inside the tile's rounded corners, even if a caller
-	// hands over a very small box.
-	for inner > 8 && float64(inner)/float64(side) > 0.8 {
-		inner--
-	}
-	if inner < 8 {
+	if side < 8 {
 		return
 	}
-	key := iconKey{name: "icon:" + icon, side: inner, ink: accent, fill: paper2, wall: accentWash}
+	key := iconKey{name: "icon:" + icon, side: side, ink: color, fill: wall, wall: wall}
 	pix := cachedIcon(key, func() []uint32 {
-		return renderIcon(iconPrimitives(icon, accent, paper2, accentWash), inner, accentWash)
+		return renderIcon(iconPrimitives(icon, color, wall, wall), side, wall)
 	})
-	ox := left + (width-inner)/2
-	oy := top + (height-inner)/2
-	blitBits(hdc, ox, oy, inner, inner, pix)
+	ox := left + (width-side)/2
+	oy := top + (height-side)/2
+	blitBits(hdc, ox, oy, side, side, pix)
 }
 
 // drawArrow paints the small arrow inside a card's round button. The arrow is
 // built from the same sampled strokes as the tile icons, including the circle
 // colour behind it, so it stays crisp instead of stepping along its diagonals.
 func drawArrow(hdc uintptr, cx, cy int32, color, backing uintptr) {
-	side := devicePixels(18, gdiZoom)
+	side := devicePixels(16, gdiZoom)
 	if side < 12 {
 		side = 12
 	}
-	key := iconKey{name: "icon:arrow", side: side, ink: color, fill: paper2, wall: backing}
+	key := iconKey{name: "icon:arrow", side: side, ink: color, fill: backing, wall: backing}
 	pix := cachedIcon(key, func() []uint32 {
-		return renderIcon(iconPrimitives("arrow", color, paper2, backing), side, backing)
+		return renderIcon(iconPrimitives("arrow", color, backing, backing), side, backing)
 	})
 	dcx := devicePixels(cx, gdiZoom)
 	dcy := devicePixels(cy, gdiZoom)
@@ -229,8 +218,8 @@ func iconArc(cx, cy, radius, start, end float64, steps int) []iconPt {
 func iconPrimitives(name string, ink, fill, wall uintptr) []iconPrimitive {
 	switch name {
 	case "arrow":
-		line := iconStroke(ink, 1.35, iconPt{3.2, 12}, iconPt{21.0, 12})
-		head := iconStroke(ink, 1.35, iconPt{14.6, 6.2}, iconPt{21.0, 12}, iconPt{14.6, 17.8})
+		line := iconStroke(ink, 1.05, iconPt{4.4, 12}, iconPt{19.6, 12})
+		head := iconStroke(ink, 1.05, iconPt{14.2, 6.8}, iconPt{19.6, 12}, iconPt{14.2, 17.2})
 		return []iconPrimitive{head, line}
 
 	case "phone":

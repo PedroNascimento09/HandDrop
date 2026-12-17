@@ -183,7 +183,7 @@ func (w *Window) brandChrome(hdc uintptr, width int32, state snapshot) {
 		return
 	}
 	label := "v" + state.Version
-	wide := textWidth(hdc, label, w.fonts.monoBold)
+	wide := textWidth(hdc, label, w.fonts.mono)
 	box := rect{themeLeft - 14 - wide, 15, themeLeft - 14, 43}
 	if box.left <= 32+430 {
 		return
@@ -195,7 +195,7 @@ func (w *Window) brandChrome(hdc uintptr, width int32, state snapshot) {
 		circle(hdc, box.left-9, 29, 3, accent)
 		color = inkSoft
 	}
-	drawText(hdc, label, box, w.fonts.monoBold, color, dtSingleLine|dtVCenter|dtNoPrefix)
+	drawText(hdc, label, box, w.fonts.mono, color, dtSingleLine|dtVCenter|dtNoPrefix)
 	if state.Update != nil && state.Update.Available {
 		// The dot is the notification; the version is the door to the card
 		// that explains it, without a permanent banner anywhere.

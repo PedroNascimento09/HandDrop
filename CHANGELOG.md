@@ -57,6 +57,13 @@ semantic versioning.
 
 ### Changed
 
+- **A calmer, more elegant window.** The native UI now uses Segoe UI Variable
+  throughout instead of the condensed signage face and tracked labels. The
+  window sits on warm paper with flat hairline cards (no block shadows),
+  single-colour line icons, a plain ink wordmark and quiet underline tabs. Home
+  drops the section captions and hero badge; each card is just an icon, a
+  title, one sentence and a thin arrow. Light stays warm and quiet, dark follows
+  the same restrained palette, and all fifteen languages still fit.
 - **A quieter Home.** The background dots are gone, the Home cards use a
   heavier title and clearer description, and the shortcut hint lives in the
   Home hero instead of a first-run toast over the page. The Receive page shows

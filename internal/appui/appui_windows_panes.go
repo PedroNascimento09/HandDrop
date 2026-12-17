@@ -13,32 +13,25 @@ import (
 func (w *Window) masthead(hdc uintptr, width int32, state snapshot) {
 	const left = int32(32)
 
-	mark := rect{left, 12, left + 28, 44}
+	mark := rect{left, 13, left + 26, 43}
 	brandMark(hdc, deviceRect(mark))
 
-	// The wordmark sets one word upright and one in italic, and only the
-	// italic word carries the accent: a printed folio, not a logo lockup. It
-	// stands alone up here — the tagline that used to sit beside it read as
-	// filler, and the tabs already say what each page does.
-	// drawMixed centres what it is given, so the box is exactly the wordmark's
-	// width: that is what keeps the word against the hand instead of floating
-	// somewhere in the middle of an invisible column.
+	// One quiet wordmark in ink. The two-colour split and the condensed face
+	// made it look like a badge; a single line next to the hand is calmer and
+	// leaves the blue for actions and focus.
 	hand := textWidth(hdc, "Hand", w.fonts.brand)
 	drop := textWidth(hdc, "Drop", w.fonts.brand)
-	start := left + 30
-	// One upright word, the second half in the signature colour. No italic:
-	// the accent does the work the slant used to do.
+	start := left + 34
 	drawMixed(hdc, rect{start, 8, start + hand + drop, 48}, w.fonts.brand, []piece{
 		{"Hand", w.fonts.brand, ink},
-		{"Drop", w.fonts.brand, accent},
+		{"Drop", w.fonts.brand, ink},
 	})
 
 	// The right end of this strip is the window caption: a quiet version, the
 	// theme switch and the three window buttons.
 	w.brandChrome(hdc, width, state)
 
-	// One hairline closes the caption strip. The short accent stub that used
-	// to sit under the mark read as a stray underline on the wordmark.
+	// One hairline closes the caption strip.
 	fill(hdc, rect{left, 56, width - 32, 57}, ruleStrong)
 }
 
@@ -54,24 +47,23 @@ func (w *Window) tabs(hdc uintptr, width, margin int32, view pane, pause pauseSt
 	}
 	for _, item := range []pane{paneHome, paneSettings} {
 		label := item.name()
-		wide := textWidth(hdc, label, w.fonts.tab) + 26
-		box := rect{x, 66, x + wide, 96}
+		wide := textWidth(hdc, label, w.fonts.tab) + 22
+		box := rect{x, 64, x + wide, 98}
 		id := "tab:" + strings.ToLower(item.name())
 		color := muted
 		switch {
 		case item == tabFor:
-			// The open pane wears a filled rectangle with the label knocked
-			// out of it: one shape says "you are here" without an underline
-			// that has to be read as a rule.
-			panel(hdc, box, accent, accent, buttonRadius)
-			color = white
+			// A short line under the open tab: quiet navigation, no filled
+			// pill competing with the page.
+			color = ink
+			fill(hdc, rect{box.left + 8, box.bottom - 3, box.right - 8, box.bottom - 1}, accent)
 		case w.hover == id:
-			panel(hdc, box, accentWash, accentWash, buttonRadius)
-			color = accent
+			panel(hdc, rect{box.left + 2, box.top + 4, box.right - 2, box.bottom - 6}, paper3, paper3, 8)
+			color = ink
 		}
 		drawText(hdc, label, box, w.fonts.tab, color, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 		w.hit(id, box)
-		x += wide + 10
+		x += wide + 4
 		end = box.right
 	}
 
@@ -86,7 +78,7 @@ func (w *Window) tabs(hdc uintptr, width, margin int32, view pane, pause pauseSt
 			fillColor, borderColor = accentWash, accent
 		}
 		panel(hdc, box, fillColor, borderColor, 14)
-		drawText(hdc, "?", box, w.fonts.bodyBold, accent, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
+		drawText(hdc, "?", box, w.fonts.bodyBold, inkSoft, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 		w.hit("tutorial:help", box)
 	}
 
