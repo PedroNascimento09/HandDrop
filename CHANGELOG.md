@@ -8,8 +8,8 @@ semantic versioning.
 ### Added
 
 - **A cleaner README, product cards and a demo GIF.** The README top is a short, premium overview with six rendered cards in `docs/marketing/` (hero, three flows, a light private-by-construction card and a social preview) plus a 15-second demo GIF cut from the real window and phone pages. The desktop captures now come straight from the window code at 2x with real QR codes and real sample photos (`docs/marketing/source/`), refreshed by `scripts/capture-marketing.sh`; `scripts/build-marketing.sh` renders the cards and `tools/marketing/render-gif.js` assembles the GIF.
-- **End-to-end encrypted Beam transfers.** PC-to-PC file content travels in authenticated AES-256-GCM frames (256 KiB chunks). Each transfer negotiates a fresh session key with an authenticated ephemeral X25519 exchange (protocol `e2e: v2`): the offer and answer carry HMACs made with a key derived from the existing pairing identity, the receiver proves the pairing back before any byte is sent, and the first-Accept pairing token is sent encrypted under the session key. No value that can derive the session key travels in clear, and two transfers never share a key. Tampered frames, reordered frames, wrong keys and unproven receivers are rejected and the staged bytes are deleted. An old peer that cannot speak the encrypted protocol is refused with a clear message instead of receiving plaintext, and the old multipart Beam door is closed.
-- **Byte-level phone resume.** The linked phone now sends each file in 1 MiB chunks through `POST /api/phone/chunk`. A dropped Wi-Fi or a closed page continues from the last byte the PC holds, not from zero. The pending copy is staged in a temporary folder and removed after saving or after 30 idle minutes.
+- **End-to-end encrypted Beam transfers.** PC-to-PC file content travels in authenticated AES-256-GCM frames (1 MiB chunks). Each transfer negotiates a fresh session key with an authenticated ephemeral X25519 exchange (protocol `e2e: v2`): the offer and answer carry HMACs made with a key derived from the existing pairing identity, the receiver proves the pairing back before any byte is sent, and the first-Accept pairing token is sent encrypted under the session key. No value that can derive the session key travels in clear, and two transfers never share a key. Tampered frames, reordered frames, wrong keys and unproven receivers are rejected and the staged bytes are deleted. An old peer that cannot speak the encrypted protocol is refused with a clear message instead of receiving plaintext, and the old multipart Beam door is closed.
+- **Byte-level phone resume.** The linked phone sends each file in 4 MiB chunks through `POST /api/phone/chunk`. A dropped Wi-Fi or a closed page continues from the last byte the PC holds, not from zero. The pending copy is staged in a temporary folder and removed after saving or after 30 idle minutes.
 - **Share into HandDrop from the phone.** The PWA manifest registers a share target (`/phone/share`), so text and links from the system share sheet open in the note box, ready to send. The page also recovers by itself when Wi-Fi comes back.
 - **History on the phone.** The linked `/phone` page links to `/phone/history`: newest first, with kind, name, time, size, source and whether the file is still on the PC. Served by `GET /api/phone/history`, which requires the linked-phone cookie and never returns a PC path or folder.
 
@@ -57,6 +57,14 @@ semantic versioning.
 
 ### Changed
 
+- **32 GB batches and faster transfers.** A phone send can now carry up to 32 GB
+  (1,000 files), with the limit shown from the server in every language. The
+  linked phone sends 4 MiB chunks instead of 1 MiB, and the server hashes and
+  renames the staged file instead of writing every byte a second time. Staged
+  uploads skip the disk flush until the final Save, downloads keep the
+  operating system's fast send path, the drop ZIP copies with 256 KiB blocks
+  and no pre-download disk flush, Beam sends two files at once with 1 MiB
+  encrypted frames, and the request timeout allows 24 hours for a large send.
 - **QR codes you can size and enlarge.** The Send and Receive code cards now
   carry a quiet `− 260 px +` row and an expand button. The code switches between
   220, 260 and 300 px, hides sizes the window cannot fit, and opens a clean
@@ -172,7 +180,7 @@ semantic versioning.
   silent retry absorbs a Wi-Fi hiccup before the error appears.
 - **Text and links.** Both phone pages can send a note or a URL as a `.txt`,
   which lands in the arrivals card like any other file.
-- **Limits before the upload.** The phone shows the 2 GB / 1,000-file ceiling
+- **Limits before the upload.** The phone shows the 32 GB / 1,000-file ceiling
   and refuses an oversized selection before it crosses the Wi-Fi.
 - **The iPhone keeps HEIC.** On iOS, Save and the archive use the untouched
   original; Android still gets the full-resolution JPEG.

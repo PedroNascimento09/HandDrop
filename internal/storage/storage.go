@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"os"
 	"path/filepath"
@@ -220,7 +221,7 @@ func (s *Store) prunePreviews(dir string, maxAge time.Duration, maxEntries int) 
 }
 
 func (s *Store) Save(r io.Reader, device, original string) (Saved, error) {
-	return s.save(s.root, r, device, original, true, "")
+	return s.save(s.root, r, device, original, true, true, "")
 }
 
 // SaveInto stages an upload under a caller-owned directory while keeping the
@@ -232,7 +233,7 @@ func (s *Store) SaveInto(root string, r io.Reader, device, original string) (Sav
 	}
 	// Staged files may later be discarded, so they must not poison the
 	// duplicate set for a future genuine upload of the same photo.
-	return s.save(root, r, device, original, false, "")
+	return s.save(root, r, device, original, false, false, "")
 }
 
 // SaveIntoRel stages a file under a folder-upload's relative path, keeping
@@ -243,10 +244,14 @@ func (s *Store) SaveIntoRel(root, rel string, r io.Reader, device, original stri
 	if root == "" {
 		root = s.root
 	}
-	return s.save(root, r, device, original, false, rel)
+	return s.save(root, r, device, original, false, false, rel)
 }
 
-func (s *Store) save(root string, r io.Reader, device, original string, trackDuplicate bool, rel string) (Saved, error) {
+// saveBufferSize is the copy buffer for uploads: large enough to keep disk
+// and network streams busy without holding a whole file in memory.
+const saveBufferSize = 256 << 10
+
+func (s *Store) save(root string, r io.Reader, device, original string, trackDuplicate, syncTemp bool, rel string) (Saved, error) {
 	now := time.Now()
 	dir := filepath.Join(root, now.Format("2006-01-02"))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -263,9 +268,12 @@ func (s *Store) save(root string, r io.Reader, device, original string, trackDup
 		os.Remove(tmpName)
 	}
 
-	digest := sha256.New()
+	var digest hash.Hash
+	if trackDuplicate {
+		digest = sha256.New()
+	}
 	head := make([]byte, 0, 16)
-	buf := make([]byte, 64*1024)
+	buf := make([]byte, saveBufferSize)
 	var size int64
 
 	for {
@@ -278,7 +286,9 @@ func (s *Store) save(root string, r io.Reader, device, original string, trackDup
 				}
 				head = append(head, buf[:take]...)
 			}
-			digest.Write(buf[:n])
+			if digest != nil {
+				digest.Write(buf[:n])
+			}
 			if _, writeErr := tmp.Write(buf[:n]); writeErr != nil {
 				discard()
 				return Saved{}, writeErr
@@ -294,9 +304,14 @@ func (s *Store) save(root string, r io.Reader, device, original string, trackDup
 		}
 	}
 
-	if err := tmp.Sync(); err != nil {
-		os.Remove(tmpName)
-		return Saved{}, err
+	// Staged copies (receive previews, folder batches waiting for Save) are
+	// temporary until the user commits them, so they skip the disk flush. The
+	// final Save still syncs before the file goes into the destination.
+	if syncTemp {
+		if err := tmp.Sync(); err != nil {
+			os.Remove(tmpName)
+			return Saved{}, err
+		}
 	}
 	if err := tmp.Close(); err != nil {
 		os.Remove(tmpName)
@@ -307,7 +322,10 @@ func (s *Store) save(root string, r io.Reader, device, original string, trackDup
 		return Saved{}, ErrEmpty
 	}
 
-	sum := hex.EncodeToString(digest.Sum(nil))
+	sum := ""
+	if digest != nil {
+		sum = hex.EncodeToString(digest.Sum(nil))
+	}
 
 	s.mu.Lock()
 	if trackDuplicate {
@@ -332,6 +350,100 @@ func (s *Store) save(root string, r io.Reader, device, original string, trackDup
 		s.mu.Unlock()
 	}
 
+	saved, err := s.placeTemp(tmpName, now, root, rel, device, original, head, size, index)
+	if err != nil {
+		os.Remove(tmpName)
+		release()
+		return Saved{}, err
+	}
+	if trackDuplicate {
+		s.mu.Lock()
+		delete(s.pending, sum)
+		s.rememberSeenLocked(sum)
+		s.mu.Unlock()
+	}
+	return saved, nil
+}
+
+// SaveStaged adopts a complete temporary file as a final upload. The phone
+// chunk door already wrote every byte to disk; this hashes that copy and
+// moves it into the destination, so a multi-gigabyte file is never written
+// twice just to change its name. On the same drive the move is a rename; on
+// another drive it falls back to one copy. The caller owns path if this
+// returns an error, so a duplicate or failed save leaves cleanup to it.
+func (s *Store) SaveStaged(path, rel, device, original string) (Saved, error) {
+	now := time.Now()
+	file, err := os.Open(path)
+	if err != nil {
+		return Saved{}, err
+	}
+	digest := sha256.New()
+	head := make([]byte, 0, 16)
+	buf := make([]byte, saveBufferSize)
+	var size int64
+	for {
+		n, readErr := file.Read(buf)
+		if n > 0 {
+			if len(head) < 16 {
+				take := 16 - len(head)
+				if take > n {
+					take = n
+				}
+				head = append(head, buf[:take]...)
+			}
+			digest.Write(buf[:n])
+			size += int64(n)
+		}
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			file.Close()
+			return Saved{}, readErr
+		}
+	}
+	if err := file.Close(); err != nil {
+		return Saved{}, err
+	}
+	if size == 0 {
+		return Saved{}, ErrEmpty
+	}
+
+	sum := hex.EncodeToString(digest.Sum(nil))
+	s.mu.Lock()
+	_, seen := s.seen[sum]
+	_, inFlight := s.pending[sum]
+	if seen || inFlight {
+		s.mu.Unlock()
+		return Saved{Name: original, Size: size, Duplicate: true}, ErrDuplicate
+	}
+	s.pending[sum] = struct{}{}
+	s.counter++
+	index := s.counter
+	s.mu.Unlock()
+
+	saved, err := s.placeTemp(path, now, s.root, rel, device, original, head, size, index)
+	if err != nil {
+		s.mu.Lock()
+		delete(s.pending, sum)
+		s.mu.Unlock()
+		return Saved{}, err
+	}
+	s.mu.Lock()
+	delete(s.pending, sum)
+	s.rememberSeenLocked(sum)
+	s.mu.Unlock()
+	return saved, nil
+}
+
+// placeTemp gives a written temp file its final name inside the dated folder
+// (or a folder batch's relative directory). Same-drive moves are one rename;
+// a cross-drive move is a single copy that keeps the source until it works.
+func (s *Store) placeTemp(tmpName string, now time.Time, root, rel, device, original string, head []byte, size int64, index int) (Saved, error) {
+	dir := filepath.Join(root, now.Format("2006-01-02"))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return Saved{}, err
+	}
 	ext := sniff(head, original)
 	name := ""
 	if rel != "" {
@@ -341,7 +453,6 @@ func (s *Store) save(root string, r io.Reader, device, original string, trackDup
 			dir = filepath.Join(dir, dirRel)
 			// codeql[go/path-injection]
 			if err := os.MkdirAll(dir, 0o700); err != nil {
-				os.Remove(tmpName)
 				return Saved{}, err
 			}
 		}
@@ -373,32 +484,57 @@ func (s *Store) save(root string, r io.Reader, device, original string, trackDup
 		final = filepath.Join(dir, fmt.Sprintf("%s-%d%s", base, suffix, ext))
 	}
 
-	if err := os.Rename(tmpName, final); err != nil {
-		os.Remove(tmpName)
-		release()
+	if err := moveStagedFile(tmpName, final); err != nil {
 		return Saved{}, err
-	}
-	if trackDuplicate {
-		s.mu.Lock()
-		delete(s.pending, sum)
-		s.rememberSeenLocked(sum)
-		s.mu.Unlock()
 	}
 
 	relOut := ""
 	if rel != "" {
 		relOut = filepath.ToSlash(filepath.Join(filepath.Dir(rel), filepath.Base(final)))
 	}
-	saved := Saved{
+	return Saved{
 		Name:        filepath.Base(final),
 		Path:        final,
 		Original:    final,
 		Size:        size,
 		ContentType: contentType(ext),
 		Rel:         relOut,
-	}
+	}, nil
+}
 
-	return saved, nil
+// moveStagedFile renames source over target; when the two live on different
+// drives it copies once, syncs the destination and removes the source.
+func moveStagedFile(source, target string) error {
+	if err := os.Rename(source, target); err == nil {
+		return nil
+	}
+	in, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	buf := make([]byte, saveBufferSize)
+	if _, err := io.CopyBuffer(out, in, buf); err != nil {
+		out.Close()
+		os.Remove(target)
+		return err
+	}
+	if err := out.Sync(); err != nil {
+		out.Close()
+		os.Remove(target)
+		return err
+	}
+	if err := out.Close(); err != nil {
+		os.Remove(target)
+		return err
+	}
+	in.Close()
+	os.Remove(source)
+	return nil
 }
 
 // PreviewFor builds (or reuses) a display JPEG in the preview cache. It is

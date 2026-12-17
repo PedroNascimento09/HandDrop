@@ -46,7 +46,7 @@ func TestCompressionStreamsPhotosUntouched(t *testing.T) {
 	body := strings.Repeat("b", 2048)
 
 	rec := serveCompressed("/f/abc123", "gzip", func(w http.ResponseWriter, r *http.Request) {
-		// A 2 GiB photo cannot be buffered, so a photo is never compressed.
+		// A 32 GiB photo cannot be buffered, so a photo is never compressed.
 		w.Header().Set("Content-Type", "image/jpeg")
 		w.WriteHeader(http.StatusPartialContent)
 		_, _ = io.WriteString(w, body)

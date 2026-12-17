@@ -251,11 +251,11 @@ func runServe(args []string) {
 			}
 			return tlsCfg
 		}(),
-		// A 2 GiB transfer can legitimately take hours on a slow phone or
-		// Wi-Fi link. Slowloris is covered by ReadHeaderTimeout; these bounds
-		// stop a stuck request without cutting a large, active transfer.
-		ReadTimeout:    6 * time.Hour,
-		WriteTimeout:   6 * time.Hour,
+		// A 32 GiB transfer can legitimately take many hours on a slow phone
+		// or Wi-Fi link. Slowloris is covered by ReadHeaderTimeout; these
+		// bounds stop a stuck request without cutting a large, active transfer.
+		ReadTimeout:    24 * time.Hour,
+		WriteTimeout:   24 * time.Hour,
 		IdleTimeout:    120 * time.Second,
 		MaxHeaderBytes: 64 << 10,
 	}

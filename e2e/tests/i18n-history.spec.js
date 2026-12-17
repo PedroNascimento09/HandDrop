@@ -24,7 +24,7 @@ test('the pages switch language in place, with no reload', async ({ page, contex
   await expect(page.locator('#pick h1')).toHaveText('Enviar ficheiros');
   await expect(page.locator('.brand .name')).toHaveText('HandDrop');
   await expect(page.locator('#choose')).toHaveText('Escolher ficheiros');
-  await expect(page.locator('#limits')).toContainText('Até 2 GB por envio');
+  await expect(page.locator('#limits')).toContainText('Até 32 GB por envio');
 
   await page.setInputFiles('#picker', {
     name: 'nota.txt',

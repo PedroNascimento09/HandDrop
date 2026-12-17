@@ -292,7 +292,7 @@ func moveFile(source, target string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(out, in); err != nil {
+	if _, err := copyStream(out, in); err != nil {
 		if cerr := out.Close(); cerr != nil {
 			log.Printf("save cleanup: %v", cerr)
 		}

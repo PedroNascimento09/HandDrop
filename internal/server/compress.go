@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"compress/gzip"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -12,7 +13,7 @@ import (
 const minCompressBytes = 512
 
 // withCompression gzips small text responses for clients that ask for it. It
-// buffers only bodies whose Content-Type is compressible, so a 2 GiB photo or
+// buffers only bodies whose Content-Type is compressible, so a 32 GiB photo or
 // a ZIP is streamed straight through untouched, and the SSE endpoint keeps
 // its own flushing behaviour.
 func withCompression(next http.Handler) http.Handler {
@@ -80,6 +81,25 @@ func (w *gzipWriter) Write(body []byte) (int, error) {
 func (w *gzipWriter) Unwrap() http.ResponseWriter {
 	return w.ResponseWriter
 }
+
+// ReadFrom keeps large files on the fast path. The wrapper used to hide the
+// underlying ReaderFrom, so every download went through a small user-space
+// copy loop even though photos and videos are never compressed here. Once
+// the type is known not to be compressible, hand the body to the real writer
+// (which can use the operating system's send-file path).
+func (w *gzipWriter) ReadFrom(r io.Reader) (int64, error) {
+	if w.pass {
+		if rf, ok := w.ResponseWriter.(io.ReaderFrom); ok {
+			return rf.ReadFrom(r)
+		}
+		return io.Copy(w.ResponseWriter, r)
+	}
+	return io.Copy(writerOnly{w}, r)
+}
+
+// writerOnly hides ReadFrom from io.Copy, so a compressed response still
+// goes through Write and the buffer.
+type writerOnly struct{ io.Writer }
 
 // Flush ends the buffering phase unchanged, then defers to the real writer.
 // Without this an SSE handler would lose its stream behind a buffer.

@@ -19,7 +19,7 @@ const MaxBatchFiles = 1000
 // MaxUploadBytes is the whole multipart body limit for one batch. The phone
 // and the server enforce the same number; it is shown in the app and docs so
 // "how many photos?" has an honest answer instead of an accidental one.
-const MaxUploadBytes = 2 << 30
+const MaxUploadBytes = 32 << 30
 
 type Config struct {
 	Port           int    `json:"port"`

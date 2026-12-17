@@ -273,7 +273,7 @@ func (w *Window) pickHeader(hdc uintptr, box rect) {
 	drawText(hdc, "Files for your phone", rect{box.left + 30, box.top, box.left + 290, box.top + 20},
 		w.fonts.smallBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
 
-	meta := "Any file · up to 2 GB"
+	meta := "Any file · up to 32 GB"
 	// A tracked label measures one step narrower than it paints.
 	wide := textWidth(hdc, meta, w.fonts.mono) + 2
 	if box.right-wide > box.left+270 {

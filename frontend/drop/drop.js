@@ -76,7 +76,7 @@
   // smaller is saved one photo at a time on the stage below.
   const ZIP_OVER = 12;
   // Building the archive in the browser gives us one deterministic download,
-  // but a 2 GB hand-off must not be copied into JS memory first. Larger
+  // but a 32 GB hand-off must not be copied into JS memory first. Larger
   // batches use the server's stored zip, still a single download.
   const CLIENT_ZIP_MAX = 96 * 1024 * 1024;
 

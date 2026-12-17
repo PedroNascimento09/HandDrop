@@ -330,7 +330,7 @@ func TestBeamRejectsTamperedFramesAndPlaintext(t *testing.T) {
 	receiverHTTP := httptest.NewServer(receiver.server.Handler())
 	defer receiverHTTP.Close()
 
-	size := 300_000 // two chunks, so tampering can hit the first or the second
+	size := int(beamChunkSize + 100_000) // two chunks, so tampering can hit the first or the second
 	plain := bytes.Repeat([]byte("tamper-me-please-"), size/16+1)[:size]
 
 	// 1. A tampered frame with the right token is refused.

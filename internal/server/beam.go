@@ -19,6 +19,7 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/PedroNascimento09/handdrop/internal/beam"
@@ -582,20 +583,44 @@ func beamJSON(target string, body any, out any) error {
 // resume from the byte the receiver already kept, so a Wi-Fi drop mid-file
 // continues instead of starting the batch again. The files are not zipped on
 // the wire: both ends are PCs and the bytes already travel as a stream.
+// beamParallelFiles is how many files a sender moves at once. One stream can
+// already fill a Wi-Fi link; two keep the link busy through per-file request
+// setup and let a photo batch finish in less wall-clock time. Each file still
+// has its own authenticated frames and its own resume offset.
+const beamParallelFiles = 2
+
 func (s *Server) uploadBeam(base, offerID, token string, key []byte, drop drops.Drop, progress func(int64)) error {
-	var sent int64
-	for index, file := range drop.Files {
+	files := drop.Files
+	var progressMu sync.Mutex
+	doneByFile := make([]int64, len(files))
+	report := func(index int, done int64) {
+		if progress == nil {
+			return
+		}
+		progressMu.Lock()
+		if done > doneByFile[index] {
+			doneByFile[index] = done
+		}
+		total := int64(0)
+		for _, value := range doneByFile {
+			total += value
+		}
+		// Emit while holding the lock so two files finishing together cannot
+		// report an older total after a newer one.
+		progress(total)
+		progressMu.Unlock()
+	}
+
+	uploadOne := func(index int) error {
+		file := files[index]
 		var offset int64
 		attempts := 0
 		for {
 			received, retryable, err := sendBeamPart(beamTransferClient, base, offerID, token, key, index, file.Path, file.Size, offset,
-				func(done int64) {
-					if progress != nil {
-						progress(sent + done)
-					}
-				})
+				func(done int64) { report(index, done) })
 			if err == nil {
-				break
+				report(index, file.Size)
+				return nil
 			}
 			if !retryable {
 				return err
@@ -611,10 +636,49 @@ func (s *Server) uploadBeam(base, offerID, token string, key []byte, drop drops.
 				offset = received
 			}
 		}
-		sent += file.Size
-		if progress != nil {
-			progress(sent)
-		}
+	}
+
+	workers := beamParallelFiles
+	if len(files) < workers {
+		workers = len(files)
+	}
+	if workers < 1 {
+		workers = 1
+	}
+	jobs := make(chan int, len(files))
+	for index := range files {
+		jobs <- index
+	}
+	close(jobs)
+
+	var wg sync.WaitGroup
+	var errMu sync.Mutex
+	var firstErr error
+	for worker := 0; worker < workers; worker++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for index := range jobs {
+				errMu.Lock()
+				failed := firstErr != nil
+				errMu.Unlock()
+				if failed {
+					return
+				}
+				if err := uploadOne(index); err != nil {
+					errMu.Lock()
+					if firstErr == nil {
+						firstErr = err
+					}
+					errMu.Unlock()
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	if firstErr != nil {
+		return firstErr
 	}
 	return finishBeam(beamTransferClient, base, offerID, token)
 }

@@ -67,7 +67,7 @@ curl -b jar.txt --data-binary @IMG_2231.jpg \
 ```
 
 A duplicate inside the same shared batch answers `409 {"error":"duplicate"}`.
-A file over 2 GiB, or a batch over 1,000 files, is refused before the bytes are
+A file over 32 GiB, or a batch over 1,000 files, is refused before the bytes are
 written to disk.
 
 ## Share with another laptop (Access PIN)

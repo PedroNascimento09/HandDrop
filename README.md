@@ -55,7 +55,7 @@ macOS and Linux run the same server from source, with the phone page as the way 
   <img src="docs/marketing/flow-phone.png" alt="Three steps: scan the code on the PC, pick files on the phone, keep the original on the PC" width="100%">
 </p>
 
-The phone stays a phone. Scan the code with the camera, pick photos, videos, folders or any file, and they land on your PC in the folder you chose. Up to 2 GB and 1,000 files per batch. The originals arrive byte for byte — no resize, no recompression, no detour through someone else's server. Every file type and both phone families are covered in [docs/any-file.md](docs/any-file.md).
+The phone stays a phone. Scan the code with the camera, pick photos, videos, folders or any file, and they land on your PC in the folder you chose. Up to 32 GB and 1,000 files per batch. The originals arrive byte for byte — no resize, no recompression, no detour through someone else's server. Every file type and both phone families are covered in [docs/any-file.md](docs/any-file.md).
 
 ### PC → PC. One click. Encrypted end to end.
 
@@ -76,7 +76,7 @@ No router? **Phone on another Wi-Fi** creates a private WPA2 network straight fr
 ## Private by construction
 
 <p align="center">
-  <img src="docs/marketing/privacy.png" alt="HandDrop by the numbers: 2 GB per batch, 15 languages, 0 bytes to the cloud, 256-bit encrypted Beam" width="100%">
+  <img src="docs/marketing/privacy.png" alt="HandDrop by the numbers: 32 GB per batch, 15 languages, 0 bytes to the cloud, 256-bit encrypted Beam" width="100%">
 </p>
 
 - **The PC is the server.** No account, no telemetry, no cloud. Files move over your own network and stay there.
@@ -106,7 +106,7 @@ The full threat model is in [SECURITY.md](SECURITY.md).
 
 ## Good to know
 
-- **Up to 1,000 files and 2 GiB per batch**, enforced by the server.
+- **Up to 1,000 files and 32 GiB per batch**, enforced by the server.
 - **QR codes last five minutes.** An opened page keeps its two-hour grace period.
 - **Originals stay untouched.** HEIC is the one exception on Android: it gets a full-resolution JPEG because galleries cannot open HEIC, while the original HEIC stays on the PC.
 - **Windows is the app; macOS and Linux are the server.** The direct hotspot and Beam link are Windows-only today.

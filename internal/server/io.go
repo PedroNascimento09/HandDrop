@@ -83,10 +83,9 @@ func (s *Server) saveIntoRel(dir, rel string, source io.Reader, original string)
 		cleanup()
 		return session.File{}, storage.ErrEmpty
 	}
-	if err := tmp.Sync(); err != nil {
-		cleanup()
-		return session.File{}, err
-	}
+	// Staged files are temporary until the PC saves the batch; syncing every
+	// part here only delays the QR and the finish of a phone send. The final
+	// Save still flushes the copy that reaches the destination.
 	if err := tmp.Close(); err != nil {
 		os.Remove(tmpName)
 		return session.File{}, err

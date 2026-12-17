@@ -57,7 +57,7 @@
     'Tap a file to bring it back on screen. A photo can be saved by pressing and holding it; a PDF or a video opens with Open, and Save puts any file in Files or Downloads.': 'Toca num ficheiro para o trazer de volta ao ecrã. Uma foto guarda-se mantendo o dedo; um PDF ou um vídeo abre com Abrir, e Guardar põe qualquer ficheiro em Files ou Transferências.',
     'Paste a link or type a note for the PC': 'Cola um link ou escreve uma nota para o PC',
     'Send text': 'Enviar texto',
-    'Up to 2 GB per send · 1,000 files': 'Até 2 GB por envio · 1.000 ficheiros',
+    'Up to 32 GB per send · 1,000 files': 'Até 32 GB por envio · 1.000 ficheiros',
     'Sent over your Wi-Fi. Nothing goes to the cloud.': 'Enviado pelo teu Wi-Fi. Nada vai para a nuvem.',
     'Ready to send': 'Pronto para enviar',
     'Sending starts in a moment — tap Send now to go immediately.': 'O envio começa dentro de momentos — toca em Enviar para avançar já.',

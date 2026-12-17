@@ -167,19 +167,10 @@ func (s *Server) handlePhoneChunk(w http.ResponseWriter, r *http.Request) {
 func (s *Server) commitResume(w http.ResponseWriter, r *http.Request, tmpPath string, sess *resumeSession, device string) {
 	defer os.Remove(tmpPath)
 
-	file, err := os.Open(tmpPath)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not read staged upload"})
-		return
-	}
-	defer file.Close()
-
-	var saved storage.Saved
-	if sess.rel != "" {
-		saved, err = s.store.SaveIntoRel(s.store.Root(), sess.rel, file, device, sess.name)
-	} else {
-		saved, err = s.store.Save(file, device, sess.name)
-	}
+	// Adopt the staged file: its bytes are already on disk, so it is hashed
+	// once and moved into the destination. A same-drive move is a rename; a
+	// cross-drive move is one copy. Nothing is written a second time.
+	saved, err := s.store.SaveStaged(tmpPath, sess.rel, device, sess.name)
 	if errors.Is(err, storage.ErrDuplicate) {
 		s.refreshPhoneCookie(w, r)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "done": true, "duplicate": true, "count": 0, "already": 1})

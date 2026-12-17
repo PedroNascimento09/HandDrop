@@ -4,13 +4,13 @@ HandDrop keeps every original byte for byte. These are the boundaries around tha
 
 ## Batch limits
 
-- **Up to 1,000 files per batch.** The server also caps the whole multipart request at **2 GiB** (2,147,483,648 bytes), including form overhead.
+- **Up to 1,000 files per batch.** The server also caps the whole multipart request at **32 GiB** (34,359,738,368 bytes), including form overhead.
 - The count is `MaxBatchFiles` and the byte limit is `MaxUploadBytes` in `internal/config/config.go`. A larger limit needs a code change and a rebuild, not a hidden client-only setting.
 - Phone browsers have their own limits. iOS and Android can block multiple automatic downloads or the share sheet, and a single browser may run out of memory on a very large selection. That is a client limitation, not a server re-encode; HandDrop falls back to a ZIP or a button. See [device-matrix.md](device-matrix.md).
 
 ## Originals and previews
 
-- **Originals are canonical.** Every upload is streamed to disk exactly as received: no resizing, no recompression and no metadata rewrite. A ZIP made here stores its entries; it does not re-encode them. A 100 MP or 200 MP photo is limited by the 2 GiB batch and your disk, not by a preview transform.
+- **Originals are canonical.** Every upload is streamed to disk exactly as received: no resizing, no recompression and no metadata rewrite. A ZIP made here stores its entries; it does not   re-encode them. A 100 MP or 200 MP photo is limited by the 32 GiB batch and your disk, not by a preview transform.
 - **Any file type keeps its name.** The extension the phone sent is preserved, so `report.docx` arrives as `report.docx` and an unknown `.obj` stays `.obj`; a name with no extension becomes `.bin`, and an active document (`.html`, `.svg`, `.js`) is stored inert. Serving never guesses: media can render, everything else is an attachment with `X-Content-Type-Options: nosniff`.
 - **Open is not execute.** `?view=1` renders a PDF, plain text, an image, video or audio inline for reading; HTML, SVG, archives, Office documents and unknown bytes stay attachments.
 - **Previews never replace originals.** JPEG, PNG, GIF and HEIC/HEIF previews are generated lazily in the app's temporary cache, never beside the original: a 2048 px JPEG for the viewer and a separate 320 px tile for the Received photos list. The list falls back to the large preview if a tile cannot be built, and a missing tile is never replaced by the original.

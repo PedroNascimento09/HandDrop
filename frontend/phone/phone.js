@@ -294,10 +294,10 @@
     show('unpaired');
   };
 
-  // Byte-level resume: each file travels in 1 MiB chunks with a stable
-  // upload id. If Wi-Fi drops, the next chunk continues from the offset the
-  // server holds — never from zero.
-  const CHUNK = 1024 * 1024;
+  // Byte-level resume: each file travels in 4 MiB chunks with a stable
+  // upload id. Four times fewer requests than 1 MiB keeps a fast Wi-Fi busy,
+  // and if Wi-Fi drops the next chunk continues from the server's offset.
+  const CHUNK = 4 * 1024 * 1024;
   const newUploadId = () => (window.crypto && crypto.randomUUID)
     ? crypto.randomUUID()
     : `u-${Date.now()}-${Math.floor(Math.random() * 1e9)}`;

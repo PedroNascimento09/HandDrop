@@ -137,7 +137,7 @@ the PC's arrivals card, folder and history stay the single source of truth.
 On the receive code and the linked phone page, picking files is the decision:
 a four-second countdown starts the upload, and **Choose different files** stops
 it. A batch over 20 files or 100 MB keeps the explicit Send button. The phone
-also shows the ceiling (2 GB and 1,000 files) before the upload and refuses an
+also shows the ceiling (32 GB and 1,000 files) before the upload and refuses an
 oversized selection locally, instead of spending the Wi-Fi to earn a 413.
 
 ## Quality: what is guaranteed, and the one exception

@@ -81,7 +81,7 @@ status of that application.
 
 - File names containing path separators or parent references.
 - Extensions outside the allowlist, and extensions that disagree with the actual first bytes of the file.
-- Bodies larger than 2 GiB and batches above 1,000 files.
+- Bodies larger than 32 GiB and batches above 1,000 files.
 - Requests with a missing or expired token.
 - Uploads from a phone whose pairing cookie is missing, expired or revoked.
 - Inline serving of active content such as HTML or SVG as a top-level document;

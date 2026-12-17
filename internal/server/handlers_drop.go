@@ -444,6 +444,7 @@ func (s *Server) ensureDropZip(drop drops.Drop, target string) (err error) {
 	}()
 
 	writer := zip.NewWriter(file)
+	buf := make([]byte, 256<<10)
 	used := make(map[string]bool, len(drop.Files))
 	for index, entry := range drop.Files {
 		// A phone cannot open HEIC, so the archive carries the same
@@ -477,7 +478,7 @@ func (s *Server) ensureDropZip(drop drops.Drop, target string) (err error) {
 		if err != nil {
 			return err
 		}
-		_, copyErr := io.Copy(part, source)
+		_, copyErr := io.CopyBuffer(part, source, buf)
 		source.Close()
 		if copyErr != nil {
 			return copyErr
@@ -487,9 +488,8 @@ func (s *Server) ensureDropZip(drop drops.Drop, target string) (err error) {
 	if err := writer.Close(); err != nil {
 		return err
 	}
-	if err := file.Sync(); err != nil {
-		return err
-	}
+	// The archive is a temporary cache for a live drop, not durable storage:
+	// skipping the flush lets the phone start downloading sooner.
 	if err := file.Close(); err != nil {
 		return err
 	}
@@ -562,7 +562,7 @@ func (s *Server) handleDropPhoto(w http.ResponseWriter, r *http.Request) {
 }
 
 // dropProgressStep is how much of a file is written between two progress
-// records. A 2 GiB photo arrives in 32 KiB writes; recording every one of them
+// records. A 32 GiB photo arrives in buffered writes; recording every one of them
 // took the store's lock ~65,000 times to draw one bar.
 const dropProgressStep = 128 << 10
 
@@ -573,6 +573,33 @@ type dropWriteCounter struct {
 	index    int
 	written  int64
 	reported int64
+}
+
+// ReadFrom copies with a larger buffer than the standard 32 KiB fallback so
+// a big video does not pay a write syscall every small block while still
+// updating the PC's sent-bytes progress as it goes.
+func (w *dropWriteCounter) ReadFrom(src io.Reader) (int64, error) {
+	buf := make([]byte, 256<<10)
+	var total int64
+	for {
+		n, readErr := src.Read(buf)
+		if n > 0 {
+			written, writeErr := w.Write(buf[:n])
+			total += int64(written)
+			if writeErr != nil {
+				return total, writeErr
+			}
+			if written < n {
+				return total, io.ErrShortWrite
+			}
+		}
+		if readErr == io.EOF {
+			return total, nil
+		}
+		if readErr != nil {
+			return total, readErr
+		}
+	}
 }
 
 func (w *dropWriteCounter) Write(p []byte) (int, error) {

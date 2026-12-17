@@ -208,12 +208,12 @@ transfer. Pausing the receiver refuses new offers (`503 paused`).
 - Upload secrets are separate from pairing tokens and never appear in the
   local state payload.
 - File content is authenticated and encrypted end to end on the wire
-  (`X-Beam-E2E: v2`, AES-256-GCM per 256 KiB frame). The session key is
+  (`X-Beam-E2E: v2`, AES-256-GCM per 1 MiB frame). The session key is
   negotiated by an authenticated ephemeral X25519 exchange whose HMACs use a
   key derived from the existing pairing identity; no secret that can derive
   the session key travels in clear. Old peers that cannot speak the encrypted
   protocol are refused instead of receiving clear bytes.
-- The receiver still enforces the same batch limits: 1,000 files and 2 GiB.
+- The receiver still enforces the same batch limits: 1,000 files and 32 GiB.
 
 ## In the window
 

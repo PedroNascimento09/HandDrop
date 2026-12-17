@@ -3,7 +3,7 @@
 
   const CONCURRENCY = 2;
   const MAX_ATTEMPTS = 3;
-  const MAX_MB = 2048;
+  const MAX_MB = 32768;
   const STORAGE_NAME = 'handdrop.name';
   const STORAGE_HINT = 'handdrop.hint';
 
@@ -382,7 +382,7 @@
 
     for (const file of files) {
       if (file.size > MAX_MB * 1024 * 1024) {
-        toast(`"${file.name}" is ${formatSize(file.size)}. The limit is 2 GB.`);
+        toast(`"${file.name}" is ${formatSize(file.size)}. The limit is 32 GB.`);
         continue;
       }
       state.counter += 1;

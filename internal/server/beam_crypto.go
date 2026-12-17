@@ -56,10 +56,10 @@ const (
 	// plaintext.
 	beamE2EVersion = "v2"
 
-	// beamChunkSize is the plaintext size of one authenticated frame. Small
-	// enough that a dropped Wi-Fi resumes close to the cut, large enough that
-	// the framing overhead stays negligible.
-	beamChunkSize = 256 << 10
+	// beamChunkSize is the plaintext size of one authenticated frame. One
+	// mebibyte keeps syscalls and framing cheap on a fast link; a dropped
+	// Wi-Fi resends at most this frame when it resumes.
+	beamChunkSize = 1 << 20
 
 	beamFrameHeader = 4
 	beamFrameTag    = 16
