@@ -118,7 +118,7 @@ const (
 	dtCalcRect    = 0x00000400
 	dtNoPrefix    = 0x00080000
 	srccopy       = 0x00CC0020
-	qrSize        = 512
+	qrSize        = 768
 	contentMargin = 32
 	nullBrush     = 5
 	vkBack        = 0x08
@@ -261,6 +261,10 @@ type Window struct {
 	recvID       string
 	hotspotQR    *frame
 	hotspotQRFor string
+	// qrZoom is the inline code-size offset from the default 260 px (-1, 0,
+	// +1), and qrFull opens the clean full-window code over the pane.
+	qrZoom int
+	qrFull bool
 
 	// stateETag is the last /api/state validator. Sending it back keeps an
 	// idle window from downloading and decoding the same JSON every second.
@@ -1222,6 +1226,7 @@ func (w *Window) fetch() bool {
 		w.send = nil
 		w.qr = nil
 		w.qrFor = ""
+		w.qrFull = false
 		changed = true
 	}
 
@@ -1597,6 +1602,7 @@ func (w *Window) pollReceive(client *http.Client, id string) {
 		w.receive = nil
 		w.recvQR = nil
 		w.recvID = ""
+		w.qrFull = false
 		w.notice = "That receive code expired."
 		return
 	}

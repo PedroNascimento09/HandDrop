@@ -29,7 +29,7 @@ func (w *Window) directPane(hdc uintptr, box rect, state snapshot, busy string, 
 	const headerH int32 = 112
 	blockH := int32(288)
 	if on {
-		blockH = 326
+		blockH = 360
 	}
 	room := box.bottom - box.top
 	shift := int32(0)
@@ -66,7 +66,7 @@ func (w *Window) directOnCard(hdc uintptr, card rect, state snapshot, busy strin
 	const pad int32 = 24
 	innerL := card.left + pad
 	innerR := card.right - pad
-	split := card.left + 326
+	split := card.left + 360
 	if card.right-card.left < 720 {
 		split = card.left + (card.right-card.left)/2 - 4
 	}
@@ -75,8 +75,8 @@ func (w *Window) directOnCard(hdc uintptr, card rect, state snapshot, busy strin
 	col1R := split - 18
 	drawText(hdc, "1 · JOIN THIS WI-FI", rect{innerL, card.top + 16, col1R, card.top + 32}, w.fonts.monoBold, accent,
 		dtSingleLine|dtVCenter|dtNoPrefix)
-	const qrSide int32 = 116
-	join := rect{innerL, card.top + 42, innerL + qrSide, card.top + 42 + qrSide}
+	const qrSide int32 = 156
+	join := rect{innerL, card.top + 40, innerL + qrSide, card.top + 40 + qrSide}
 	panel(hdc, join, white, rule, 8)
 	if wifiQR != nil {
 		drawFrame(hdc, wifiQR, join.left+4, join.top+4, qrSide-8)
@@ -84,17 +84,17 @@ func (w *Window) directOnCard(hdc uintptr, card rect, state snapshot, busy strin
 		drawText(hdc, "PREPARING…", join, w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 	}
 	textL := join.right + 14
-	drawText(hdc, shortenMiddle(status.SSID, 24), rect{textL, card.top + 44, col1R, card.top + 72}, w.fonts.bodyBold, ink,
+	drawText(hdc, shortenMiddle(status.SSID, 18), rect{textL, card.top + 42, col1R, card.top + 68}, w.fonts.bodyBold, ink,
 		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-	drawText(hdc, "PASSWORD", rect{textL, card.top + 78, col1R, card.top + 94}, w.fonts.monoBold, muted,
+	drawText(hdc, "PASSWORD", rect{textL, card.top + 74, col1R, card.top + 90}, w.fonts.monoBold, muted,
 		dtSingleLine|dtVCenter|dtNoPrefix)
-	drawText(hdc, shortenMiddle(status.Password, 22), rect{textL, card.top + 96, col1R, card.top + 122}, w.fonts.monoBold, ink,
+	drawText(hdc, shortenMiddle(status.Password, 18), rect{textL, card.top + 92, col1R, card.top + 118}, w.fonts.monoBold, ink,
 		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 	drawText(hdc, "Point the phone camera at this code and tap Join. Or type the name and password in Wi-Fi settings.",
-		rect{innerL, card.top + 166, col1R, card.top + 232}, w.fonts.small, inkSoft, dtWordBreak|dtNoPrefix)
+		rect{innerL, card.top + 204, col1R, card.top + 264}, w.fonts.small, inkSoft, dtWordBreak|dtNoPrefix)
 	if status.Clients > 0 {
 		drawText(hdc, fmt.Sprintf("%d %s on this network", status.Clients, plural(status.Clients, "phone", "phones")),
-			rect{innerL, card.top + 236, col1R, card.top + 254}, w.fonts.monoBold, accent,
+			rect{innerL, card.top + 266, col1R, card.top + 282}, w.fonts.monoBold, accent,
 			dtSingleLine|dtVCenter|dtNoPrefix)
 	}
 
@@ -105,7 +105,7 @@ func (w *Window) directOnCard(hdc uintptr, card rect, state snapshot, busy strin
 	col2L := split + 16
 	drawText(hdc, "2 · OPEN HANDDROP", rect{col2L, card.top + 16, innerR, card.top + 32}, w.fonts.monoBold, accent,
 		dtSingleLine|dtVCenter|dtNoPrefix)
-	open := rect{col2L, card.top + 42, col2L + qrSide, card.top + 42 + qrSide}
+	open := rect{col2L, card.top + 40, col2L + qrSide, card.top + 40 + qrSide}
 	panel(hdc, open, white, rule, 8)
 	page := receiveQR
 	pageLabel := "Files from your phone"
@@ -121,23 +121,23 @@ func (w *Window) directOnCard(hdc uintptr, card rect, state snapshot, busy strin
 	}
 	pageL := open.right + 14
 	if page != nil {
-		drawText(hdc, pageLabel, rect{pageL, card.top + 46, innerR, card.top + 72}, w.fonts.bodyBold, ink,
-			dtSingleLine|dtVCenter|dtNoPrefix)
+		drawText(hdc, pageLabel, rect{pageL, card.top + 42, innerR, card.top + 68}, w.fonts.bodyBold, ink,
+			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 	} else {
-		drawText(hdc, "Send or receive", rect{pageL, card.top + 46, innerR, card.top + 72}, w.fonts.bodyBold, ink,
-			dtSingleLine|dtVCenter|dtNoPrefix)
+		drawText(hdc, "Send or receive", rect{pageL, card.top + 42, innerR, card.top + 68}, w.fonts.bodyBold, ink,
+			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 	}
 	address := strings.TrimPrefix(strings.TrimSuffix(state.URL, "/"), "http://")
 	if address == "" {
 		address = state.Address
 	}
-	drawText(hdc, shortenMiddle(address, 26), rect{pageL, card.top + 74, innerR, card.top + 98}, w.fonts.monoBold, ink,
+	drawText(hdc, shortenMiddle(address, 26), rect{pageL, card.top + 72, innerR, card.top + 96}, w.fonts.monoBold, ink,
 		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 	if status.Clients == 0 {
-		drawText(hdc, "Stuck? Allow HandDrop through Windows Firewall.", rect{col2L, card.top + 166, innerR, card.top + 232},
+		drawText(hdc, "Stuck? Allow HandDrop through Windows Firewall.", rect{col2L, card.top + 204, innerR, card.top + 264},
 			w.fonts.small, muted, dtWordBreak|dtNoPrefix)
 	} else {
-		drawText(hdc, "Keep the phone on this Wi-Fi while it sends.", rect{col2L, card.top + 166, innerR, card.top + 232},
+		drawText(hdc, "Keep the phone on this Wi-Fi while it sends.", rect{col2L, card.top + 204, innerR, card.top + 264},
 			w.fonts.small, muted, dtWordBreak|dtNoPrefix)
 	}
 

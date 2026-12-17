@@ -35,7 +35,7 @@ var (
 	accentSoft  = rgb(0xc5, 0xd4, 0xec)
 	bad         = rgb(0xb3, 0x26, 0x1e)
 	white       = rgb(0xff, 0xff, 0xff)
-	shadow = rgb(0xe9, 0xe6, 0xdf)
+	shadow      = rgb(0xe9, 0xe6, 0xdf)
 
 	// A flat warm-paper room; the backdrop keeps the same colour top to
 	// bottom so cards sit on one quiet surface.
@@ -50,9 +50,6 @@ const (
 	buttonRadius = 10
 	chipRadius   = 999
 	tapHeight    = 44
-
-	// qrSide is the printed code's edge in design units.
-	qrSide = 260
 
 	halftone = 4
 )
@@ -428,6 +425,12 @@ func (w *Window) compose(dc uintptr, pixels []byte, width, height int32, zoom fl
 	tutorialKind := w.tutorialKind
 	tutorialDoneSend := w.tutorialDoneSend
 	tutorialDoneReceive := w.tutorialDoneReceive
+	qrFull := w.qrFull
+	qrPresent := (w.pane == paneSend && w.qr != nil) || (w.pane == paneReceive && w.recvQR != nil)
+	if qrFull && !qrPresent {
+		w.qrFull = false
+		qrFull = false
+	}
 	var beamPicked map[string]bool
 	if len(w.beamPick) > 0 {
 		beamPicked = make(map[string]bool, len(w.beamPick))
@@ -547,6 +550,20 @@ func (w *Window) compose(dc uintptr, pixels []byte, width, height int32, zoom fl
 			summary = send.summary
 		}
 		w.tutorialDialog(dc, designW, designH, tutorialKind, summary)
+	}
+	if qrFull {
+		fullQR := sendQR
+		if view == paneReceive {
+			fullQR = receiveQR
+		}
+		if fullQR != nil {
+			veilColor, veilAlpha := ink, byte(120)
+			if state.Theme == "dark" {
+				veilColor, veilAlpha = shadow, byte(160)
+			}
+			veil(pixels, width, height, veilColor, veilAlpha)
+			w.qrFullDialog(dc, designW, designH, fullQR)
+		}
 	}
 	if toast != "" {
 		w.toastCard(dc, toast, designW, designH)

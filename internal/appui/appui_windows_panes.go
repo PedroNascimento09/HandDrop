@@ -168,10 +168,13 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, pause pauseStat
 	// gives the header enough width for the batch summary beside the title and
 	// keeps a clear column for the close cross.
 	const pad = int32(28)
-	const cardWidth int32 = 344
-	const cardHeight int32 = 464
+	boxH := box.bottom - box.top
+	side, level, maxLevel := w.qrSideFor(qrSendMaxSide(total, boxH))
+	w.mark("qr-side", side)
+	cardWidth := max32(344, side+56)
+	cardHeight := side + 196
 	left := box.left + (total-cardWidth)/2
-	top := box.top + (box.bottom-box.top-cardHeight)/2
+	top := box.top + (boxH-cardHeight)/2
 	if left < box.left {
 		left = box.left
 	}
@@ -181,14 +184,14 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, pause pauseStat
 	card := rect{left, top, left + cardWidth, top + cardHeight}
 	raisedPanel(hdc, card, white, rule, 18)
 
-	drawText(hdc, "SCAN WITH YOUR PHONE",
+	drawText(hdc, "Scan with your phone",
 		rect{card.left + pad, card.top + 14, card.right - pad - 42, card.top + 32},
-		w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
+		w.fonts.smallBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
 	// What the batch carries, right on the header line: one photo, five
 	// photos and a video, a ZIP, or a whole folder. It stops before the
 	// close cross instead of running under it.
 	if composition := describeSummary(drop.summary); composition != "" {
-		headerWide := textWidth(hdc, "SCAN WITH YOUR PHONE", w.fonts.monoBold)
+		headerWide := textWidth(hdc, "Scan with your phone", w.fonts.smallBold)
 		headerRight := card.right - pad - 18
 		room := headerRight - (card.left + pad + headerWide) - 8
 		fitted := fitText(hdc, composition, w.fonts.small, room)
@@ -199,14 +202,18 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, pause pauseStat
 		}
 	}
 
-	qrLeft := card.left + (cardWidth-qrSide)/2
-	code4 := rect{qrLeft, card.top + 42, qrLeft + qrSide, card.top + 42 + qrSide}
+	qrLeft := card.left + (cardWidth-side)/2
+	code4 := rect{qrLeft, card.top + 42, qrLeft + side, card.top + 42 + side}
 	if code != nil {
-		drawFrame(hdc, code, code4.left, code4.top, qrSide)
+		drawFrame(hdc, code, code4.left, code4.top, side)
+		w.hit("qr:full", code4)
 	} else {
 		drawText(hdc, "DRAWING THE CODE…", rect{code4.left, code4.centerY() - 12, code4.right, code4.centerY() + 12},
 			w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 	}
+
+	controlsTop := code4.bottom + 8
+	w.qrControls(hdc, card.centerX(), controlsTop, side, level, maxLevel, code != nil)
 
 	// The status is the same language in both directions: waiting, connected,
 	// receiving, ready. The code's deadline stays visible only while it is
@@ -220,15 +227,15 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, pause pauseStat
 	// Applied after the direct-link rewrite so a paused app can never show a
 	// ready label or a moving percentage.
 	view, hint := connectionStatus(view, dropConnectionHint(drop), pause)
-	// The code is what people want bigger; clicking it is the shortest path to
-	// a maximised window, and the same click brings the window back.
-	w.hit("win:max", code4)
-	w.connectionStrip(hdc, rect{card.left + pad, card.top + 312, card.right - pad, card.top + 356}, view)
+	statusTop := controlsTop + 26 + 8
+	w.connectionStrip(hdc, rect{card.left + pad, statusTop, card.right - pad, statusTop + 44}, view)
+	tutorialTop := statusTop + 44 + 10
 	if tutorial {
-		w.tutorialPrompt(hdc, rect{card.left + pad, card.top + 390, card.right - pad, card.top + 414})
+		w.tutorialPrompt(hdc, rect{card.left + pad, tutorialTop, card.right - pad, tutorialTop + 24})
 	}
-	drawText(hdc, hint, rect{card.left + pad, card.top + 422, card.right - pad, card.top + 440},
-		w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtEndEllipse|dtNoPrefix)
+	hintTop := tutorialTop + 24 + 6
+	drawText(hdc, hint, rect{card.left + pad, hintTop, card.right - pad, hintTop + 18},
+		w.fonts.small, muted, dtSingleLine|dtVCenter|dtCenter|dtEndEllipse|dtNoPrefix)
 
 	// The × in the corner discards the batch and spends the link at once.
 	shut := rect{card.right - 42, card.top + 10, card.right - 10, card.top + 42}
@@ -454,53 +461,62 @@ func (w *Window) receivePane(hdc uintptr, box rect, state snapshot, pause pauseS
 	// to pin it to the left edge and leave the right half of the pane empty;
 	// the pair is centred now, and drops a little on a tall window.
 	total := box.right - box.left
-	const cardW, cardH, gap = 332, 456, 44
+	boxH := box.bottom - box.top
+	gap := int32(44)
+	side, level, maxLevel := w.qrSideFor(qrReceiveMaxSide(total, boxH))
+	w.mark("qr-side", side)
+	cardW := max32(324, side+56)
+	cardH := side + 192
 	columnW := int32(460)
 	if spare := total - cardW - gap; spare < columnW {
 		columnW = spare
+	}
+	if columnW < 0 {
+		columnW = 0
 	}
 	groupLeft := box.left + (total-(cardW+gap+columnW))/2
 	if groupLeft < box.left {
 		groupLeft = box.left
 	}
-	// The pair is one block: the card and the note beside it keep the same
-	// distance from the top and the bottom of the pane, whatever the window
-	// height. Capping the drop left 220px of empty pane under the card in the
-	// ordinary window and 350 in a maximised one.
-	drop := (box.bottom - box.top - cardH) / 2
+	drop := (boxH - cardH) / 2
 	if drop < 0 {
 		drop = 0
 	}
-	groupTop := box.top + 6 + drop
+	groupTop := box.top + drop
 	card := rect{groupLeft, groupTop, groupLeft + cardW, groupTop + cardH}
 	raisedPanel(hdc, card, white, rule, 18)
-	drawText(hdc, "SCAN WITH YOUR PHONE", rect{card.left + 36, card.top + 14, card.right - 36, card.top + 32},
-		w.fonts.monoBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
-	qr := rect{card.left + 36, card.top + 42, card.left + 36 + qrSide, card.top + 42 + qrSide}
+	drawText(hdc, "Scan with your phone", rect{card.left + 28, card.top + 8, card.right - 28, card.top + 24},
+		w.fonts.smallBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
+	qr := rect{card.left + (cardW-side)/2, card.top + 30, card.left + (cardW-side)/2 + side, card.top + 30 + side}
 	if code != nil {
-		drawFrame(hdc, code, qr.left, qr.top, qrSide)
+		drawFrame(hdc, code, qr.left, qr.top, side)
+		w.hit("qr:full", qr)
 	} else {
 		drawText(hdc, "DRAWING THE CODE…", rect{qr.left, qr.centerY() - 15, qr.right, qr.centerY() + 15},
 			w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 	}
+	controlsTop := qr.bottom + 6
+	w.qrControls(hdc, card.centerX(), controlsTop, side, level, maxLevel, code != nil)
 	view := receiveConnectionView(request)
 	if !request.scanned && state.Hotspot.State == "on" && state.Hotspot.SSID != "" {
 		view.label = "READY · DIRECT LINK"
 		view.detail = "Join " + state.Hotspot.SSID + ", then scan."
 	}
 	view, hint := connectionStatus(view, receiveConnectionHint(request), pause)
-	w.connectionStrip(hdc, rect{card.left + 36, card.top + 310, card.right - 36, card.top + 354}, view)
-	drawText(hdc, hint, rect{card.left + 36, card.top + 358, card.right - 36, card.top + 376},
-		w.fonts.monoBold, muted, dtSingleLine|dtVCenter|dtCenter|dtEndEllipse|dtNoPrefix)
+	statusTop := card.top + side + 68
+	w.connectionStrip(hdc, rect{card.left + 28, statusTop, card.right - 28, statusTop + 44}, view)
+	drawText(hdc, hint, rect{card.left + 28, statusTop + 47, card.right - 28, statusTop + 63},
+		w.fonts.small, muted, dtSingleLine|dtVCenter|dtCenter|dtEndEllipse|dtNoPrefix)
+	tutorialTop := card.top + side + 134
 	if tutorial {
-		w.tutorialPrompt(hdc, rect{card.left + 36, card.top + 382, card.right - 36, card.top + 406})
+		w.tutorialPrompt(hdc, rect{card.left + 28, tutorialTop, card.right - 28, tutorialTop + 24})
 	}
-	w.textButton(hdc, "receive:cancel", rect{card.left + 60, card.top + 414, card.right - 60, card.top + 438},
+	w.textButton(hdc, "receive:cancel", rect{card.left + 44, card.top + side + 161, card.right - 44, card.top + side + 183},
 		"Cancel this code")
 
 	column := rect{card.right + gap, groupTop + 4, card.right + gap + columnW, box.bottom - drop}
 	fill(hdc, rect{column.left, column.top + 6, column.left + 22, column.top + 8}, accent)
-	drawText(hdc, "WAITING FOR YOUR PHONE", rect{column.left + 30, column.top, column.right, column.top + 18}, w.fonts.monoBold, accent,
+	drawText(hdc, "Waiting for your phone", rect{column.left + 30, column.top, column.right, column.top + 18}, w.fonts.smallBold, accent,
 		dtSingleLine|dtVCenter|dtNoPrefix)
 	drawText(hdc, "The code is\nready.", rect{column.left, column.top + 30, column.right, column.top + 98}, w.fonts.lead, ink,
 		dtNoPrefix|dtWordBreak)

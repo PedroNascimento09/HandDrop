@@ -328,7 +328,10 @@
    "The other PC appears on the PC page as soon as it joins. Files stay on the link.": "La otra PC aparece en la página de PC tan pronto como se une. Los archivos permanecen en el enlace.",
    "2  Drop files here, then pick that PC on the PC page.": "2 Suelte los archivos aquí y luego seleccione esa PC en la página de PC.",
    "1 PC joined the link. Pick it on the PC page.": "1 PC se unió al enlace. Elíjalo en la página de PC.",
-   "START A CODE FROM HOME": "INICIAR UN CÓDIGO DESDE CASA"
+   "START A CODE FROM HOME": "INICIAR UN CÓDIGO DESDE CASA",
+   "Scan with your phone": "Escanea con tu teléfono",
+   "Waiting for your phone": "Esperando tu teléfono",
+   "Press Esc to close": "Pulsa Esc para cerrar"
   },
   "rules": [
    "y {1} más",
@@ -681,7 +684,10 @@
    "The other PC appears on the PC page as soon as it joins. Files stay on the link.": "L'autre PC apparaît sur la page PC dès qu'il le rejoint. Les fichiers restent sur le lien.",
    "2  Drop files here, then pick that PC on the PC page.": "2 Déposez les fichiers ici, puis choisissez ce PC sur la page PC.",
    "1 PC joined the link. Pick it on the PC page.": "1 PC a rejoint le lien. Choisissez-le sur la page PC.",
-   "START A CODE FROM HOME": "DÉMARRER UN CODE DEPUIS MAISON"
+   "START A CODE FROM HOME": "DÉMARRER UN CODE DEPUIS MAISON",
+   "Scan with your phone": "Scannez avec votre téléphone",
+   "Waiting for your phone": "En attente de votre téléphone",
+   "Press Esc to close": "Appuyez sur Échap pour fermer"
   },
   "rules": [
    "et {1} plus",
@@ -1034,7 +1040,10 @@
    "The other PC appears on the PC page as soon as it joins. Files stay on the link.": "Der andere PC erscheint auf der PC-Seite, sobald er beitritt. Dateien bleiben auf dem Link.",
    "2  Drop files here, then pick that PC on the PC page.": "2 Legen Sie die Dateien hier ab und wählen Sie dann den PC auf der PC-Seite aus.",
    "1 PC joined the link. Pick it on the PC page.": "1 PC ist dem Link beigetreten. Wählen Sie es auf der PC-Seite aus.",
-   "START A CODE FROM HOME": "STARTEN SIE EINEN CODE VON ZU HAUSE AUS"
+   "START A CODE FROM HOME": "STARTEN SIE EINEN CODE VON ZU HAUSE AUS",
+   "Scan with your phone": "Mit dem Telefon scannen",
+   "Waiting for your phone": "Wartet auf Ihr Telefon",
+   "Press Esc to close": "Zum Schließen Esc drücken"
   },
   "rules": [
    "und {1} mehr",
@@ -1387,7 +1396,10 @@
    "The other PC appears on the PC page as soon as it joins. Files stay on the link.": "L'altro PC appare sulla pagina PC non appena si unisce. I file rimangono sul collegamento.",
    "2  Drop files here, then pick that PC on the PC page.": "2 Trascinare i file qui, quindi selezionare il PC nella pagina PC.",
    "1 PC joined the link. Pick it on the PC page.": "1 PC si è unito al collegamento. Sceglilo sulla pagina del PC.",
-   "START A CODE FROM HOME": "INIZIA UN CODICE DA CASA"
+   "START A CODE FROM HOME": "INIZIA UN CODICE DA CASA",
+   "Scan with your phone": "Scansiona con il telefono",
+   "Waiting for your phone": "In attesa del telefono",
+   "Press Esc to close": "Premi Esc per chiudere"
   },
   "rules": [
    "e {1} altro",
@@ -1740,7 +1752,10 @@
    "The other PC appears on the PC page as soon as it joins. Files stay on the link.": "De andere pc verschijnt op de pc-pagina zodra deze lid wordt. Bestanden blijven op de link staan.",
    "2  Drop files here, then pick that PC on the PC page.": "2 Zet hier bestanden neer en kies vervolgens die pc op de pc-pagina.",
    "1 PC joined the link. Pick it on the PC page.": "1 pc heeft zich aangesloten bij de link. Kies het op de pc-pagina.",
-   "START A CODE FROM HOME": "START EEN CODE VANUIT HUIS"
+   "START A CODE FROM HOME": "START EEN CODE VANUIT HUIS",
+   "Scan with your phone": "Scan met je telefoon",
+   "Waiting for your phone": "Wacht op je telefoon",
+   "Press Esc to close": "Druk op Esc om te sluiten"
   },
   "rules": [
    "en {1} meer",
@@ -2093,7 +2108,10 @@
    "The other PC appears on the PC page as soon as it joins. Files stay on the link.": "Drugi komputer pojawi się na stronie komputera, gdy tylko się dołączy. Pliki pozostają w łączu.",
    "2  Drop files here, then pick that PC on the PC page.": "2 Upuść tutaj pliki, a następnie wybierz ten komputer na stronie PC.",
    "1 PC joined the link. Pick it on the PC page.": "Do łącza dołączył 1 komputer. Wybierz go na stronie PC.",
-   "START A CODE FROM HOME": "ROZPOCZNIJ KOD Z DOMU"
+   "START A CODE FROM HOME": "ROZPOCZNIJ KOD Z DOMU",
+   "Scan with your phone": "Zeskanuj telefonem",
+   "Waiting for your phone": "Oczekiwanie na telefon",
+   "Press Esc to close": "Naciśnij Esc, aby zamknąć"
   },
   "rules": [
    "i {1} więcej",
@@ -2450,7 +2468,10 @@
    "The other PC appears on the PC page as soon as it joins. Files stay on the link.": "Другой компьютер появляется на странице ПК, как только он присоединяется. Файлы остаются по ссылке.",
    "2  Drop files here, then pick that PC on the PC page.": "2 Перетащите сюда файлы, затем выберите этот компьютер на странице ПК.",
    "1 PC joined the link. Pick it on the PC page.": "К ссылке присоединился 1 ПК. Выберите его на странице ПК.",
-   "START A CODE FROM HOME": "НАЧАТЬ КОД ИЗ ДОМА"
+   "START A CODE FROM HOME": "НАЧАТЬ КОД ИЗ ДОМА",
+   "Scan with your phone": "Отсканируйте телефоном",
+   "Waiting for your phone": "Ожидание телефона",
+   "Press Esc to close": "Нажмите Esc, чтобы закрыть"
   },
   "rules": [
    "и еще {1}",
@@ -2807,7 +2828,10 @@
    "The other PC appears on the PC page as soon as it joins. Files stay on the link.": "Diğer PC katıldığı anda PC sayfasında belirir. Dosyalar bağlantıda kalır.",
    "2  Drop files here, then pick that PC on the PC page.": "2 Dosyaları buraya bırakın ve ardından PC sayfasından söz konusu bilgisayarı seçin.",
    "1 PC joined the link. Pick it on the PC page.": "Bağlantıya 1 PC katıldı. PC sayfasından seçin.",
-   "START A CODE FROM HOME": "EVDEN KOD BAŞLATIN"
+   "START A CODE FROM HOME": "EVDEN KOD BAŞLATIN",
+   "Scan with your phone": "Telefonunuzla tarayın",
+   "Waiting for your phone": "Telefonunuz bekleniyor",
+   "Press Esc to close": "Kapatmak için Esc tuşuna basın"
   },
   "rules": [
    "ve {1} tane daha",
@@ -3160,7 +3184,10 @@
    "The other PC appears on the PC page as soon as it joins. Files stay on the link.": "يظهر الكمبيوتر الشخصي الآخر على صفحة الكمبيوتر الشخصي بمجرد انضمامه. تبقى الملفات على الرابط.",
    "2  Drop files here, then pick that PC on the PC page.": "2 قم بإسقاط الملفات هنا، ثم اختر جهاز الكمبيوتر هذا من صفحة الكمبيوتر الشخصي.",
    "1 PC joined the link. Pick it on the PC page.": "انضم جهاز كمبيوتر واحد إلى الرابط. اختره على صفحة الكمبيوتر.",
-   "START A CODE FROM HOME": "ابدأ الكود من المنزل"
+   "START A CODE FROM HOME": "ابدأ الكود من المنزل",
+   "Scan with your phone": "امسح بهاتفك",
+   "Waiting for your phone": "بانتظار هاتفك",
+   "Press Esc to close": "اضغط Esc للإغلاق"
   },
   "rules": [
    "و{1} أكثر",
@@ -3519,7 +3546,10 @@
    "The other PC appears on the PC page as soon as it joins. Files stay on the link.": "इसके जुड़ते ही दूसरा पीसी पीसी पेज पर दिखने लगता है। फ़ाइलें लिंक पर रहती हैं.",
    "2  Drop files here, then pick that PC on the PC page.": "2 फ़ाइलें यहां छोड़ें, फिर पीसी पेज पर उस पीसी को चुनें।",
    "1 PC joined the link. Pick it on the PC page.": "1 पीसी लिंक से जुड़ा। इसे पीसी पेज पर चुनें.",
-   "START A CODE FROM HOME": "घर से एक कोड प्रारंभ करें"
+   "START A CODE FROM HOME": "घर से एक कोड प्रारंभ करें",
+   "Scan with your phone": "अपने फ़ोन से स्कैन करें",
+   "Waiting for your phone": "आपके फ़ोन की प्रतीक्षा है",
+   "Press Esc to close": "बंद करने के लिए Esc दबाएँ"
   },
   "rules": [
    "और {1} अधिक",
@@ -3872,7 +3902,10 @@
    "The other PC appears on the PC page as soon as it joins. Files stay on the link.": "他の PC は、参加するとすぐに PC ページに表示されます。ファイルはリンク上に残ります。",
    "2  Drop files here, then pick that PC on the PC page.": "2 ここにファイルをドロップし、PC ページでその PC を選択します。",
    "1 PC joined the link. Pick it on the PC page.": "1台のPCがリンクに参加しました。 PCページよりお選びください。",
-   "START A CODE FROM HOME": "自宅からコードを開始"
+   "START A CODE FROM HOME": "自宅からコードを開始",
+   "Scan with your phone": "スマートフォンでスキャン",
+   "Waiting for your phone": "スマートフォンを待っています",
+   "Press Esc to close": "Esc で閉じる"
   },
   "rules": [
    "他 {1} 件",
@@ -4225,7 +4258,10 @@
    "The other PC appears on the PC page as soon as it joins. Files stay on the link.": "다른 PC는 가입하자마자 PC 페이지에 나타납니다. 파일은 링크에 남아 있습니다.",
    "2  Drop files here, then pick that PC on the PC page.": "2 여기에 파일을 놓은 다음 PC 페이지에서 해당 PC를 선택합니다.",
    "1 PC joined the link. Pick it on the PC page.": "1대의 PC가 링크에 참여했습니다. PC페이지에서 선택하세요.",
-   "START A CODE FROM HOME": "집에서 코드 시작하기"
+   "START A CODE FROM HOME": "집에서 코드 시작하기",
+   "Scan with your phone": "휴대폰으로 스캔",
+   "Waiting for your phone": "휴대폰을 기다리는 중",
+   "Press Esc to close": "Esc로 닫기"
   },
   "rules": [
    "외 {1}개",
@@ -4578,7 +4614,10 @@
    "The other PC appears on the PC page as soon as it joins. Files stay on the link.": "另一台电脑一加入就会出现在电脑页面上。文件保留在链接上。",
    "2  Drop files here, then pick that PC on the PC page.": "2 将文件拖放到此处，然后在 PC 页面上选择该 PC。",
    "1 PC joined the link. Pick it on the PC page.": "1 台 PC 加入了链接。在PC页面上选择它。",
-   "START A CODE FROM HOME": "在家开始编码"
+   "START A CODE FROM HOME": "在家开始编码",
+   "Scan with your phone": "用手机扫描",
+   "Waiting for your phone": "正在等待手机",
+   "Press Esc to close": "按 Esc 关闭"
   },
   "rules": [
    "还有 {1} 个",
@@ -4931,7 +4970,10 @@
    "The other PC appears on the PC page as soon as it joins. Files stay on the link.": "O outro PC aparece na página PC assim que entrar. Os ficheiros ficam na ligação.",
    "2  Drop files here, then pick that PC on the PC page.": "2  Largue ficheiros aqui e escolha esse PC na página PC.",
    "1 PC joined the link. Pick it on the PC page.": "1 PC entrou na ligação. Escolha-o na página PC.",
-   "START A CODE FROM HOME": "INICIE UM CÓDIGO NA PÁGINA INICIAL"
+   "START A CODE FROM HOME": "INICIE UM CÓDIGO NA PÁGINA INICIAL",
+   "Scan with your phone": "Digitalize com o telemóvel",
+   "Waiting for your phone": "À espera do seu telemóvel",
+   "Press Esc to close": "Prima Esc para fechar"
   },
   "rules": [
    "e mais {1}",

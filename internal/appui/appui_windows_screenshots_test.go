@@ -36,6 +36,10 @@ func TestScreenshots(t *testing.T) {
 	save("desktop-tutorial.png", tut)
 	// Phone send page with a live batch and its code.
 	save("desktop-send.png", beamProofWindow(paneSend, true))
+	// The clean full-window code view.
+	full := beamProofWindow(paneSend, true)
+	full.qrFull = true
+	save("desktop-qr-full.png", full)
 	// The same-Wi-Fi PC page with nearby PCs.
 	save("desktop-pc.png", beamProofWindow(panePC, false))
 	// PC page with a transfer in progress.

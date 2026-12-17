@@ -144,7 +144,7 @@ func TestMarketingScreenshots(t *testing.T) {
 
 func marketingQR(t *testing.T, content string) *frame {
 	t.Helper()
-	encoded, err := qr.PNG(content, 512)
+	encoded, err := qr.PNG(content, qrSize)
 	if err != nil {
 		t.Fatalf("encode QR %q: %v", content, err)
 	}

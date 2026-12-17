@@ -23,8 +23,26 @@ func (w *Window) click(x, y int32) {
 	hotspotPrompt := w.hotspotPrompt
 	tutorialOpen := w.tutorialOpen
 	pinDialog := w.pinEditing && w.pane == paneSettings
+	qrFull := w.qrFull
+	qrPresent := (w.pane == paneSend && w.qr != nil) || (w.pane == paneReceive && w.recvQR != nil)
 	w.mu.Unlock()
 	id := w.hotspotAt(x, y)
+	if qrFull {
+		// The full-window code is modal over everything else: only its close
+		// cross works, and a code that vanished closes the view instead of
+		// trapping the window.
+		if !qrPresent {
+			w.mu.Lock()
+			w.qrFull = false
+			w.mu.Unlock()
+			w.repaint()
+			return
+		}
+		if id == "qr:close" {
+			w.run(id)
+		}
+		return
+	}
 	if tutorialOpen {
 		// The guide is modal for the pane, but the caption stays usable so
 		// the window never traps the person.
@@ -173,7 +191,15 @@ func (w *Window) cancelled() {
 	prompt := w.updatePrompt
 	hotspotPrompt := w.hotspotPrompt
 	tutorialOpen := w.tutorialOpen
+	qrFull := w.qrFull
 	w.mu.Unlock()
+	if qrFull {
+		w.mu.Lock()
+		w.qrFull = false
+		w.mu.Unlock()
+		w.repaint()
+		return
+	}
 	if tutorialOpen {
 		w.mu.Lock()
 		w.tutorialOpen = false
@@ -298,6 +324,7 @@ func (w *Window) run(id string) {
 		w.notice = ""
 		w.noticeBad = false
 		w.homeFocus = 0
+		w.qrFull = false
 		w.mu.Unlock()
 		if wasRecording {
 			w.resumeHotkeys()
@@ -363,6 +390,22 @@ func (w *Window) run(id string) {
 			w.delete("/api/drop/" + drop.id)
 		}
 		w.fetch()
+		w.repaint()
+	case id == "qr:minus":
+		w.adjustQRZoom(-1)
+	case id == "qr:plus":
+		w.adjustQRZoom(1)
+	case id == "qr:full":
+		w.mu.Lock()
+		if (w.pane == paneSend && w.qr != nil) || (w.pane == paneReceive && w.recvQR != nil) {
+			w.qrFull = true
+		}
+		w.mu.Unlock()
+		w.repaint()
+	case id == "qr:close":
+		w.mu.Lock()
+		w.qrFull = false
+		w.mu.Unlock()
 		w.repaint()
 	case id == "home:phone":
 		w.run("tab:send")

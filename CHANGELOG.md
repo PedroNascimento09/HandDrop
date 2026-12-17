@@ -57,6 +57,12 @@ semantic versioning.
 
 ### Changed
 
+- **QR codes you can size and enlarge.** The Send and Receive code cards now
+  carry a quiet `− 260 px +` row and an expand button. The code switches between
+  220, 260 and 300 px, hides sizes the window cannot fit, and opens a clean
+  full-window view on click or expand, closed with Escape or the cross. The two
+  direct-link codes grew from 116 to 156 px, the QR images are sharper (768 px),
+  and the code card headings follow the sentence-case style in all languages.
 - **One-click save for received files.** The Save card shows the destination
   folder and a **Change** button before saving, so one press on **Save** copies
   the batch with no second confirmation. The Home shortcut hint now says to

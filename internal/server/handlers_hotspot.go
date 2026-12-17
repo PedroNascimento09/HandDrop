@@ -300,7 +300,7 @@ func (s *Server) handleHotspotWiFiQR(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	png, err := qr.PNG(hotspot.WiFiPayload(status.SSID, status.Password), 512)
+	png, err := qr.PNG(hotspot.WiFiPayload(status.SSID, status.Password), 768)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "qr failed"})
 		return
