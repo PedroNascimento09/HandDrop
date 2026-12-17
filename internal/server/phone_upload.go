@@ -73,7 +73,7 @@ func (s *Server) handlePhoneChunk(w http.ResponseWriter, r *http.Request) {
 	size, sizeErr := strconv.ParseInt(r.Header.Get("X-Upload-Size"), 10, 64)
 	name := strings.TrimSpace(r.Header.Get("X-Upload-Name"))
 	relRaw := strings.TrimSpace(r.Header.Get("X-Upload-Rel"))
-	if id == "" || offsetErr != nil || sizeErr != nil || offset < 0 || size <= 0 || size > maxUpload || name == "" {
+	if id == "" || offsetErr != nil || sizeErr != nil || offset < 0 || offset > size || size <= 0 || size > maxUpload || name == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "bad chunk headers"})
 		return
 	}
@@ -120,31 +120,67 @@ func (s *Server) handlePhoneChunk(w http.ResponseWriter, r *http.Request) {
 	tmpPath := sess.tmpPath
 	s.resumeMu.Unlock()
 
-	chunk, err := io.ReadAll(io.LimitReader(r.Body, chunkCap+1))
+	// Stream the block straight into the staged file with a small buffer.
+	// A 4 MiB chunk no longer has to sit in memory first, and a cut or
+	// oversized body leaves the partial file exactly at the previous offset.
+	allowed := int64(chunkCap)
+	if remaining := size - offset; remaining < allowed {
+		allowed = remaining
+	}
+	tmp, err := os.OpenFile(tmpPath, os.O_WRONLY, 0o600)
 	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not stage upload"})
+		return
+	}
+	if err := tmp.Truncate(offset); err != nil {
+		tmp.Close()
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not stage upload"})
+		return
+	}
+	if _, err := tmp.Seek(offset, io.SeekStart); err != nil {
+		tmp.Close()
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not stage upload"})
+		return
+	}
+	var written int64
+	var readFailed, writeFailed bool
+	buf := make([]byte, 128<<10)
+	body := &io.LimitedReader{R: r.Body, N: allowed + 1}
+	for {
+		n, readErr := body.Read(buf)
+		if n > 0 {
+			if _, writeErr := tmp.Write(buf[:n]); writeErr != nil {
+				writeFailed = true
+				break
+			}
+			written += int64(n)
+		}
+		if readErr != nil {
+			if !errors.Is(readErr, io.EOF) {
+				readFailed = true
+			}
+			break
+		}
+	}
+	closeErr := tmp.Close()
+	if readFailed {
+		_ = os.Truncate(tmpPath, offset)
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "unreadable chunk"})
 		return
 	}
-	if len(chunk) > chunkCap || offset+int64(len(chunk)) > size {
+	if written > allowed {
+		_ = os.Truncate(tmpPath, offset)
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "chunk does not fit"})
 		return
 	}
-	if len(chunk) > 0 {
-		tmp, err := os.OpenFile(tmpPath, os.O_WRONLY|os.O_APPEND, 0o600)
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not stage upload"})
-			return
-		}
-		_, writeErr := tmp.Write(chunk)
-		closeErr := tmp.Close()
-		if writeErr != nil || closeErr != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not stage upload"})
-			return
-		}
+	if writeFailed || closeErr != nil {
+		_ = os.Truncate(tmpPath, offset)
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not stage upload"})
+		return
 	}
 
 	s.resumeMu.Lock()
-	sess.offset += int64(len(chunk))
+	sess.offset += written
 	held := sess.offset
 	s.resumeMu.Unlock()
 

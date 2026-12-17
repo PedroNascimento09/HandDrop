@@ -63,6 +63,16 @@ semantic versioning.
 
 ### Changed
 
+- **Phone uploads resume after a reload, two files at once.** The linked phone
+  remembers each upload id and the last confirmed offset in `localStorage`
+  for 30 minutes, so picking the same file again continues from that byte
+  after closing or reloading the page. Two files upload in parallel, and the
+  sending screen names the active files with a percentage for each. The chunk
+  endpoint streams each 4 MiB block to disk through a small buffer and drops a
+  partial block on a cut or oversized body; Beam reuses its frame and
+  plaintext buffers per file part instead of allocating them per frame.
+  Benchmarks run with one command (`bash scripts/bench.sh`); see
+  [docs/performance.md](docs/performance.md).
 - **32 GB batches and faster transfers.** A phone send can now carry up to 32 GB
   (1,000 files), with the limit shown from the server in every language. The
   linked phone sends 4 MiB chunks instead of 1 MiB, and the server hashes and
@@ -71,10 +81,13 @@ semantic versioning.
   operating system's fast send path, the drop ZIP copies with 256 KiB blocks
   and no pre-download disk flush, Beam sends two files at once with 1 MiB
   encrypted frames, and the request timeout allows 24 hours for a large send.
-  Measured on this PC: a 32 MiB staged save went from 97.5 ms to 28.8 ms
-  (344 to 1,165 MB/s), a 64 MiB drop ZIP from 196.4 ms to 115.3 ms (342 to
-  582 MB/s), and a 64 MiB progress download from 25.4 ms to 15.2 ms (2,638 to
-  4,421 MB/s, with 8 times fewer writes).
+  Measured on this PC (medians of three runs, `bash scripts/bench.sh`, see
+  [docs/performance.md](docs/performance.md)): a 32 MiB staged save went from
+  87.6 ms to 29.6 ms (383 to 1,132 MB/s), 32 MiB of phone chunks from 216.5 ms
+  to 103.2 ms (155 to 325 MB/s), two 16 MiB Beam files from 81.6 ms to 54.7 ms
+  (411 to 614 MB/s), a 64 MiB drop ZIP from 197.7 ms to 104.0 ms (339 to
+  645 MB/s), and a 64 MiB progress download from 17.9 ms to 12.6 ms (3,746 to
+  5,321 MB/s, with eight times fewer writes).
 - **QR codes you can size and enlarge.** The Send and Receive code cards now
   carry a quiet `− 260 px +` row and an expand button. The code switches between
   220, 260 and 300 px, hides sizes the window cannot fit, and opens a clean

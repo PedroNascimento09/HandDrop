@@ -83,6 +83,41 @@ func TestPhoneChunkResumesAndSavesWholeFile(t *testing.T) {
 	}
 }
 
+func TestPhoneChunkRejectsOversizeWithoutLeavingBytes(t *testing.T) {
+	h := newHarness(t)
+	cookie := phoneSend(t, h)
+	data := []byte("0123456789")
+
+	first := h.requestWithCookie(http.MethodPost, "/api/phone/chunk", data[:8], chunkHeaders("u-over", 0, len(data), "ten.txt"), cookie)
+	if first.Code != http.StatusOK {
+		t.Fatalf("first chunk: %d %s", first.Code, first.Body.String())
+	}
+	oversize := h.requestWithCookie(http.MethodPost, "/api/phone/chunk", append(append([]byte{}, data[8:]...), bytes.Repeat([]byte("x"), 64)...), chunkHeaders("u-over", 8, len(data), "ten.txt"), cookie)
+	if oversize.Code != http.StatusBadRequest {
+		t.Fatalf("oversize chunk = %d %s", oversize.Code, oversize.Body.String())
+	}
+	past := h.requestWithCookie(http.MethodPost, "/api/phone/chunk", data[8:], chunkHeaders("u-over", len(data)+1, len(data), "ten.txt"), cookie)
+	if past.Code != http.StatusBadRequest {
+		t.Fatalf("offset past the file = %d %s", past.Code, past.Body.String())
+	}
+
+	last := h.requestWithCookie(http.MethodPost, "/api/phone/chunk", data[8:], chunkHeaders("u-over", 8, len(data), "ten.txt"), cookie)
+	if last.Code != http.StatusOK {
+		t.Fatalf("last chunk after a rejected oversize = %d %s", last.Code, last.Body.String())
+	}
+	matches, err := filepath.Glob(filepath.Join(h.store.Root(), "*", "ten.txt"))
+	if err != nil || len(matches) != 1 {
+		t.Fatalf("saved files = %v (%v)", matches, err)
+	}
+	got, err := os.ReadFile(matches[0])
+	if err != nil {
+		t.Fatalf("read saved file: %v", err)
+	}
+	if !bytes.Equal(got, data) {
+		t.Fatalf("saved bytes = %q, want %q", got, data)
+	}
+}
+
 func TestPhoneChunkNeedsLinkAndValidHeaders(t *testing.T) {
 	h := newHarness(t)
 	data := []byte("hello")

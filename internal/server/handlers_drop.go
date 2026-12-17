@@ -566,6 +566,13 @@ func (s *Server) handleDropPhoto(w http.ResponseWriter, r *http.Request) {
 // took the store's lock ~65,000 times to draw one bar.
 const dropProgressStep = 128 << 10
 
+// dropCopyPool reuses the 256 KiB copy buffer across downloads. The buffer is
+// only borrowed during ReadFrom, so a burst of downloads does not leave a
+// large allocation for the garbage collector to chase.
+var dropCopyPool = sync.Pool{
+	New: func() any { return make([]byte, 256<<10) },
+}
+
 type dropWriteCounter struct {
 	http.ResponseWriter
 	store    *drops.Store
@@ -579,7 +586,8 @@ type dropWriteCounter struct {
 // a big video does not pay a write syscall every small block while still
 // updating the PC's sent-bytes progress as it goes.
 func (w *dropWriteCounter) ReadFrom(src io.Reader) (int64, error) {
-	buf := make([]byte, 256<<10)
+	buf := dropCopyPool.Get().([]byte)
+	defer dropCopyPool.Put(buf)
 	var total int64
 	for {
 		n, readErr := src.Read(buf)

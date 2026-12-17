@@ -269,6 +269,7 @@ type beamEncryptReader struct {
 	fileIndex  int
 	chunk      uint64
 	plain      []byte
+	frame      []byte
 	pending    []byte
 	done       bool
 	plainSent  int64
@@ -284,6 +285,7 @@ func newBeamEncryptReader(aead cipher.AEAD, src io.Reader, offerID string, fileI
 		fileIndex: fileIndex,
 		chunk:     startChunk,
 		plain:     make([]byte, beamChunkSize),
+		frame:     make([]byte, beamFrameHeader+beamChunkSize+beamFrameTag),
 		report:    report,
 	}
 }
@@ -309,11 +311,12 @@ func (r *beamEncryptReader) Read(p []byte) (int, error) {
 			// io.ErrUnexpectedEOF: the final, shorter chunk.
 			r.done = true
 		}
-		sealed := r.aead.Seal(nil, beamNonce(r.fileIndex, r.chunk), r.plain[:n], r.aad)
-		frame := make([]byte, beamFrameHeader+len(sealed))
-		binary.BigEndian.PutUint32(frame[:beamFrameHeader], uint32(len(sealed)))
-		copy(frame[beamFrameHeader:], sealed)
-		r.pending = frame
+		// Seal straight into the reusable frame buffer. Each file part sends
+		// many 1 MiB frames, so allocating two buffers per frame made the GC
+		// work harder than the encryption itself.
+		sealed := r.aead.Seal(r.frame[beamFrameHeader:beamFrameHeader], beamNonce(r.fileIndex, r.chunk), r.plain[:n], r.aad)
+		binary.BigEndian.PutUint32(r.frame[:beamFrameHeader], uint32(len(sealed)))
+		r.pending = r.frame[:beamFrameHeader+len(sealed)]
 		r.chunk++
 		r.plainSent += int64(n)
 		if r.report != nil && r.plainSent > r.lastReport {
@@ -334,6 +337,10 @@ func decryptBeamFrames(aead cipher.AEAD, src io.Reader, dst io.Writer, offerID s
 	chunk := chunkStart
 	header := make([]byte, beamFrameHeader)
 	aad := beamAAD(offerID, fileIndex)
+	// One ciphertext buffer and one plaintext buffer serve the whole part;
+	// reusing them avoids 1 MiB allocations for every frame received.
+	frame := make([]byte, beamChunkSize+beamFrameTag)
+	plainBuf := make([]byte, 0, beamChunkSize)
 
 	for written < expected {
 		if _, err := io.ReadFull(src, header); err != nil {
@@ -343,11 +350,10 @@ func decryptBeamFrames(aead cipher.AEAD, src io.Reader, dst io.Writer, offerID s
 		if length <= beamFrameTag || length > beamChunkSize+beamFrameTag {
 			return written, errBeamTampered
 		}
-		frame := make([]byte, length)
-		if _, err := io.ReadFull(src, frame); err != nil {
+		if _, err := io.ReadFull(src, frame[:length]); err != nil {
 			return written, err
 		}
-		plain, err := aead.Open(nil, beamNonce(fileIndex, chunk), frame, aad)
+		plain, err := aead.Open(plainBuf[:0], beamNonce(fileIndex, chunk), frame[:length], aad)
 		if err != nil {
 			return written, errBeamTampered
 		}

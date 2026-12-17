@@ -134,6 +134,7 @@ go build -o handdrop ./cmd/handdrop
 | [Architecture](docs/architecture.md) | How the packages and flows fit together |
 | [Configuration](docs/configuration.md) | Flags, `config.json`, logs, theme and security choices |
 | [Limits](docs/limits.md) | Batch size, previews, cache and phone-side limits |
+| [Performance](docs/performance.md) | Benchmarks for storage, phone chunks, Beam, ZIP and downloads |
 | [Any file](docs/any-file.md) | Every file type, and how each one behaves on iPhone and Android |
 | [PC to PC](docs/pc-to-pc.md) | Beam, Beam link and the encrypted transfer protocol |
 | [Device matrix](docs/device-matrix.md) | What has been tested on which phone and browser |

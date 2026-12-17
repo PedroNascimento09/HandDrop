@@ -25,6 +25,7 @@
     send: $('send'),
     more: $('more'),
     sendingSub: $('sendingSub'),
+    sendingFiles: $('sendingFiles'),
     progress: $('progress'),
     doneTitle: $('doneTitle'),
     doneSub: $('doneSub'),
@@ -302,6 +303,47 @@
     ? crypto.randomUUID()
     : `u-${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
 
+  // The PC keeps a partial file for 30 idle minutes. Remember each upload id
+  // and the last offset it confirmed, keyed by the file the phone shows, so
+  // picking the same file after a reload continues from that byte instead of
+  // starting over.
+  const RESUME_KEY = 'handdrop.phone.resume.v1';
+  const RESUME_TTL = 30 * 60 * 1000;
+  const resumeKey = (file, rel) => [rel || '', file.name || '', Number(file.size) || 0, Number(file.lastModified) || 0, file.type || ''].join('|');
+  const readResumeMap = () => {
+    try {
+      const raw = window.localStorage.getItem(RESUME_KEY);
+      const value = raw ? JSON.parse(raw) : {};
+      return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+    } catch { return {}; }
+  };
+  const writeResumeMap = (map) => {
+    try { window.localStorage.setItem(RESUME_KEY, JSON.stringify(map)); } catch { /* private mode */ }
+  };
+  const pruneResumeMap = (map) => {
+    const stamp = Date.now();
+    for (const [key, value] of Object.entries(map)) {
+      if (!value || stamp - Number(value.at) > RESUME_TTL) delete map[key];
+    }
+  };
+  const loadResume = (file, rel) => {
+    const map = readResumeMap();
+    pruneResumeMap(map);
+    const saved = map[resumeKey(file, rel)];
+    if (!saved || typeof saved.id !== 'string' || saved.id === '') return null;
+    const offset = Math.max(0, Math.min(Number(saved.offset) || 0, file.size));
+    if (offset >= file.size) return null;
+    return { id: saved.id, offset };
+  };
+  const saveResume = (file, rel, id, offset) => {
+    const map = readResumeMap();
+    pruneResumeMap(map);
+    const key = resumeKey(file, rel);
+    if (offset >= file.size) delete map[key];
+    else map[key] = { id, offset: Math.max(0, offset), at: Date.now() };
+    writeResumeMap(map);
+  };
+
   const postChunk = (id, file, rel, offset, onChunkProgress) => new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', '/api/phone/chunk');
@@ -345,13 +387,35 @@
     const files = state.files.slice();
     const total = files.reduce((sum, file) => sum + (Number(file.size) || 0), 0) || 1;
     const upStart = performance.now();
+    const fileDone = new Map(files.map((file) => [file, 0]));
+    const activeFiles = new Set();
     let doneBytes = 0;
+    let saved = 0, already = 0;
+    let fatalError = null;
+
+    const setFileDone = (file, value) => {
+      const previous = fileDone.get(file) || 0;
+      const next = Math.min(file.size || 0, Math.max(previous, value));
+      if (next <= previous) return;
+      fileDone.set(file, next);
+      doneBytes = Math.min(total, doneBytes + next - previous);
+    };
 
     const paint = () => {
       el.progress.style.width = `${Math.min(100, Math.round((doneBytes / total) * 100))}%`;
       const rate = doneBytes / Math.max(1, (performance.now() - upStart) / 1000);
       const eta = rate > 0 ? Math.ceil((total - doneBytes) / rate) : 0;
       el.sendingSub.textContent = `${formatSize(doneBytes)} of ${formatSize(total)}` + (rate > 0 ? ` \u00b7 ${formatSize(rate)}/s` + (eta > 1 ? ` \u00b7 ~${eta}s left` : '') : '');
+      if (el.sendingFiles) {
+        const lines = [];
+        for (const active of activeFiles) {
+          const done = fileDone.get(active) || 0;
+          const percent = active.size ? Math.min(100, Math.floor((done / active.size) * 100)) : 100;
+          lines.push(`${active.name || 'File'} ${percent}%`);
+        }
+        el.sendingFiles.textContent = lines.join(' \u00b7 ');
+        el.sendingFiles.hidden = lines.length === 0;
+      }
     };
 
     const fail = (err) => {
@@ -401,43 +465,82 @@
       show('confirm');
     };
 
-    let saved = 0, already = 0;
-    for (const file of files) {
-      if (!file.size) continue;
+    const stop = (err) => {
+      if (fatalError) return;
+      fatalError = err || new Error('stopped');
+      fail(err);
+    };
+
+    const sendFile = async (file) => {
       const rel = folderPaths.get(file) || '';
-      const id = newUploadId();
-      let offset = 0;
+      const kept = loadResume(file, rel);
+      const id = kept ? kept.id : newUploadId();
+      let offset = kept ? kept.offset : 0;
       let attempts = 0;
-      while (offset < file.size) {
-        try {
-          const res = await postChunk(id, file, rel, offset, (loaded) => {
-            const ahead = doneBytes + loaded;
-            el.progress.style.width = `${Math.min(100, Math.round((ahead / total) * 100))}%`;
-          });
-          if (res.conflict) { offset = res.offset; continue; }
-          if (res.done) {
-            doneBytes = Math.min(total, doneBytes + (file.size - offset));
-            offset = file.size;
-            if (Number(res.count) > 0) saved += Number(res.count); else if (Number(res.already) > 0) already += Number(res.already);
-          } else {
-            doneBytes += Math.max(0, (Number(res.offset) || offset) - offset);
-            offset = Number(res.offset) || offset + Math.min(CHUNK, file.size - offset);
+      // Remember the id before the first byte leaves, so reloading during a
+      // chunk can continue this exact upload instead of starting a new one.
+      saveResume(file, rel, id, offset);
+      activeFiles.add(file);
+      if (offset > 0) paint();
+      try {
+        while (offset < file.size && !fatalError) {
+          try {
+            const res = await postChunk(id, file, rel, offset, (loaded) => {
+              setFileDone(file, offset + loaded);
+              paint();
+            });
+            if (fatalError) return;
+            if (res.conflict) {
+              offset = Math.max(0, Math.min(Number(res.offset) || 0, file.size));
+              saveResume(file, rel, id, offset);
+              continue;
+            }
+            if (res.done) {
+              offset = file.size;
+              saveResume(file, rel, id, offset);
+              setFileDone(file, file.size);
+              if (Number(res.count) > 0) saved += Number(res.count);
+              else if (Number(res.already) > 0) already += Number(res.already);
+            } else {
+              const held = Number(res.offset);
+              offset = Number.isFinite(held) && held > offset
+                ? Math.min(held, file.size)
+                : Math.min(file.size, offset + CHUNK);
+              saveResume(file, rel, id, offset);
+              setFileDone(file, offset);
+            }
+            attempts = 0;
+            paint();
+          } catch (err) {
+            if (fatalError) return;
+            const status = err && err.status;
+            if (status === 401 || status === 413 || status === 503) { stop(err); return; }
+            attempts += 1;
+            if (attempts > 5) { stop(err); return; }
+            // The server kept the bytes it received. Resending from the same
+            // offset resyncs it; a lost chunk answer meets a 409, not a
+            // duplicate copy.
+            el.sendingSub.textContent = 'Connection lost \u2014 resuming\u2026';
+            await new Promise((resolve) => setTimeout(resolve, 800 * attempts));
           }
-          attempts = 0;
-          paint();
-        } catch (err) {
-          const status = err && err.status;
-          if (status === 401 || status === 413 || status === 503) { fail(err); return; }
-          attempts += 1;
-          if (attempts > 5) { fail(err); return; }
-          // The server kept the bytes it received. Resending from the same
-          // offset resyncs it; a lost chunk answer meets a 409, not a
-          // duplicate copy.
-          el.sendingSub.textContent = 'Connection lost \u2014 resuming\u2026';
-          await new Promise((resolve) => setTimeout(resolve, 800 * attempts));
         }
+      } finally {
+        activeFiles.delete(file);
       }
-    }
+    };
+
+    const pending = files.filter((file) => file.size);
+    let nextFile = 0;
+    const worker = async () => {
+      while (!fatalError) {
+        const index = nextFile++;
+        if (index >= pending.length) return;
+        await sendFile(pending[index]);
+      }
+    };
+    const lanes = Math.min(2, pending.length);
+    await Promise.all(Array.from({ length: lanes }, () => worker()));
+    if (fatalError) return;
 
     state.sending = false;
     releaseScreen();
