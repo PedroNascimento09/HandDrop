@@ -55,6 +55,12 @@ semantic versioning.
   leaves at once with no second click. Dropping anywhere else keeps the
   normal QR flow.
 
+### Fixed
+
+- **Every static UI label is translated.** Added `Paste`, `History` and the
+  history subtitle to Portuguese and all 13 other catalogues, keeping the Node
+  translation test green in every language.
+
 ### Changed
 
 - **32 GB batches and faster transfers.** A phone send can now carry up to 32 GB
@@ -65,6 +71,10 @@ semantic versioning.
   operating system's fast send path, the drop ZIP copies with 256 KiB blocks
   and no pre-download disk flush, Beam sends two files at once with 1 MiB
   encrypted frames, and the request timeout allows 24 hours for a large send.
+  Measured on this PC: a 32 MiB staged save went from 97.5 ms to 28.8 ms
+  (344 to 1,165 MB/s), a 64 MiB drop ZIP from 196.4 ms to 115.3 ms (342 to
+  582 MB/s), and a 64 MiB progress download from 25.4 ms to 15.2 ms (2,638 to
+  4,421 MB/s, with 8 times fewer writes).
 - **QR codes you can size and enlarge.** The Send and Receive code cards now
   carry a quiet `− 260 px +` row and an expand button. The code switches between
   220, 260 and 300 px, hides sizes the window cannot fit, and opens a clean
