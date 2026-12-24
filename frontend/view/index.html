@@ -18,14 +18,15 @@
   <header class="brand">
     <img class="mark" src="/hand.png" width="32" height="32" alt="" aria-hidden="true" />
     <span class="name">Hand<em>Drop</em></span>
-    <span class="pc">Received videos</span>
+    <span class="pc">Received media</span>
   </header>
 
   <p class="loading" id="loading" role="status">Looking for received videos…</p>
 
-  <section class="viewer" id="viewer" hidden aria-label="Video viewer">
+  <section class="viewer" id="viewer" hidden aria-label="Media viewer">
     <div class="stage" id="stage">
       <video id="video" playsinline preload="metadata"></video>
+      <img id="image" alt="" hidden />
       <button class="bigPlay" id="playBig" type="button" aria-label="Play video">
         <svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l11-6.5a1 1 0 0 0 0-1.72l-11-6.5A1 1 0 0 0 8 5.5Z"/></svg>
       </button>
@@ -71,8 +72,8 @@
 
   <section class="empty" id="empty" hidden>
     <p class="eyebrow">This PC</p>
-    <h1>No videos yet</h1>
-    <p class="sub">When a PC or a phone sends you a video, it appears here with scrubbing and every video of the batch in one place.</p>
+    <h1>No media yet</h1>
+    <p class="sub">When a PC or a phone sends you a photo or a video, it appears here with every photo or video of the batch in one place.</p>
   </section>
 
   <footer class="foot">

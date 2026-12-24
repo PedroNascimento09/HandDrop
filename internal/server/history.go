@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/PedroNascimento09/handdrop"
 	"github.com/PedroNascimento09/handdrop/internal/config"
@@ -127,6 +128,38 @@ func (s *Server) handleHistoryOpen(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := openPath(body.Path, body.Reveal); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not open"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// handleHistoryRemove forgets one path from the recorded list. The file on
+// disk stays; the page only stops listing it.
+func (s *Server) handleHistoryRemove(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Path string `json:"path"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil ||
+		strings.TrimSpace(body.Path) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid request"})
+		return
+	}
+	removed, err := s.history.Remove(body.Path)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not update history"})
+		return
+	}
+	if removed == 0 {
+		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "not in history"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "removed": removed})
+}
+
+// handleHistoryClear empties the list. Received files stay where they are.
+func (s *Server) handleHistoryClear(w http.ResponseWriter, r *http.Request) {
+	if err := s.history.Clear(); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not clear history"})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})

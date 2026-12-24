@@ -38,6 +38,32 @@ func TestPINPruneKeepsFreshAttemptsUnderTheCap(t *testing.T) {
 	}
 }
 
+// Spreading wrong PINs over many phones must still hit a shared ceiling:
+// once the total failures in the window reach the cap, every phone waits one
+// cooldown and then the count starts again.
+func TestPINGlobalBudgetStopsDistributedGuesses(t *testing.T) {
+	attempts := newPINAttempts()
+	for phone := 0; phone < maxGlobalPINFailures/4; phone++ {
+		key := fmt.Sprintf("phone:%d", phone)
+		for try := 0; try < 4; try++ {
+			blocked, _, _ := attempts.fail(key)
+			if blocked {
+				if phone < maxGlobalPINFailures/4-1 {
+					t.Fatalf("phone %d blocked early on try %d", phone, try)
+				}
+				break
+			}
+		}
+	}
+	blocked, left, retry := attempts.status("phone:fresh")
+	if !blocked || left != 0 || retry <= 0 {
+		t.Fatalf("fresh phone after the cap: blocked=%v left=%d retry=%v", blocked, left, retry)
+	}
+	if blocked, _, _ := attempts.fail("phone:fresh"); !blocked {
+		t.Fatal("a wrong PIN during the global cooldown was accepted")
+	}
+}
+
 func TestPINPruneTrimsTheOldestEntryAboveTheHardCap(t *testing.T) {
 	attempts := newPINAttempts()
 	now := time.Now()

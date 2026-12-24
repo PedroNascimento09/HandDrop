@@ -19,6 +19,12 @@ h1 { margin: 0 0 6px; font: 500 30px/1.15 var(--font-display); letter-spacing: -
   color: inherit; font: 600 13px/1 var(--font-sans); padding: 10px 14px; cursor: pointer;
 }
 .ghost:hover { border-color: var(--accent); color: var(--accent); }
+.filter {
+  display: block; width: 100%; max-width: 360px; margin: 0 0 14px; padding: 10px 14px;
+  border: 1px solid var(--control-border); border-radius: 10px; background: var(--surface-1);
+  color: var(--text-1); font-size: 14px;
+}
+.filter:focus-visible { outline: none; border-color: var(--accent); box-shadow: var(--focus-ring); }
 .list { display: flex; flex-direction: column; gap: 8px; }
 .row {
   display: flex; align-items: center; gap: 12px; justify-content: space-between;

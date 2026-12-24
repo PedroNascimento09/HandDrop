@@ -46,6 +46,7 @@ type Info struct {
 	Notes       string    `json:"notes,omitempty"`
 	PublishedAt time.Time `json:"published_at,omitempty"`
 	CanInstall  bool      `json:"can_install"`
+	Local       bool      `json:"local,omitempty"`
 }
 
 // Progress is the coarse state of a prepared update. The window polls it while
@@ -243,10 +244,13 @@ func normalize(value string) string {
 	return value
 }
 
-// InstallerName is the asset the release workflow builds for an architecture.
+// InstallerName is the single Windows setup asset the release workflow builds.
+// It carries both the x64 and the ARM64 build and picks one during install, so
+// the name no longer depends on the architecture. The arch parameter stays so
+// callers and tests keep their shape.
 func InstallerName(version, arch string) string {
 	version = strings.TrimPrefix(strings.TrimSpace(version), "v")
-	return "handdrop-setup_" + version + "_windows_" + arch + ".exe"
+	return "handdrop-setup_" + version + "_windows.exe"
 }
 
 func trimNotes(body string) string {

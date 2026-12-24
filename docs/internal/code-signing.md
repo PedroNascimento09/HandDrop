@@ -29,7 +29,7 @@ SignPath Foundation's conditions:
 |---|---|
 | OSI-approved licence, no commercial dual licensing | MIT, `LICENSE`. |
 | No proprietary components | Go standard library plus three open-source modules. |
-| Actively maintained | Commits and releases through 0.1.2. |
+| Actively maintained | Regular releases, each with a changelog and checksums. |
 | Already released in the form to sign | Windows installers and portable builds on GitHub Releases. |
 | Functionality described on the download page | `README.md` and each release's notes. |
 | No malware or unwanted programs | A local file server; no telemetry, no network egress. |
@@ -49,8 +49,9 @@ These need a human; an agent cannot create the account or accept the terms.
    repository:
    - secret `SIGNPATH_API_TOKEN`
    - variable `SIGNPATH_ORGANIZATION_ID`
-4. Add the job below to `.github/workflows/release.yml`. Keep it guarded by the
-   variable, so a release still succeeds before approval.
+4. The signing job is already in `.github/workflows/release.yml` (job
+   `signpath`, guarded by the variable so a release still succeeds before
+   approval). Keep the workflow and the sample below in sync.
 
 ```yaml
   signpath:
@@ -63,7 +64,7 @@ These need a human; an agent cannot create the account or accept the terms.
       contents: write
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Download the Windows assets
         shell: bash

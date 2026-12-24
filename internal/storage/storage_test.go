@@ -538,18 +538,25 @@ func TestPreviewStatsTrackBuildCacheHitAndFailure(t *testing.T) {
 	if _, _, ok := store.TileFor(source); !ok {
 		t.Fatal("second tile was not served")
 	}
-	// PreviewFor builds the preview and the tile from one decode, so neither
-	// call has to cut a tile out of the preview file.
+	// TileFor builds the tile straight from the photo and never creates the
+	// large preview; the second call is served from the cache.
 	stats := store.PreviewStats()
-	if stats.TilesBuilt != 0 || stats.CacheHits != 2 || stats.Failures != 0 {
+	if stats.TilesBuilt != 1 || stats.CacheHits != 1 || stats.Failures != 0 {
 		t.Fatalf("stats after build+hit = %+v", stats)
 	}
+	previewPath, ok := cachePath(previewDir, previewRevision, source, ".jpg")
+	if !ok {
+		t.Fatal("preview cache path was not resolved")
+	}
+	if _, err := os.Stat(previewPath); !os.IsNotExist(err) {
+		t.Fatalf("TileFor created the large preview: %v", err)
+	}
 
-	// A preview cache left by an older build has no tile beside it; that is the
-	// only case where the tile still comes from the preview file.
+	// A preview already in the cache still gets its own tile entry on the
+	// first request.
 	legacy := filepath.Join(t.TempDir(), "legacy.png")
 	writeSolidPNG(t, legacy, color.RGBA{B: 200, A: 255})
-	previewPath, ok := cachePath(previewDir, previewRevision, legacy, ".jpg")
+	previewPath, ok = cachePath(previewDir, previewRevision, legacy, ".jpg")
 	if !ok {
 		t.Fatal("preview cache path was not resolved")
 	}
@@ -563,7 +570,7 @@ func TestPreviewStatsTrackBuildCacheHitAndFailure(t *testing.T) {
 	if _, _, ok := store.TileFor(legacy); !ok {
 		t.Fatal("legacy tile was not built")
 	}
-	if stats = store.PreviewStats(); stats.TilesBuilt != 1 {
+	if stats = store.PreviewStats(); stats.TilesBuilt != 2 {
 		t.Fatalf("legacy preview did not build one tile: %+v", stats)
 	}
 
@@ -574,7 +581,7 @@ func TestPreviewStatsTrackBuildCacheHitAndFailure(t *testing.T) {
 	if _, _, ok := store.TileFor(broken); ok {
 		t.Fatal("broken image produced a tile")
 	}
-	if stats = store.PreviewStats(); stats.Failures != 1 || stats.TilesBuilt != 1 || stats.CacheHits != 2 {
+	if stats = store.PreviewStats(); stats.Failures != 1 || stats.TilesBuilt != 2 || stats.CacheHits != 1 {
 		t.Fatalf("stats after failure = %+v", stats)
 	}
 }

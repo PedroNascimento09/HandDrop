@@ -33,6 +33,11 @@ func (w *Window) point(x, y int32) {
 	// single event.
 	w.mu.Lock()
 	over := hoveredID(w.hits, x, y)
+	if w.langMenuOpen {
+		// The language list hangs over the pane: its rows are the last hits
+		// painted, so they must win the pointer over what sits behind them.
+		over = topmostID(w.hits, x, y)
+	}
 	changed := w.hover != over
 	w.hover = over
 	w.mu.Unlock()
@@ -53,6 +58,17 @@ func hoveredID(hits []hotspot, x, y int32) string {
 	for _, hit := range hits {
 		if inside(hit.box, x, y) {
 			return hit.id
+		}
+	}
+	return ""
+}
+
+// topmostID is the last hotspot under a point, which is the one painted on
+// top. The language menu uses it while open because it sits over the pane.
+func topmostID(hits []hotspot, x, y int32) string {
+	for i := len(hits) - 1; i >= 0; i-- {
+		if inside(hits[i].box, x, y) {
+			return hits[i].id
 		}
 	}
 	return ""

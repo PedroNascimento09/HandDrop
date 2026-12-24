@@ -16,6 +16,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/peer", s.handlePeer)
 	mux.HandleFunc("GET /icon.svg", s.handleIcon)
 	mux.HandleFunc("GET /icon.png", s.handleIconPNG)
+	mux.HandleFunc("GET /icon-192.png", s.handleIcon192PNG)
 	mux.HandleFunc("GET /hand.png", s.handleHand)
 	mux.HandleFunc("GET /tokens.css", s.handleTokensCSS)
 	mux.HandleFunc("GET /theme.css", s.handleThemeCSS)
@@ -26,6 +27,8 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.local("GET /history", s.handleHistoryPage)
 	s.local("GET /api/history", s.handleHistoryAPI)
 	s.local("POST /api/history/open", s.handleHistoryOpen)
+	s.local("POST /api/history/remove", s.handleHistoryRemove)
+	s.local("POST /api/history/clear", s.handleHistoryClear)
 	mux.HandleFunc("GET /history.css", s.handleHistoryAsset("history.css", "text/css; charset=utf-8"))
 	mux.HandleFunc("GET /history.js", s.handleHistoryAsset("history.js", "text/javascript; charset=utf-8"))
 	s.local("GET /view", s.handleViewPage)
@@ -49,6 +52,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.local("GET /api/peers", s.handlePeers)
 	s.local("POST /api/beam", s.handleBeamSend)
 	s.local("GET /api/beam", s.handleBeamState)
+	s.local("POST /api/beam/forget", s.handleBeamForget)
 	s.local("POST /api/beam/offers/{id}/accept", s.handleBeamAccept)
 	s.local("POST /api/beam/offers/{id}/refuse", s.handleBeamRefuse)
 	s.local("POST /api/beam/link/join", s.handleBeamLinkJoin)
@@ -66,6 +70,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.local("POST /api/keepalive", s.handleKeepAlive)
 	s.local("POST /api/pause-report", s.handlePauseReport)
 	s.local("GET /api/diagnostics", s.handleDiagnostics)
+	s.local("GET /api/diagnostics/report", s.handleDiagnosticsReport)
 	s.local("POST /api/settings", s.handleSettings)
 	s.local("POST /api/hotkeys/pause", s.handleHotkeysPause)
 	s.local("POST /api/hotkeys/resume", s.handleHotkeysResume)
@@ -87,6 +92,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	// One QR per screenshot, not one per session: the tray uploads through
 	// /api/drop and the popup draws the returned link.
 	s.local("POST /api/drop", s.handleDropCreate)
+	s.local("POST /api/drop/text", s.handleDropText)
 	s.local("DELETE /api/drop/{id}", s.handleDropDelete)
 	mux.HandleFunc("GET /d/{id}", s.handleDropPage)
 	mux.HandleFunc("POST /d/{id}/scan", s.handleDropScan)
@@ -144,8 +150,25 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.local("GET /api/pairs", s.handlePairs)
 	s.local("DELETE /api/pairs/{id}", s.handlePairDelete)
 
-	if mobile, err := fs.Sub(handdrop.MobileFS, "frontend/mobile"); err == nil {
-		mux.Handle("GET /", http.FileServer(http.FS(mobile)))
+	// The mobile page is four known files, so each one gets its content type
+	// here. http.FileServer asked the operating system for MIME types, which
+	// meant reading the Windows registry on every start for four extensions.
+	for _, asset := range []struct{ path, file, contentType string }{
+		{"GET /{$}", "index.html", "text/html; charset=utf-8"},
+		{"GET /index.html", "index.html", "text/html; charset=utf-8"},
+		{"GET /app.js", "app.js", "text/javascript; charset=utf-8"},
+		{"GET /style.css", "style.css", "text/css; charset=utf-8"},
+		{"GET /manifest.webmanifest", "manifest.webmanifest", "application/manifest+json"},
+	} {
+		asset := asset
+		mux.HandleFunc(asset.path, func(w http.ResponseWriter, r *http.Request) {
+			body, err := fs.ReadFile(handdrop.MobileFS, "frontend/mobile/"+asset.file)
+			if err != nil {
+				http.NotFound(w, r)
+				return
+			}
+			writeStatic(w, r, body, asset.contentType)
+		})
 	}
 
 }

@@ -1,0 +1,2 @@
+This HandDrop install is a local build.
+Official installers will not replace it without /FORCELOCAL.

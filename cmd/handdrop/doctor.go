@@ -84,6 +84,9 @@ func runDoctor(args []string) {
 	if configPath != "" {
 		fmt.Fprintf(&report, "  log:         %s\n", filepath.Join(filepath.Dir(configPath), "handdrop.log"))
 	}
+	if note := firewallNote(cfg.Port); note != "" {
+		fmt.Fprintf(&report, "  firewall:    %s\n", note)
+	}
 
 	fmt.Fprintf(&report, "\n  If the phone still cannot connect: allow HandDrop through Windows\n")
 	fmt.Fprintf(&report, "  Firewall for Private networks, keep both devices on the same Wi-Fi,\n")

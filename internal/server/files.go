@@ -550,35 +550,58 @@ func (s *Server) handleOpenLog(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "path": applog.Path()})
 }
 
-func (s *Server) sharedPayload() []map[string]any {
+// sharedEntry and receivedEntry are structs instead of maps: the state poll
+// rebuilds these lists on every request, and a map per file dominated the
+// allocation cost with a long received history. The JSON field names stay the
+// same.
+type sharedEntry struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+	Type string `json:"type"`
+}
+
+type receivedEntry struct {
+	ID      string    `json:"id"`
+	Name    string    `json:"name"`
+	Size    int64     `json:"size"`
+	Type    string    `json:"type"`
+	At      time.Time `json:"at"`
+	URL     string    `json:"url"`
+	Preview string    `json:"preview,omitempty"`
+	Thumb   string    `json:"thumb,omitempty"`
+}
+
+func (s *Server) sharedPayload() []sharedEntry {
 	files := s.session.Shared()
-	out := make([]map[string]any, 0, len(files))
+	out := make([]sharedEntry, 0, len(files))
 	for _, file := range files {
-		out = append(out, map[string]any{
-			"id":   file.ID,
-			"name": file.Name,
-			"size": file.Size,
-			"type": file.Type,
+		out = append(out, sharedEntry{
+			ID:   file.ID,
+			Name: file.Name,
+			Size: file.Size,
+			Type: file.Type,
 		})
 	}
 	return out
 }
 
-func (s *Server) receivedPayload() []map[string]any {
+func (s *Server) receivedPayload() []receivedEntry {
 	files := s.session.Received()
-	out := make([]map[string]any, 0, len(files))
+	out := make([]receivedEntry, 0, len(files))
 	for _, file := range files {
-		entry := map[string]any{
-			"id":   file.ID,
-			"name": file.Name,
-			"size": file.Size,
-			"type": file.Type,
-			"at":   file.At,
-			"url":  "/received/" + url.PathEscape(file.ID),
+		escaped := url.PathEscape(file.ID)
+		entry := receivedEntry{
+			ID:   file.ID,
+			Name: file.Name,
+			Size: file.Size,
+			Type: file.Type,
+			At:   file.At,
+			URL:  "/received/" + escaped,
 		}
 		if strings.HasPrefix(file.Type, "image/") {
-			entry["preview"] = "/received/" + url.PathEscape(file.ID) + "?preview=1"
-			entry["thumb"] = "/received/" + url.PathEscape(file.ID) + "?thumb=1"
+			entry.Preview = "/received/" + escaped + "?preview=1"
+			entry.Thumb = "/received/" + escaped + "?thumb=1"
 		}
 		out = append(out, entry)
 	}

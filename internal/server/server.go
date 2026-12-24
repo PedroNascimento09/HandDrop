@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"crypto/rand"
-	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -34,12 +33,6 @@ import (
 var Version = version.Version
 
 const maxUpload = config.MaxUploadBytes
-
-func init() {
-	// Go's built-in mime table predates .webmanifest; without this the
-	// manifest is served as text/plain and browsers ignore the link.
-	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
-}
 
 const deviceCookie = "handdrop_device"
 
@@ -132,8 +125,15 @@ type Server struct {
 
 	// These two are changed at runtime from the PC's Settings drawer. The
 	// rest of the configuration is loaded once at start.
-	security   atomic.Bool
-	receiveZip atomic.Bool
+	security    atomic.Bool
+	receiveZip  atomic.Bool
+	autoSave    atomic.Bool
+	https       atomic.Bool
+	updateCheck atomic.Bool
+	// httpsActive records whether this running listener actually serves TLS.
+	// The Settings switch can ask for HTTPS while the listener stays plain
+	// HTTP until the next restart, and /api/state reports both values.
+	httpsActive atomic.Bool
 
 	// hotkeyUpdater lets the Windows tray re-register shortcuts without a
 	// restart. It is nil in a browser-only build, where the config is still
@@ -144,6 +144,14 @@ type Server struct {
 	// records a new combination. Without this, Windows swallows the very keys
 	// the recorder is waiting for.
 	hotkeySuspender func(paused bool)
+	// startupSyncer writes or removes the Windows sign-in entry. It is nil
+	// outside the native Windows build, where the config is still saved.
+	startupMu     sync.Mutex
+	startupSyncer func(on bool) error
+	// contextMenuSyncer writes or removes the Explorer right-click entry. It
+	// is nil outside the native Windows build, where the config is still saved.
+	contextMenuMu     sync.Mutex
+	contextMenuSyncer func(on bool) error
 
 	// updateMu guards the last GitHub release check and the installer the
 	// window has downloaded. The release itself is fetched by WatchUpdates in
@@ -258,6 +266,9 @@ func New(cfg config.Config, sess *session.Session, store *storage.Store, trusted
 	}
 	s.security.Store(cfg.SecurityMode)
 	s.receiveZip.Store(cfg.ReceiveZip)
+	s.autoSave.Store(cfg.AutoSave)
+	s.https.Store(cfg.HTTPS)
+	s.updateCheck.Store(!cfg.DisableUpdateCheck)
 
 	mux := http.NewServeMux()
 	// local() writes through the same mux, so it must exist first.
@@ -291,7 +302,7 @@ func (s *Server) languageCookie(next http.Handler) http.Handler {
 				lang = "en"
 			}
 			// codeql[go/cookie-secure-not-set]
-			http.SetCookie(w, &http.Cookie{
+			s.putCookie(w, &http.Cookie{
 				Name: "hd_lang", Value: lang, Path: "/", MaxAge: 60 * 60 * 24 * 365,
 				SameSite: http.SameSiteLaxMode,
 			})
@@ -338,6 +349,31 @@ func (s *Server) base() string {
 	return s.baseURL
 }
 
+// SetHTTPSActive records whether the listener was started with TLS. The
+// window reads it through /api/state to explain when the switch has not taken
+// effect yet.
+func (s *Server) SetHTTPSActive(active bool) {
+	s.httpsActive.Store(active)
+}
+
+// scheme is the URL scheme of the base address the server hands out.
+func (s *Server) scheme() string {
+	if strings.HasPrefix(s.base(), "https://") {
+		return "https"
+	}
+	return "http"
+}
+
+// putCookie writes a cookie and marks it Secure whenever the running listener
+// serves TLS. Plain-HTTP LAN sessions must keep working, so Secure follows the
+// real connection instead of the HTTPS preference.
+func (s *Server) putCookie(w http.ResponseWriter, cookie *http.Cookie) {
+	if s.httpsActive.Load() {
+		cookie.Secure = true
+	}
+	http.SetCookie(w, cookie)
+}
+
 // SetHotkeyUpdater wires the Windows tray into the Settings handler. Calls
 // happen before a settings save, so an occupied shortcut is reported instead
 // of silently persisting a binding that never took effect.
@@ -345,6 +381,43 @@ func (s *Server) SetHotkeyUpdater(updater func(send, receive string) error) {
 	s.hotkeyMu.Lock()
 	s.hotkeyUpdater = updater
 	s.hotkeyMu.Unlock()
+}
+
+// SetStartupSyncer wires the Windows sign-in entry. handleSettings calls it
+// before saving, so a refused registry write leaves the switch where it was.
+func (s *Server) SetStartupSyncer(sync func(on bool) error) {
+	s.startupMu.Lock()
+	s.startupSyncer = sync
+	s.startupMu.Unlock()
+}
+
+func (s *Server) syncStartup(on bool) error {
+	s.startupMu.Lock()
+	sync := s.startupSyncer
+	s.startupMu.Unlock()
+	if sync == nil {
+		return nil
+	}
+	return sync(on)
+}
+
+// SetContextMenuSyncer wires the Explorer right-click entry. handleSettings
+// calls it before saving, so a refused registry write leaves the switch where
+// it was.
+func (s *Server) SetContextMenuSyncer(sync func(on bool) error) {
+	s.contextMenuMu.Lock()
+	s.contextMenuSyncer = sync
+	s.contextMenuMu.Unlock()
+}
+
+func (s *Server) syncContextMenu(on bool) error {
+	s.contextMenuMu.Lock()
+	sync := s.contextMenuSyncer
+	s.contextMenuMu.Unlock()
+	if sync == nil {
+		return nil
+	}
+	return sync(on)
 }
 
 // SetHotkeySuspender wires the temporary unregister used while the shortcut
@@ -441,6 +514,32 @@ func (s *Server) receiveFolder() string {
 		return s.store.Root()
 	}
 	return folder
+}
+
+// phoneFolder is the destination a linked phone chose in Settings -> Phones.
+// An empty answer means the phone saves into the normal destination folder.
+func (s *Server) phoneFolder(deviceID string) string {
+	if deviceID == "" {
+		return ""
+	}
+	s.cfgMu.RLock()
+	folder := strings.TrimSpace(s.cfg.PhoneFolders[deviceID])
+	s.cfgMu.RUnlock()
+	return folder
+}
+
+// phoneFoldersPayload is the window's copy of the per-phone folders: only the
+// phones that have their own folder, so a phone without one keeps the default.
+func (s *Server) phoneFoldersPayload() map[string]string {
+	s.cfgMu.RLock()
+	defer s.cfgMu.RUnlock()
+	out := make(map[string]string, len(s.cfg.PhoneFolders))
+	for id, folder := range s.cfg.PhoneFolders {
+		if strings.TrimSpace(folder) != "" {
+			out[id] = folder
+		}
+	}
+	return out
 }
 
 // saveReceivePreference records a folder chosen in the native dialog. It is

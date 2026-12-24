@@ -22,6 +22,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"github.com/PedroNascimento09/handdrop/internal/localhttp"
 )
 
 // The window paints itself with GDI: no WebView2, no Chromium, no renderer
@@ -79,6 +81,7 @@ const (
 	wsVisible      = 0x10000000
 	cwUseDefault   = 0x80000000
 
+	swHide       = 0
 	swShowNormal = 1
 	swShow       = 5
 	swRestore    = 9
@@ -301,6 +304,31 @@ type Window struct {
 	nameEditing bool
 	nameInput   string
 	nameInvalid bool
+	// noteOpen is the Send pane's text-or-link card. It is modal for the pane:
+	// the drop sheet behind it is not clickable while the note is typed.
+	noteOpen    bool
+	noteInput   string
+	noteInvalid bool
+	noteError   string
+	noteSending bool
+	// settingsScroll is the Settings page offset in design units, and
+	// settingsMax the largest offset the last paint measured. The page is the
+	// only pane that can scroll as a whole; every other pane fits its box.
+	settingsScroll int
+	settingsMax    int
+	// settingsFocus is the id of the Settings control the keyboard is on, or
+	// empty when the pointer owns the page. It is only ever one of the
+	// controls the last paint recorded and drew.
+	settingsFocus string
+	// quitting is set by Close so the X button and the tray's Quit share one
+	// door: X hides when close_to_tray is on, Quit always destroys the window.
+	quitting bool
+	// activityKind, activityAt, activitySent and activityRate are the sampler
+	// behind the tab-row status line while a transfer is in flight.
+	activityKind string
+	activityAt   time.Time
+	activitySent int64
+	activityRate float64
 
 	// regions names parts of the last frame that are not click targets, for
 	// the layout dump tools/hdprobe reads. lastZoom, clientW and clientH travel
@@ -322,9 +350,13 @@ type Window struct {
 	updateState     downloadState
 	updatePolling   bool
 	hotspotPrompt   bool
-	noticeBad       bool
-	notice          string
-	busy            string
+	// langMenuOpen is the dropdown under the masthead's language chip, and
+	// langFocus is the row the keyboard is on (-1 when the pointer opened it).
+	langMenuOpen bool
+	langFocus    int
+	noticeBad    bool
+	notice       string
+	busy         string
 	// toast is the short confirmation over the page when the phone ends its
 	// side of a transfer. One message, three seconds, and a cross that closes
 	// it early: it is not a notification centre.
@@ -381,32 +413,41 @@ type Window struct {
 
 // snapshot is what /api/state reports, narrowed to the fields the window uses.
 type snapshot struct {
-	PC            string        `json:"pc"`
-	Version       string        `json:"version"`
-	PinSet        bool          `json:"pin_set"`
-	SecurityMode  bool          `json:"security_mode"`
-	ReceiveZip    bool          `json:"receive_zip"`
-	Theme         string        `json:"theme"`
-	Language      string        `json:"language"`
-	LastPane      string        `json:"last_pane"`
-	Paused        bool          `json:"paused"`
-	Onboarded     bool          `json:"onboarded"`
-	Address       string        `json:"address"`
-	URL           string        `json:"url"`
-	Folder        string        `json:"folder"`
-	ReceiveFolder string        `json:"receive_folder"`
-	Hotkey        string        `json:"hotkey"`
-	ReceiveHotkey string        `json:"receive_hotkey"`
-	Drop          *batch        `json:"drop"`
-	Shared        []file        `json:"shared"`
-	Received      []file        `json:"received"`
-	Pairs         []pair        `json:"pairs"`
-	Update        *updateInfo   `json:"update"`
-	DiscoveryNote string        `json:"discovery_note"`
-	Hotspot       hotspotStatus `json:"hotspot"`
-	Beam          beamState     `json:"beam"`
-	Err           string        `json:"-"`
-	At            time.Time     `json:"-"`
+	PC               string            `json:"pc"`
+	Version          string            `json:"version"`
+	LocalBuild       bool              `json:"local_build"`
+	PinSet           bool              `json:"pin_set"`
+	SecurityMode     bool              `json:"security_mode"`
+	ReceiveZip       bool              `json:"receive_zip"`
+	AutoSave         bool              `json:"auto_save"`
+	HTTPS            bool              `json:"https"`
+	HTTPSActive      bool              `json:"https_active"`
+	CheckUpdates     bool              `json:"check_updates"`
+	StartWithWindows bool              `json:"start_with_windows"`
+	CloseToTray      bool              `json:"close_to_tray"`
+	ContextMenu      bool              `json:"context_menu"`
+	PhoneFolders     map[string]string `json:"phone_folders"`
+	Theme            string            `json:"theme"`
+	Language         string            `json:"language"`
+	LastPane         string            `json:"last_pane"`
+	Paused           bool              `json:"paused"`
+	Onboarded        bool              `json:"onboarded"`
+	Address          string            `json:"address"`
+	URL              string            `json:"url"`
+	Folder           string            `json:"folder"`
+	ReceiveFolder    string            `json:"receive_folder"`
+	Hotkey           string            `json:"hotkey"`
+	ReceiveHotkey    string            `json:"receive_hotkey"`
+	Drop             *batch            `json:"drop"`
+	Shared           []file            `json:"shared"`
+	Received         []file            `json:"received"`
+	Pairs            []pair            `json:"pairs"`
+	Update           *updateInfo       `json:"update"`
+	DiscoveryNote    string            `json:"discovery_note"`
+	Hotspot          hotspotStatus     `json:"hotspot"`
+	Beam             beamState         `json:"beam"`
+	Err              string            `json:"-"`
+	At               time.Time         `json:"-"`
 }
 
 // hotspotStatus is the loopback-only direct network status. The password is
@@ -613,7 +654,7 @@ func Open(opts Options) (*Window, error) {
 		savedY: int32(opts.SavedY),
 		done:   make(chan struct{}),
 		stop:   make(chan struct{}),
-		fast:   &http.Client{Timeout: 1200 * time.Millisecond},
+		fast:   localhttp.Client(1200 * time.Millisecond),
 	}
 	w.state.Theme = opts.Theme
 
@@ -721,6 +762,9 @@ func (w *Window) Close() {
 		return
 	}
 	closeOnce(w.stop)
+	w.mu.Lock()
+	w.quitting = true
+	w.mu.Unlock()
 	if w.hwnd != 0 {
 		procPostMessageW.Call(uintptr(w.hwnd), wmClose, 0, 0)
 	}
@@ -1009,10 +1053,16 @@ func windowProc(handle syscall.Handle, message uint32, wParam, lParam uintptr) u
 		if w := current(); w != nil && w.keyPressed(uint32(wParam)) {
 			return 0
 		}
+		if w := current(); w != nil && w.langKey(uint32(wParam)) {
+			return 0
+		}
 		if w := current(); w != nil && w.listKey(uint32(wParam)) {
 			return 0
 		}
 		if w := current(); w != nil && w.homeKey(uint32(wParam)) {
+			return 0
+		}
+		if w := current(); w != nil && w.settingsKey(uint32(wParam)) {
 			return 0
 		}
 		if w := current(); w != nil {
@@ -1037,6 +1087,18 @@ func windowProc(handle syscall.Handle, message uint32, wParam, lParam uintptr) u
 		}
 		return 0
 	case wmClose:
+		// With Close to the tray on, the X button hides the window and the
+		// server stays up, so the phone links keep working. Tray Quit calls
+		// Close, which sets quitting and reaches DestroyWindow below.
+		if w := current(); w != nil {
+			w.mu.Lock()
+			hide := w.state.CloseToTray && !w.quitting
+			w.mu.Unlock()
+			if hide {
+				procShowWindow.Call(uintptr(handle), swHide)
+				return 0
+			}
+		}
 		procDestroyWindow.Call(uintptr(handle))
 		return 0
 	case wmDestroy:
@@ -1417,7 +1479,11 @@ func sameSnapshot(a, b snapshot) bool {
 	if a.PC != b.PC || a.Version != b.Version || a.Err != b.Err || a.Language != b.Language {
 		return false
 	}
-	if a.PinSet != b.PinSet || a.SecurityMode != b.SecurityMode || a.ReceiveZip != b.ReceiveZip {
+	if a.PinSet != b.PinSet || a.SecurityMode != b.SecurityMode || a.ReceiveZip != b.ReceiveZip || a.AutoSave != b.AutoSave || a.HTTPS != b.HTTPS || a.HTTPSActive != b.HTTPSActive {
+		return false
+	}
+	if a.CheckUpdates != b.CheckUpdates || a.StartWithWindows != b.StartWithWindows || a.CloseToTray != b.CloseToTray ||
+		a.ContextMenu != b.ContextMenu {
 		return false
 	}
 	if a.Theme != b.Theme {
@@ -1445,6 +1511,9 @@ func sameSnapshot(a, b snapshot) bool {
 		return false
 	}
 	if a.DiscoveryNote != b.DiscoveryNote {
+		return false
+	}
+	if !reflect.DeepEqual(a.PhoneFolders, b.PhoneFolders) {
 		return false
 	}
 	if !reflect.DeepEqual(a.Hotspot, b.Hotspot) {
@@ -1769,7 +1838,7 @@ func (w *Window) prioritizeReceived(jobs []file) {
 }
 
 func (w *Window) loadReceivedThumb(item file) {
-	client := &http.Client{Timeout: 12 * time.Second}
+	client := localhttp.Client(12 * time.Second)
 	thumb := w.photoFrameFallback(client, item.Thumb, item.Preview, 64)
 	w.mu.Lock()
 	if w.receivedThumbs == nil {
@@ -1794,14 +1863,23 @@ func (w *Window) loadReceivedThumb(item file) {
 	w.repaint()
 }
 
-// scrollArrivals handles the wheel only inside the received card. The scroll
-// is a row offset, so it stays correct when the window is resized and the
-// number of visible rows changes.
+// scrollArrivals handles the wheel inside the received card, and hands the
+// wheel to the Settings page when that page is open. The scroll is a row
+// offset (or a pixel offset for Settings), so it stays correct when the window
+// is resized and the number of visible rows changes.
 func (w *Window) scrollArrivals(x, y int32, delta int32) {
 	zoom := w.clientZoom()
 	x, y = designPixels(x, zoom), designPixels(y, zoom)
 	w.mu.Lock()
-	if w.pane == paneSettings || w.pane == paneHome || w.tutorialOpen || !inside(w.arrivalsBox, x, y) ||
+	if w.pane == paneSettings {
+		modal := w.pinEditing || w.updatePrompt || w.hotspotPrompt || w.nameEditing || w.langMenuOpen
+		w.mu.Unlock()
+		if !modal {
+			w.scrollSettings(delta)
+		}
+		return
+	}
+	if w.pane == paneHome || w.tutorialOpen || !inside(w.arrivalsBox, x, y) ||
 		w.arrivalsTotal <= w.arrivalsVisible || w.arrivalsVisible <= 0 {
 		w.mu.Unlock()
 		return
@@ -1845,6 +1923,33 @@ func clampReceivedScroll(offset, total, visible int) int {
 	return offset
 }
 
+// scrollSettings moves the Settings viewport by whole steps. The maximum comes
+// from the last paint, which measured both columns exactly.
+func (w *Window) scrollSettings(delta int32) {
+	step := int32(-delta / 120)
+	if step == 0 {
+		if delta > 0 {
+			step = -1
+		} else {
+			step = 1
+		}
+	}
+	w.mu.Lock()
+	next := w.settingsScroll + int(step*settingsScrollStep)
+	if next < 0 {
+		next = 0
+	}
+	if max := w.settingsMax; next > max {
+		next = max
+	}
+	changed := next != w.settingsScroll
+	w.settingsScroll = next
+	w.mu.Unlock()
+	if changed {
+		w.repaint()
+	}
+}
+
 // loadReceiveThumbs fills the contact sheet after the phone has finished. It
 // runs off the polling goroutine so the Save / Discard buttons appear at once,
 // and it only publishes the result if the same code is still open.
@@ -1852,7 +1957,7 @@ func (w *Window) loadReceiveThumbs(id string, files []receiveFile) {
 	if len(files) == 0 {
 		return
 	}
-	client := &http.Client{Timeout: 12 * time.Second}
+	client := localhttp.Client(12 * time.Second)
 	thumbs := make([]*frame, 0, 3)
 	for _, file := range files {
 		if len(thumbs) == 3 {
@@ -1977,7 +2082,7 @@ func (w *Window) postTimeout(path string, payload any, timeout time.Duration) (m
 		return nil, err
 	}
 	request.Header.Set("Content-Type", "application/json")
-	client := &http.Client{Timeout: timeout}
+	client := localhttp.Client(timeout)
 	response, err := client.Do(request)
 	if err != nil {
 		return nil, err
@@ -2003,7 +2108,7 @@ func (w *Window) getJSON(path string, timeout time.Duration) (map[string]any, er
 	if err != nil {
 		return nil, err
 	}
-	response, err := (&http.Client{Timeout: timeout}).Do(request)
+	response, err := (localhttp.Client(timeout)).Do(request)
 	if err != nil {
 		return nil, err
 	}
@@ -2026,7 +2131,7 @@ func (w *Window) delete(path string) {
 	if err != nil {
 		return
 	}
-	response, err := (&http.Client{Timeout: 10 * time.Second}).Do(request)
+	response, err := (localhttp.Client(10 * time.Second)).Do(request)
 	if err != nil {
 		return
 	}
@@ -2049,7 +2154,7 @@ func (w *Window) upload(items []dropItem) (string, error) {
 		return "", err
 	}
 	request.Header.Set("Content-Type", form.FormDataContentType())
-	client := &http.Client{Timeout: 10 * time.Minute}
+	client := localhttp.Client(10 * time.Minute)
 	response, err := client.Do(request)
 	if err != nil {
 		return "", err

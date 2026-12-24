@@ -87,7 +87,7 @@ func TestNoteKeepsDiscoveryFailuresOptional(t *testing.T) {
 		t.Fatal("a working discovery must have no note")
 	}
 	note := Note(errors.New("mDNS unavailable: UDP 5353 is already in use"))
-	for _, want := range []string{"mDNS unavailable", "QR", "optional"} {
+	for _, want := range []string{"Automatic discovery is off", "QR", "everything else works"} {
 		if !strings.Contains(note, want) {
 			t.Fatalf("note %q is missing %q", note, want)
 		}

@@ -14,12 +14,13 @@ import (
 // the incoming offer card and the small text that says what a batch carries.
 
 type peerInfo struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	IP     string `json:"ip"`
-	URL    string `json:"url"`
-	Paired bool   `json:"paired"`
-	Link   bool   `json:"link"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	IP      string `json:"ip"`
+	URL     string `json:"url"`
+	Paired  bool   `json:"paired"`
+	Link    bool   `json:"link"`
+	Offline bool   `json:"offline"`
 }
 
 type offerFileMeta struct {
@@ -88,6 +89,21 @@ func firstPendingOffer(beam beamState) *beamOffer {
 		}
 	}
 	return nil
+}
+
+// forgetBeamPeer drops a paired PC: the next send to it asks for Accept
+// again, and an offline entry disappears from the nearby list.
+func (w *Window) forgetBeamPeer(peerID string) {
+	peerID = strings.TrimSpace(peerID)
+	if peerID == "" {
+		return
+	}
+	if _, err := w.postTimeout("/api/beam/forget", map[string]string{"peerId": peerID}, 10*time.Second); err != nil {
+		w.setError("Could not forget that PC.")
+		return
+	}
+	w.fetch()
+	w.repaint()
 }
 
 func (w *Window) pendingBeamOffer() *beamOffer {

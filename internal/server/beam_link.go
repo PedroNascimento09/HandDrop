@@ -19,6 +19,7 @@ import (
 
 	"github.com/PedroNascimento09/handdrop/internal/discovery"
 	"github.com/PedroNascimento09/handdrop/internal/hotspot"
+	"github.com/PedroNascimento09/handdrop/internal/localhttp"
 )
 
 type beamLinkUpstream struct {
@@ -152,7 +153,7 @@ func (s *Server) handleBeamJoin(w http.ResponseWriter, r *http.Request) {
 	}
 	peer := discovery.Service{
 		ID: id, Name: name, Host: name, IP: ipText, Port: body.Port,
-		URL: "http://" + net.JoinHostPort(ipText, strconv.Itoa(body.Port)), Beam: true,
+		URL: s.scheme() + "://" + net.JoinHostPort(ipText, strconv.Itoa(body.Port)), Beam: true,
 	}
 	s.linkMu.Lock()
 	if s.linkPeers == nil {
@@ -170,8 +171,25 @@ func (s *Server) handleBeamJoin(w http.ResponseWriter, r *http.Request) {
 		"ok":   true,
 		"id":   s.beam.ID(),
 		"name": s.session.Name(),
-		"url":  "http://" + net.JoinHostPort(status.Address, strconv.Itoa(port)),
+		"url":  s.scheme() + "://" + net.JoinHostPort(status.Address, strconv.Itoa(port)),
 	})
+}
+
+// probeHostBase picks the scheme of the PC that owns a Beam link. The host
+// may serve plain HTTP or its own self-signed HTTPS; both are tried on the
+// public health route and HTTP is the fallback.
+func probeHostBase(client *http.Client, host string, port int) string {
+	for _, scheme := range []string{"https", "http"} {
+		base := scheme + "://" + net.JoinHostPort(host, strconv.Itoa(port))
+		response, err := client.Get(base + "/health")
+		if err == nil {
+			response.Body.Close()
+			if response.StatusCode == http.StatusOK {
+				return base
+			}
+		}
+	}
+	return "http://" + net.JoinHostPort(host, strconv.Itoa(port))
 }
 
 // handleBeamLinkJoin is the receiver side: join the Wi-Fi named in the invite,
@@ -218,11 +236,11 @@ func (s *Server) handleBeamLinkJoin(w http.ResponseWriter, r *http.Request) {
 	s.cfgMu.RLock()
 	localPort := s.cfg.Port
 	s.cfgMu.RUnlock()
-	hostBase := "http://" + net.JoinHostPort(invite.Host, strconv.Itoa(invite.Port))
+	client := localhttp.Client(4 * time.Second)
+	hostBase := probeHostBase(client, invite.Host, invite.Port)
 	payload, _ := json.Marshal(map[string]any{
 		"invite": body.Invite, "id": s.beam.ID(), "name": s.session.Name(), "port": localPort,
 	})
-	client := &http.Client{Timeout: 4 * time.Second}
 	deadline := time.Now().Add(24 * time.Second)
 	var lastProblem string
 	for {

@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net/http"
 	"os"
@@ -12,9 +13,18 @@ import (
 	"time"
 
 	"github.com/PedroNascimento09/handdrop/internal/update"
+	"github.com/PedroNascimento09/handdrop/internal/version"
 )
 
 const updateEvery = 15 * time.Minute
+
+// errLocalBuild is the answer every update action gives on a local build. A
+// published installer would replace the local changes with the release.
+var errLocalBuild = errors.New("This is a local build. Automatic updates are off.")
+
+func localUpdate() *update.Info {
+	return &update.Info{Current: Version, Local: true}
+}
 
 // WatchUpdates checks once shortly after startup and then every fifteen
 // minutes. The first check is delayed so opening the window never waits on
@@ -28,13 +38,27 @@ func (s *Server) WatchUpdates(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-timer.C:
-			s.refreshUpdate(ctx)
+			// The Settings switch stops the background question to GitHub.
+			// The manual "Check for updates" link still asks on demand.
+			if s.updateCheck.Load() {
+				s.refreshUpdate(ctx)
+			}
 			timer.Reset(updateEvery)
 		}
 	}
 }
 
 func (s *Server) refreshUpdate(parent context.Context) {
+	if version.IsLocal() {
+		s.updateMu.Lock()
+		s.updateRelease = localUpdate()
+		s.updateProgress = update.Progress{}
+		s.updateInstaller = ""
+		s.updateInstallerVersion = ""
+		s.updateError = ""
+		s.updateMu.Unlock()
+		return
+	}
 	ctx, cancel := context.WithTimeout(parent, 20*time.Second)
 	defer cancel()
 	info, err := update.Check(ctx, &http.Client{Timeout: 20 * time.Second}, Version)
@@ -58,7 +82,7 @@ func (s *Server) refreshUpdate(parent context.Context) {
 // autoPrepare downloads and verifies the new installer in the background as
 // soon as a release has one, so the update card only waits for the restart.
 func (s *Server) autoPrepare(info *update.Info) {
-	if info == nil || runtime.GOOS != "windows" {
+	if version.IsLocal() || info == nil || runtime.GOOS != "windows" {
 		return
 	}
 	if _, _, err := s.prepareUpdate(info); err != nil {
@@ -99,6 +123,10 @@ func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
+	if version.IsLocal() {
+		writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": errLocalBuild.Error()})
+		return
+	}
 	info := s.updateSnapshot()
 	if info == nil || !info.Available || !info.CanInstall {
 		writeJSON(w, http.StatusConflict, map[string]any{
@@ -118,6 +146,9 @@ func (s *Server) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
 // background download and the Update now button share it: whoever arrives
 // second sees the verified file instead of starting the download again.
 func (s *Server) prepareUpdate(info *update.Info) (string, int64, error) {
+	if version.IsLocal() {
+		return "", 0, errLocalBuild
+	}
 	s.updateApplyMu.Lock()
 	defer s.updateApplyMu.Unlock()
 
@@ -189,6 +220,10 @@ func (s *Server) handleUpdateProgress(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUpdateRestart(w http.ResponseWriter, r *http.Request) {
+	if version.IsLocal() {
+		writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": errLocalBuild.Error()})
+		return
+	}
 	s.updateApplyMu.Lock()
 	defer s.updateApplyMu.Unlock()
 

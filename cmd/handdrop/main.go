@@ -16,6 +16,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -27,6 +28,7 @@ import (
 	"github.com/PedroNascimento09/handdrop/internal/discovery"
 	"github.com/PedroNascimento09/handdrop/internal/hotspot"
 	"github.com/PedroNascimento09/handdrop/internal/imageconv"
+	"github.com/PedroNascimento09/handdrop/internal/localhttp"
 	"github.com/PedroNascimento09/handdrop/internal/native"
 	"github.com/PedroNascimento09/handdrop/internal/netif"
 	"github.com/PedroNascimento09/handdrop/internal/pair"
@@ -40,14 +42,35 @@ func main() {
 	args := os.Args[1:]
 	if len(args) > 0 {
 		switch args[0] {
+		case "help", "--help", "-h":
+			fmt.Print(usageText())
+			return
+		case "version", "--version", "-version":
+			fmt.Println(versionText())
+			return
+		case "completion":
+			runCompletion(args[1:])
+			return
 		case "discover":
 			runDiscover(args[1:])
 			return
 		case "doctor":
 			runDoctor(args[1:])
 			return
+		case "status":
+			runStatus(args[1:])
+			return
+		case "history":
+			runHistory(args[1:])
+			return
 		case "send":
 			runSend(args[1:])
+			return
+		case "receive":
+			runReceive(args[1:])
+			return
+		case "beam":
+			runBeam(args[1:])
 			return
 		}
 	}
@@ -97,24 +120,6 @@ func runServe(args []string) {
 	}
 
 	cleanupStaleTempDirs(24 * time.Hour)
-
-	// A config written while phone access was off left the phone link pointing
-	// at 127.0.0.1, an address no phone can open. Unless -lan=false is asked
-	// for on this run, the app keeps the local network reachable.
-	lanGiven := false
-	flags.Visit(func(f *flag.Flag) {
-		if f.Name == "lan" {
-			lanGiven = true
-		}
-	})
-	if !lanGiven && !*lan {
-		*lan = true
-		cfg.BindLAN = true
-		if err := cfg.Save(); err != nil {
-			log.Printf("config: %v", err)
-		}
-		log.Printf("phone access on: the phone link needs the local network")
-	}
 
 	// One window per PC, whatever port this launch would have used. The port
 	// scan below only recognises an instance started with the same port, so a
@@ -199,21 +204,29 @@ func runServe(args []string) {
 	cfg.Port = actualPort
 	scheme := "http"
 	windowScheme := "http"
+	// The certificate is self-signed for the LAN. The window, Beam and the
+	// CLI use internal/localhttp, which accepts that certificate without a CA
+	// install step; the release check keeps the standard transport and still
+	// verifies GitHub's TLS. If the certificate cannot be built, the server
+	// stays on plain HTTP and says so in the log instead of claiming HTTPS.
+	var tlsCfg *tls.Config
 	if cfg.HTTPS {
-		scheme = "https"
-		windowScheme = "https"
-		// The certificate is self-signed for the LAN. Every in-process
-		// client (the window, Beam, the CLI) talks to loopback or a paired
-		// PC, so skipping verification here is safe and keeps the window
-		// working without a CA install step.
-		if tr, ok := http.DefaultTransport.(*http.Transport); ok {
-			// codeql[go/disabled-certificate-check] the certificate is self-signed for the LAN, and this transport only talks to loopback or a paired PC.
-			tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec
+		dir := ""
+		if p, err := config.Path(); err == nil {
+			dir = filepath.Dir(p)
+		}
+		if built, err := tlsConfigFor(true, dir); err != nil {
+			log.Printf("https: %v (serving http)", err)
+		} else {
+			tlsCfg = built
+			scheme = "https"
+			windowScheme = "https"
 		}
 	}
 	baseURL := fmt.Sprintf("%s://%s:%d", scheme, advertised, actualPort)
 	windowURL := fmt.Sprintf("%s://127.0.0.1:%d", windowScheme, actualPort)
 	handler := server.New(cfg, sess, store, trusted, pairs, baseURL)
+	handler.SetHTTPSActive(tlsCfg != nil)
 	handler.SetHotspot(hotspot.New())
 	// Nearby PCs are paired once and remembered in beam.json beside the
 	// config, so a restart does not ask for Accept again.
@@ -235,22 +248,9 @@ func runServe(args []string) {
 		Addr:              listener.Addr().String(),
 		Handler:           handler.Handler(),
 		ReadHeaderTimeout: 15 * time.Second,
-		// TLSConfig is nil unless HTTPS is on in config.json.
-		TLSConfig: func() *tls.Config {
-			if !cfg.HTTPS {
-				return nil
-			}
-			dir := ""
-			if p, err := config.Path(); err == nil {
-				dir = filepath.Dir(p)
-			}
-			tlsCfg, err := tlsConfigFor(true, dir)
-			if err != nil {
-				log.Printf("https: %v (serving http)", err)
-				return nil
-			}
-			return tlsCfg
-		}(),
+		// TLSConfig is nil unless HTTPS is on in config.json and the
+		// certificate was built; the listener then serves TLS on the same port.
+		TLSConfig: tlsCfg,
 		// A 32 GiB transfer can legitimately take many hours on a slow phone
 		// or Wi-Fi link. Slowloris is covered by ReadHeaderTimeout; these
 		// bounds stop a stuck request without cutting a large, active transfer.
@@ -290,9 +290,23 @@ func runServe(args []string) {
 		}
 	}
 
+	// The sign-in switch writes the current-user Run entry before the config
+	// is saved, and a running copy keeps the entry pointed at itself.
+	handler.SetStartupSyncer(setStartWithWindows)
+	if cfg.StartWithWindows {
+		refreshStartupPath()
+	}
+
+	// The Explorer right-click switch also writes its registry entry before
+	// the config is saved, and a running copy keeps it pointed at itself.
+	handler.SetContextMenuSyncer(setContextMenu)
+	if cfg.ContextMenu {
+		refreshContextMenuPath()
+	}
+
 	var advertiser *discovery.Advertiser
 	var advertiserMu sync.Mutex
-	discoveryNote := "Automatic discovery is off; use the QR code or the direct LAN URL."
+	discoveryNote := "Automatic discovery is off; use the QR code or the typed address."
 	if *announce {
 		discoveryNote = ""
 		advertiser, err = discovery.Advertise(discovery.Service{
@@ -301,10 +315,11 @@ func runServe(args []string) {
 			ID:      handler.BeamID(),
 			Beam:    true,
 			Private: true,
+			HTTPS:   tlsCfg != nil,
 		})
 		if err != nil {
 			discoveryNote = discovery.Note(err)
-			log.Printf("%s", discoveryNote)
+			log.Printf("discovery: %v", err)
 		}
 	}
 	handler.SetDiscoveryNote(discoveryNote)
@@ -354,11 +369,11 @@ func runServe(args []string) {
 			ID:      handler.BeamID(),
 			Beam:    true,
 			Private: true,
+			HTTPS:   tlsCfg != nil,
 		})
 		if err != nil {
-			note := discovery.Note(err)
-			log.Printf("after network change: %s", note)
-			handler.SetDiscoveryNote(note)
+			log.Printf("after network change: %v", err)
+			handler.SetDiscoveryNote(discovery.Note(err))
 			advertiser = nil
 			return
 		}
@@ -453,23 +468,134 @@ func runDiscover(args []string) {
 	}
 }
 
+// runStatus prints what the running HandDrop is doing. It reads the same
+// loopback state the window paints and never changes a setting.
+func runStatus(args []string) {
+	flags := flag.NewFlagSet("status", flag.ExitOnError)
+	port := flags.Int("port", 0, "HandDrop port (default: from config)")
+	flags.Parse(args)
+	if *port <= 0 {
+		cfg, err := config.Load()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "config: %v\n", err)
+			os.Exit(1)
+		}
+		*port = cfg.Normalize().Port
+	}
+	client := localhttp.Client(1200 * time.Millisecond)
+	var raw []byte
+	used := 0
+	for offset := 0; offset < 10 && raw == nil; offset++ {
+		candidate := *port + offset
+		// The app may serve plain HTTP or its self-signed HTTPS, so both
+		// schemes are tried on each candidate port.
+		for _, scheme := range []string{"https", "http"} {
+			response, err := client.Get(fmt.Sprintf("%s://127.0.0.1:%d/api/state", scheme, candidate))
+			if err != nil {
+				continue
+			}
+			body, readErr := io.ReadAll(io.LimitReader(response.Body, 4<<20))
+			response.Body.Close()
+			if readErr != nil || response.StatusCode != http.StatusOK {
+				continue
+			}
+			raw, used = body, candidate
+			break
+		}
+	}
+	if raw == nil {
+		fmt.Fprintf(os.Stderr, "HandDrop is not running on port %d.\n", *port)
+		os.Exit(1)
+	}
+	var state statusState
+	if err := json.Unmarshal(raw, &state); err != nil {
+		fmt.Fprintf(os.Stderr, "status: could not read the answer from port %d: %v\n", used, err)
+		os.Exit(1)
+	}
+	fmt.Print(statusReport(state, used))
+}
+
+type statusState struct {
+	PC            string `json:"pc"`
+	Version       string `json:"version"`
+	Address       string `json:"address"`
+	Folder        string `json:"folder"`
+	Paused        bool   `json:"paused"`
+	Received      []any  `json:"received"`
+	Pairs         []any  `json:"pairs"`
+	DiscoveryNote string `json:"discovery_note"`
+	Drop          *struct {
+		ID    string `json:"id"`
+		Count int    `json:"count"`
+	} `json:"drop"`
+}
+
+func statusReport(state statusState, port int) string {
+	var out strings.Builder
+	fmt.Fprintf(&out, "HandDrop %s · running on http://127.0.0.1:%d\n", state.Version, port)
+	fmt.Fprintf(&out, "  PC:            %s\n", state.PC)
+	fmt.Fprintf(&out, "  LAN address:   %s\n", state.Address)
+	fmt.Fprintf(&out, "  Save folder:   %s\n", state.Folder)
+	transfers := "active"
+	if state.Paused {
+		transfers = "paused"
+	}
+	fmt.Fprintf(&out, "  Transfers:     %s\n", transfers)
+	fmt.Fprintf(&out, "  Received:      %d files\n", len(state.Received))
+	fmt.Fprintf(&out, "  Linked phones: %d\n", len(state.Pairs))
+	if state.Drop != nil && state.Drop.ID != "" {
+		fmt.Fprintf(&out, "  Open code:     %d files waiting for a phone\n", state.Drop.Count)
+	}
+	if state.DiscoveryNote != "" {
+		fmt.Fprintf(&out, "  Discovery:     %s\n", state.DiscoveryNote)
+	}
+	return out.String()
+}
+
 func existingInstance(port int) bool {
-	client := &http.Client{Timeout: 700 * time.Millisecond}
-	response, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/health", port))
-	if err != nil {
-		return false
+	client := localhttp.Client(700 * time.Millisecond)
+	for _, scheme := range []string{"https", "http"} {
+		response, err := client.Get(fmt.Sprintf("%s://127.0.0.1:%d/health", scheme, port))
+		if err != nil {
+			continue
+		}
+		var body struct {
+			App string `json:"app"`
+		}
+		decodeErr := json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&body)
+		response.Body.Close()
+		if decodeErr == nil && response.StatusCode == http.StatusOK && body.App == "HandDrop" {
+			return true
+		}
 	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return false
+	return false
+}
+
+// loopbackBase returns the base URL of the running HandDrop on 127.0.0.1,
+// starting at port and checking the nine ports above it the way status and
+// history do, so a busy preferred port never strands the CLI. The app serves
+// plain HTTP by default and its own self-signed HTTPS when the user turned
+// that on, so the probe tries HTTPS first and falls back to HTTP.
+func loopbackBase(port int, timeout time.Duration) string {
+	client := localhttp.Client(timeout)
+	for offset := 0; offset < 10; offset++ {
+		candidate := port + offset
+		if candidate < 1 || candidate > 65535 {
+			break
+		}
+		for _, scheme := range []string{"https", "http"} {
+			base := fmt.Sprintf("%s://127.0.0.1:%d", scheme, candidate)
+			response, err := client.Get(base + "/health")
+			if err != nil {
+				continue
+			}
+			response.Body.Close()
+			if response.StatusCode == http.StatusOK {
+				return base
+			}
+		}
 	}
-	var body struct {
-		App string `json:"app"`
-	}
-	if err := json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&body); err != nil {
-		return false
-	}
-	return body.App == "HandDrop"
+	return ""
 }
 
 func listenWithFallback(host string, preferred int) (net.Listener, int, error) {
@@ -526,7 +652,7 @@ func banner(windowURL, phoneURL, destination, listener string, announced bool, c
 
 	detection := "announced with mDNS"
 	if !announced {
-		detection = "mDNS unavailable — use the QR code or the direct LAN URL"
+		detection = "Automatic discovery is off — use the QR code or the typed address"
 	}
 
 	return fmt.Sprintf(

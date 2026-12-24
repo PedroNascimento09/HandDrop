@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/PedroNascimento09/handdrop/internal/config"
+	"github.com/PedroNascimento09/handdrop/internal/localhttp"
 )
 
 // watchFolders polls each configured folder every few seconds. A new stable
@@ -73,12 +74,16 @@ func sendOne(port int, path string) {
 		return
 	}
 	writer.Close()
-	req, err := http.NewRequest(http.MethodPost, fmt.Sprintf("http://127.0.0.1:%d/api/drop", port), &body)
+	base := loopbackBase(port, 1200*time.Millisecond)
+	if base == "" {
+		base = fmt.Sprintf("http://127.0.0.1:%d", port)
+	}
+	req, err := http.NewRequest(http.MethodPost, base+"/api/drop", &body)
 	if err != nil {
 		return
 	}
 	req.Header.Set("Content-Type", writer.FormDataContentType())
-	client := &http.Client{Timeout: 6 * time.Hour}
+	client := localhttp.Client(6 * time.Hour)
 	resp, err := client.Do(req)
 	if err == nil {
 		resp.Body.Close()

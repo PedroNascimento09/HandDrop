@@ -14,15 +14,23 @@ import (
 	"time"
 )
 
-func TestDiscoveryNoteExplainsTheBusyPortAndTheWayAroundIt(t *testing.T) {
-	note := Note(errors.New("mDNS unavailable: UDP 5353 is already in use by another mDNS responder"))
-	for _, want := range []string{"QR code", "direct LAN URL", "UDP 5353", "optional"} {
+func TestDiscoveryNoteIsShortAndHuman(t *testing.T) {
+	note := Note(errors.New("mDNS unavailable: UDP 5353 is already in use by another mDNS responder (IPv4: bind: Only one usage of each socket address)"))
+	if Note(nil) != "" {
+		t.Fatalf("a working discovery must have no note, got %q", Note(nil))
+	}
+	for _, want := range []string{"Automatic discovery is off", "QR code", "typed address", "everything else works"} {
 		if !strings.Contains(note, want) {
 			t.Fatalf("note is missing %q: %s", want, note)
 		}
 	}
-	if strings.Count(note, "mDNS unavailable") != 1 {
-		t.Fatalf("the prefix was repeated: %s", note)
+	for _, raw := range []string{"UDP 5353", "mDNS", "IPv4", "bind:", "responder"} {
+		if strings.Contains(note, raw) {
+			t.Fatalf("the note repeats raw socket detail %q: %s", raw, note)
+		}
+	}
+	if strings.ContainsAny(note, "\n\r") {
+		t.Fatalf("the note must be one line: %q", note)
 	}
 }
 

@@ -40,7 +40,7 @@ func (s *Server) handleLanguage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// codeql[go/cookie-secure-not-set]
-	http.SetCookie(w, &http.Cookie{
+	s.putCookie(w, &http.Cookie{
 		Name: "hd_lang", Value: code, Path: "/", MaxAge: 60 * 60 * 24 * 365,
 		SameSite: http.SameSiteLaxMode,
 	})

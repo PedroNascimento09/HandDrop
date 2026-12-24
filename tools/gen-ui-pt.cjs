@@ -80,6 +80,8 @@ const upper = (source, out) => {
     'PASSWORD': 'PALAVRA-PASSE',
     '1 · JOIN THIS WI-FI': '1 · LIGUE-SE A ESTE WI-FI',
     '2 · OPEN HANDDROP': '2 · ABRIR HANDDROP',
+    'Local build': 'Build local',
+    'Local build — updates are off.': 'Build local — atualizações desativadas.',
   };
   Object.assign(strings, overrides);
 

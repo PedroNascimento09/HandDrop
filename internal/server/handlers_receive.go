@@ -298,8 +298,6 @@ func (s *Server) handleReceivePreview(w http.ResponseWriter, r *http.Request) {
 // PC's arrivals list. It is localOnly, so only the PC that opened the QR can
 // finish the hand-off.
 func (s *Server) handleReceiveSave(w http.ResponseWriter, r *http.Request) {
-	s.tempMu.RLock()
-	defer s.tempMu.RUnlock()
 	id := path.Base(r.PathValue("id"))
 	var body struct {
 		Folder string `json:"folder"`
@@ -312,47 +310,85 @@ func (s *Server) handleReceiveSave(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	committed, placed, duplicates, abs, zip, errCode := s.commitReceive(id, body.Folder, body.Zip)
+	if errCode != "" {
+		status, message := receiveSaveError(errCode)
+		payload := map[string]any{"ok": false, "error": message}
+		if errCode == "already saved" {
+			payload["state"] = "done"
+		}
+		writeJSON(w, status, payload)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "state": receiveState(committed), "count": committed.Count,
+		"saved": placed, "duplicates": duplicates,
+		"folder": abs, "zip": zip, "received": s.receivedPayload(),
+	})
+}
+
+// receiveSaveError maps the short reasons commitReceive returns to the HTTP
+// status and the message the Save button has always shown.
+func receiveSaveError(code string) (int, string) {
+	switch code {
+	case "expired":
+		return http.StatusGone, "expired"
+	case "not ready":
+		return http.StatusConflict, "not ready"
+	case "already saved":
+		return http.StatusConflict, "already saved"
+	case "cannot use that folder":
+		return http.StatusBadRequest, "cannot use that folder"
+	default:
+		return http.StatusInternalServerError, "could not save"
+	}
+}
+
+// commitReceive is the single save path shared by the Save button and the
+// Auto-save switch. It holds the staging read lock and the receive lock for
+// the whole copy, so a sweep or a second click can never race the files.
+func (s *Server) commitReceive(id, folder string, zipOverride *bool) (committed inbox.Request, placedCount, duplicates int, abs string, zip bool, errCode string) {
+	s.tempMu.RLock()
+	defer s.tempMu.RUnlock()
+
 	s.receiveMu.Lock()
 	defer s.receiveMu.Unlock()
 
 	request, ok := s.inbox.Get(id)
 	if !ok {
-		writeJSON(w, http.StatusGone, map[string]any{"ok": false, "error": "expired"})
-		return
+		return inbox.Request{}, 0, 0, "", false, "expired"
 	}
 	if request.Committed {
-		writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "already saved", "state": "done"})
-		return
+		return inbox.Request{}, 0, 0, "", false, "already saved"
 	}
 	if !request.Used || request.Sending {
-		writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "not ready"})
-		return
+		return inbox.Request{}, 0, 0, "", false, "not ready"
 	}
 	// The PC may be copying a large batch to a slow or network folder. Keep
 	// the request alive for the duration of this save; a sweep must not delete
 	// the staged originals underneath placeReceived.
 	s.inbox.Lease(id)
 
-	folder := strings.TrimSpace(body.Folder)
+	folder = strings.TrimSpace(folder)
 	if folder == "" {
 		folder = request.Folder
 	}
 	if folder == "" {
 		folder = s.receiveFolder()
 	}
-	abs, err := filepath.Abs(folder)
+	var err error
+	abs, err = filepath.Abs(folder)
 	if err != nil || os.MkdirAll(abs, 0o700) != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "cannot use that folder"})
-		return
+		return inbox.Request{}, 0, 0, "", false, "cannot use that folder"
 	}
 	if info, err := os.Stat(abs); err != nil || !info.IsDir() {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "cannot use that folder"})
-		return
+		return inbox.Request{}, 0, 0, "", false, "cannot use that folder"
 	}
 
-	zip := request.Zip
-	if body.Zip != nil {
-		zip = *body.Zip
+	zip = request.Zip
+	if zipOverride != nil {
+		zip = *zipOverride
 	}
 
 	placed, cleanup, duplicates, placeErr := s.placeReceived(sessionFiles(request.Files), abs, zip, func(working []session.File) {
@@ -364,14 +400,12 @@ func (s *Server) handleReceiveSave(w http.ResponseWriter, r *http.Request) {
 	})
 	if placeErr != nil {
 		log.Printf("receive save: %v", placeErr)
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not save"})
-		return
+		return inbox.Request{}, 0, 0, "", false, "could not save"
 	}
 	if len(request.Files) > 0 && len(placed) == 0 && duplicates == 0 {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not save"})
-		return
+		return inbox.Request{}, 0, 0, "", false, "could not save"
 	}
-	committed, ok := s.inbox.Commit(id, inboxFiles(placed), request.Count)
+	committed, ok = s.inbox.Commit(id, inboxFiles(placed), request.Count)
 	if !ok {
 		// A ZIP is only an intermediate artifact until the request is marked
 		// committed. Never leave an orphan archive behind on a failed commit.
@@ -380,8 +414,7 @@ func (s *Server) handleReceiveSave(w http.ResponseWriter, r *http.Request) {
 				_ = os.Remove(file.Path)
 			}
 		}
-		writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "already saved"})
-		return
+		return inbox.Request{}, 0, 0, "", false, "already saved"
 	}
 	if len(placed) > 0 {
 		s.session.AddReceived(placed...)
@@ -395,12 +428,27 @@ func (s *Server) handleReceiveSave(w http.ResponseWriter, r *http.Request) {
 	if err := s.saveReceivePreference(abs, zip); err != nil {
 		log.Printf("receive preference: %v", err)
 	}
+	return committed, len(placed), duplicates, abs, zip, ""
+}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok": true, "state": receiveState(committed), "count": committed.Count,
-		"saved": len(placed), "duplicates": duplicates,
-		"folder": abs, "zip": zip, "received": s.receivedPayload(),
-	})
+// autoSaveReceive saves a finished phone batch without waiting for Save when
+// the PC turned Auto-save on. It runs off the phone request so a big copy
+// does not hold the response open; a failure leaves the batch pending, so the
+// Save card and every staged byte are still there.
+func (s *Server) autoSaveReceive(id string) {
+	if !s.autoSave.Load() {
+		return
+	}
+	request, ok := s.inbox.Get(id)
+	if !ok || !request.Used || request.Committed || request.Sending {
+		return
+	}
+	committed, placed, _, abs, _, errCode := s.commitReceive(id, "", nil)
+	if errCode != "" {
+		log.Printf("auto-save %s: %s", path.Base(id), errCode)
+		return
+	}
+	log.Printf("auto-save %s: %d files into %s", committed.ID, placed, abs)
 }
 
 func sessionFiles(files []inbox.File) []session.File {
@@ -674,6 +722,8 @@ func (s *Server) handleReceiveSend(w http.ResponseWriter, r *http.Request) {
 		finished, ok := s.inbox.Finish(id, files, count)
 		if !ok {
 			_ = os.RemoveAll(stage)
+		} else {
+			go s.autoSaveReceive(id)
 		}
 		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{
 			"ok":        false,
@@ -703,6 +753,7 @@ func (s *Server) handleReceiveSend(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusGone, map[string]any{"ok": false, "error": "expired"})
 		return
 	}
+	go s.autoSaveReceive(id)
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":        true,
@@ -727,4 +778,9 @@ func (s *Server) sweep() {
 		removeStaged(request)
 		_ = os.RemoveAll(s.stagingDir(request.ID))
 	}
+	// Abandoned chunked uploads must not wait for another chunk from the
+	// same phone to be cleaned: state and window polls run this sweep.
+	s.resumeMu.Lock()
+	s.sweepResume(time.Now())
+	s.resumeMu.Unlock()
 }

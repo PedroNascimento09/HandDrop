@@ -30,6 +30,7 @@ import (
 
 	"github.com/PedroNascimento09/handdrop/internal/brand"
 	"github.com/PedroNascimento09/handdrop/internal/hotkey"
+	"github.com/PedroNascimento09/handdrop/internal/localhttp"
 	"github.com/PedroNascimento09/handdrop/internal/qr"
 	"github.com/PedroNascimento09/handdrop/internal/storage"
 )
@@ -926,7 +927,7 @@ func openReceivedFolder() {
 	if err != nil {
 		return
 	}
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := localhttp.Client(5 * time.Second)
 	response, err := client.Do(request)
 	if err != nil {
 		notify("HandDrop", "Could not open the received folder.")
@@ -1245,7 +1246,7 @@ func createDrop(photos []clipPhoto) (dropReply, error) {
 	}
 	request.Header.Set("Content-Type", writer.FormDataContentType())
 
-	client := &http.Client{Timeout: 60 * time.Second}
+	client := localhttp.Client(60 * time.Second)
 	response, err := client.Do(request)
 	if err != nil {
 		pipeReader.Close()
@@ -1284,7 +1285,7 @@ func discardDrop(id string) {
 	if err != nil {
 		return
 	}
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := localhttp.Client(5 * time.Second)
 	response, err := client.Do(request)
 	if err != nil {
 		return
@@ -1615,7 +1616,7 @@ func pollPhoneInbox() {
 	}
 	defer phonePollMu.Unlock()
 
-	client := &http.Client{Timeout: 4 * time.Second}
+	client := localhttp.Client(4 * time.Second)
 	response, err := client.Get(loopbackURL() + "/api/phone/inbox")
 	if err != nil {
 		return
@@ -1661,7 +1662,7 @@ func createReceive() (receiveReply, error) {
 		return receiveReply{}, err
 	}
 
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := localhttp.Client(10 * time.Second)
 	response, err := client.Do(request)
 	if err != nil {
 		return receiveReply{}, err
@@ -1779,7 +1780,7 @@ func receiveArrived(files []string, count int) {
 }
 
 func fetchReceive(id string) (receiveStatus, error) {
-	client := &http.Client{Timeout: 4 * time.Second}
+	client := localhttp.Client(4 * time.Second)
 	response, err := client.Get(loopbackURL() + "/api/receive/" + url.PathEscape(id))
 	if err != nil {
 		return receiveStatus{}, err
@@ -1867,7 +1868,7 @@ func cancelReceive(id string) {
 	if err != nil {
 		return
 	}
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := localhttp.Client(5 * time.Second)
 	response, err := client.Do(request)
 	if err != nil {
 		return
@@ -1883,7 +1884,7 @@ func saveReceive(id string) error {
 	if err != nil {
 		return err
 	}
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := localhttp.Client(10 * time.Second)
 	response, err := client.Do(request)
 	if err != nil {
 		return err

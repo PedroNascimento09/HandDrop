@@ -3,14 +3,17 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"net/url"
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -21,24 +24,33 @@ import (
 	"github.com/PedroNascimento09/handdrop/internal/qr"
 	"github.com/PedroNascimento09/handdrop/internal/session"
 	"github.com/PedroNascimento09/handdrop/internal/storage"
+	"github.com/PedroNascimento09/handdrop/internal/version"
 )
 
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		SecurityMode  *bool   `json:"security_mode"`
-		ReceiveZip    *bool   `json:"receive_zip"`
-		Pin           *string `json:"pin"`
-		Hotkey        *string `json:"hotkey"`
-		ReceiveHotkey *string `json:"receive_hotkey"`
-		Theme         *string `json:"theme"`
-		LastPane      *string `json:"last_pane"`
-		Paused        *bool   `json:"paused"`
-		Onboarded     *bool   `json:"onboarded"`
-		DeviceName    *string `json:"device_name"`
-		WindowWidth   *int    `json:"window_width"`
-		WindowHeight  *int    `json:"window_height"`
-		WindowX       *int    `json:"window_x"`
-		WindowY       *int    `json:"window_y"`
+		SecurityMode     *bool   `json:"security_mode"`
+		ReceiveZip       *bool   `json:"receive_zip"`
+		AutoSave         *bool   `json:"auto_save"`
+		HTTPS            *bool   `json:"https"`
+		CheckUpdates     *bool   `json:"check_updates"`
+		StartWithWindows *bool   `json:"start_with_windows"`
+		CloseToTray      *bool   `json:"close_to_tray"`
+		ContextMenu      *bool   `json:"context_menu"`
+		Pin              *string `json:"pin"`
+		Hotkey           *string `json:"hotkey"`
+		ReceiveHotkey    *string `json:"receive_hotkey"`
+		Theme            *string `json:"theme"`
+		LastPane         *string `json:"last_pane"`
+		Paused           *bool   `json:"paused"`
+		Onboarded        *bool   `json:"onboarded"`
+		DeviceName       *string `json:"device_name"`
+		WindowWidth      *int    `json:"window_width"`
+		WindowHeight     *int    `json:"window_height"`
+		WindowX          *int    `json:"window_x"`
+		WindowY          *int    `json:"window_y"`
+		PhoneID          *string `json:"phone_id"`
+		PhoneFolder      *string `json:"phone_folder"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid body"})
@@ -144,6 +156,36 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A linked phone's own folder is checked before saving, like the receive
+	// folder: it must be a directory HandDrop can create and read. An empty
+	// folder clears the choice, so the phone saves to the default again.
+	phoneID := ""
+	phoneFolder := ""
+	if body.PhoneID != nil && body.PhoneFolder != nil {
+		phoneID = strings.TrimSpace(*body.PhoneID)
+		if phoneID == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "choose a phone first"})
+			return
+		}
+		raw := strings.TrimSpace(*body.PhoneFolder)
+		if raw != "" {
+			abs, err := filepath.Abs(raw)
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "cannot use that folder"})
+				return
+			}
+			if err := os.MkdirAll(abs, 0o700); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "cannot use that folder"})
+				return
+			}
+			if info, err := os.Stat(abs); err != nil || !info.IsDir() {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "cannot use that folder"})
+				return
+			}
+			phoneFolder = abs
+		}
+	}
+
 	// Try the native registration before persisting anything. If the keys are
 	// already owned by another app, the drawer keeps the old values instead of
 	// promising a shortcut that will not work.
@@ -156,6 +198,33 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Same rule for the sign-in entry: write it before saving, so a refused
+	// registry write leaves the switch where it was.
+	s.cfgMu.RLock()
+	startupChanged := body.StartWithWindows != nil && *body.StartWithWindows != s.cfg.StartWithWindows
+	s.cfgMu.RUnlock()
+	if startupChanged {
+		if err := s.syncStartup(*body.StartWithWindows); err != nil {
+			writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+	}
+
+	// Same rule for the Explorer right-click entry. A failed write rolls the
+	// first switch back too, so the config never disagrees with the registry.
+	s.cfgMu.RLock()
+	contextMenuChanged := body.ContextMenu != nil && *body.ContextMenu != s.cfg.ContextMenu
+	s.cfgMu.RUnlock()
+	if contextMenuChanged {
+		if err := s.syncContextMenu(*body.ContextMenu); err != nil {
+			if startupChanged {
+				_ = s.syncStartup(!*body.StartWithWindows)
+			}
+			writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+	}
+
 	s.cfgMu.Lock()
 	next := s.cfg
 	pauseChanged := body.Paused != nil && next.Paused != *body.Paused
@@ -164,6 +233,38 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.ReceiveZip != nil {
 		next.ReceiveZip = *body.ReceiveZip
+	}
+	if body.AutoSave != nil {
+		next.AutoSave = *body.AutoSave
+	}
+	if body.HTTPS != nil {
+		next.HTTPS = *body.HTTPS
+	}
+	if body.CheckUpdates != nil {
+		next.DisableUpdateCheck = !*body.CheckUpdates
+	}
+	if body.StartWithWindows != nil {
+		next.StartWithWindows = *body.StartWithWindows
+	}
+	if body.CloseToTray != nil {
+		next.CloseToTray = *body.CloseToTray
+	}
+	if body.ContextMenu != nil {
+		next.ContextMenu = *body.ContextMenu
+	}
+	if body.PhoneID != nil && body.PhoneFolder != nil {
+		// Copy the map before changing it: if Save fails, the running config
+		// must keep the folders it already had.
+		folders := make(map[string]string, len(next.PhoneFolders)+1)
+		for id, folder := range next.PhoneFolders {
+			folders[id] = folder
+		}
+		if phoneFolder == "" {
+			delete(folders, phoneID)
+		} else {
+			folders[phoneID] = phoneFolder
+		}
+		next.PhoneFolders = folders
 	}
 	if body.Pin != nil {
 		next.SecurityPIN = ""
@@ -213,6 +314,9 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		s.security.Store(next.SecurityMode)
 		s.receiveZip.Store(next.ReceiveZip)
+		s.autoSave.Store(next.AutoSave)
+		s.https.Store(next.HTTPS)
+		s.updateCheck.Store(!next.DisableUpdateCheck)
 		if body.DeviceName != nil {
 			// The new name is live for phone pages, PC offers and the
 			// HandDrop-only lookup other PCs use; mDNS never carries it.
@@ -237,21 +341,38 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 			// back so a restart does not silently disagree with the window.
 			_ = s.updateHotkeys(currentSend, currentReceive)
 		}
+		if startupChanged {
+			_ = s.syncStartup(!*body.StartWithWindows)
+		}
+		if contextMenuChanged {
+			_ = s.syncContextMenu(!*body.ContextMenu)
+		}
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not save settings"})
 		return
 	}
+	if body.CheckUpdates != nil && *body.CheckUpdates {
+		// Asking for update checks by hand that are on means one now, not
+		// after the next timer tick.
+		go s.refreshUpdate(context.Background())
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":             true,
-		"security_mode":  s.security.Load(),
-		"receive_zip":    s.receiveZip.Load(),
-		"pin_set":        s.pinSet(),
-		"hotkey":         send,
-		"receive_hotkey": receive,
-		"theme":          next.Theme,
-		"last_pane":      next.LastPane,
-		"paused":         next.Paused,
-		"pc":             s.session.Name(),
-		"device_name":    next.DeviceName,
+		"ok":                 true,
+		"security_mode":      s.security.Load(),
+		"receive_zip":        s.receiveZip.Load(),
+		"auto_save":          s.autoSave.Load(),
+		"https":              s.https.Load(),
+		"check_updates":      s.updateCheck.Load(),
+		"start_with_windows": next.StartWithWindows,
+		"close_to_tray":      next.CloseToTray,
+		"context_menu":       next.ContextMenu,
+		"pin_set":            s.pinSet(),
+		"hotkey":             send,
+		"receive_hotkey":     receive,
+		"theme":              next.Theme,
+		"last_pane":          next.LastPane,
+		"paused":             next.Paused,
+		"pc":                 s.session.Name(),
+		"device_name":        next.DeviceName,
 	})
 }
 
@@ -381,6 +502,10 @@ func (s *Server) handleFolderPick(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Initial string `json:"initial"`
 		Path    string `json:"path"`
+		// Save is nil for the Settings destination button, which remembers
+		// the pick as the next default. A per-phone folder passes false so
+		// picking a folder for one phone leaves the default alone.
+		Save *bool `json:"save"`
 	}
 	if r.Body != nil && r.ContentLength != 0 {
 		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048)).Decode(&body)
@@ -412,9 +537,11 @@ func (s *Server) handleFolderPick(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "cannot use that folder"})
 		return
 	}
-	if err := s.saveReceivePreference(abs, s.receiveZip.Load()); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not remember that folder"})
-		return
+	if body.Save == nil || *body.Save {
+		if err := s.saveReceivePreference(abs, s.receiveZip.Load()); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not remember that folder"})
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "folder": abs})
 }
@@ -424,7 +551,7 @@ func (s *Server) handleForget(w http.ResponseWriter, r *http.Request) {
 		s.trust.Revoke(cookie.Value)
 	}
 
-	http.SetCookie(w, &http.Cookie{
+	s.putCookie(w, &http.Cookie{
 		Name:     deviceCookie,
 		Value:    "",
 		Path:     "/",
@@ -583,39 +710,51 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	lastPane := s.cfg.LastPane
 	paused := s.cfg.Paused
 	onboarded := s.cfg.Onboarded
+	startWithWindows := s.cfg.StartWithWindows
+	closeToTray := s.cfg.CloseToTray
+	contextMenu := s.cfg.ContextMenu
 	s.cfgMu.RUnlock()
 
 	payload := map[string]any{
-		"ok":             true,
-		"pc":             s.session.Name(),
-		"pin_set":        s.pinSet(),
-		"address":        s.base(),
-		"url":            s.shareURL(),
-		"drop":           s.dropStatePayload(),
-		"shared":         s.sharedPayload(),
-		"received":       s.receivedPayload(),
-		"expiresAt":      s.session.ExpiresAt(),
-		"version":        Version,
-		"folder":         s.store.Root(),
-		"receive_folder": s.receiveFolder(),
-		"trusted":        s.trust.Count(),
-		"hotkey":         hotkey,
-		"receive_hotkey": receiveHotkey,
-		"theme":          theme,
-		"language":       language,
-		"last_pane":      lastPane,
-		"paused":         paused,
-		"onboarded":      onboarded,
-		"pairs":          s.pairsPayload(),
-		"security_mode":  s.security.Load(),
-		"receive_zip":    s.receiveZip.Load(),
-		"max_files":      config.MaxBatchFiles,
-		"max_bytes":      int64(maxUpload),
-		"log_file":       applog.Path(),
-		"discovery_note": s.discoveryStatus(),
-		"hotspot":        s.hotspotSnapshot(),
-		"update":         s.updateSnapshot(),
-		"beam":           s.beamPayload(),
+		"ok":                 true,
+		"pc":                 s.session.Name(),
+		"pin_set":            s.pinSet(),
+		"address":            s.base(),
+		"url":                s.shareURL(),
+		"drop":               s.dropStatePayload(),
+		"shared":             s.sharedPayload(),
+		"received":           s.receivedPayload(),
+		"expiresAt":          s.session.ExpiresAt(),
+		"version":            Version,
+		"local_build":        version.IsLocal(),
+		"folder":             s.store.Root(),
+		"receive_folder":     s.receiveFolder(),
+		"trusted":            s.trust.Count(),
+		"hotkey":             hotkey,
+		"receive_hotkey":     receiveHotkey,
+		"theme":              theme,
+		"language":           language,
+		"last_pane":          lastPane,
+		"paused":             paused,
+		"onboarded":          onboarded,
+		"pairs":              s.pairsPayload(),
+		"security_mode":      s.security.Load(),
+		"receive_zip":        s.receiveZip.Load(),
+		"auto_save":          s.autoSave.Load(),
+		"https":              s.https.Load(),
+		"https_active":       s.httpsActive.Load(),
+		"check_updates":      s.updateCheck.Load(),
+		"start_with_windows": startWithWindows,
+		"close_to_tray":      closeToTray,
+		"context_menu":       contextMenu,
+		"phone_folders":      s.phoneFoldersPayload(),
+		"max_files":          config.MaxBatchFiles,
+		"max_bytes":          int64(maxUpload),
+		"log_file":           applog.Path(),
+		"discovery_note":     s.discoveryStatus(),
+		"hotspot":            s.hotspotSnapshot(),
+		"update":             s.updateSnapshot(),
+		"beam":               s.beamPayload(),
 	}
 	writeJSONETag(w, r, http.StatusOK, payload)
 }
@@ -628,6 +767,56 @@ func (s *Server) handleKeepAlive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "expiresAt": s.session.ExpiresAt()})
+}
+
+// handleDiagnosticsReport is the plain-text report behind the window's Copy
+// diagnostics action. It is meant to be pasted into a public issue, so it
+// carries only the build, the switches and health counters: no file names,
+// paths, device ids or addresses.
+func (s *Server) handleDiagnosticsReport(w http.ResponseWriter, r *http.Request) {
+	s.cfgMu.RLock()
+	bindLAN := s.cfg.BindLAN
+	port := s.cfg.Port
+	startWithWindows := s.cfg.StartWithWindows
+	closeToTray := s.cfg.CloseToTray
+	contextMenu := s.cfg.ContextMenu
+	s.cfgMu.RUnlock()
+	previews := storage.PreviewStats{}
+	if s.store != nil {
+		previews = s.store.PreviewStats()
+	}
+	hotspot := s.hotspotSnapshot()
+
+	var b strings.Builder
+	b.WriteString("HandDrop diagnostics\n")
+	fmt.Fprintf(&b, "version: %s\n", Version)
+	fmt.Fprintf(&b, "local_build: %t\n", version.IsLocal())
+	fmt.Fprintf(&b, "platform: %s/%s\n", runtime.GOOS, runtime.GOARCH)
+	fmt.Fprintf(&b, "port: %d\n", port)
+	fmt.Fprintf(&b, "bind_lan: %t\n", bindLAN)
+	fmt.Fprintf(&b, "https: %t\n", s.https.Load())
+	fmt.Fprintf(&b, "https_active: %t\n", s.httpsActive.Load())
+	fmt.Fprintf(&b, "security_mode: %t\n", s.security.Load())
+	fmt.Fprintf(&b, "receive_zip: %t\n", s.receiveZip.Load())
+	fmt.Fprintf(&b, "auto_save: %t\n", s.autoSave.Load())
+	fmt.Fprintf(&b, "check_updates: %t\n", s.updateCheck.Load())
+	fmt.Fprintf(&b, "start_with_windows: %t\n", startWithWindows)
+	fmt.Fprintf(&b, "close_to_tray: %t\n", closeToTray)
+	fmt.Fprintf(&b, "context_menu: %t\n", contextMenu)
+	fmt.Fprintf(&b, "hotspot_available: %t\n", hotspot.Available)
+	fmt.Fprintf(&b, "hotspot_state: %s\n", hotspot.State)
+	fmt.Fprintf(&b, "received_files: %d\n", len(s.session.Received()))
+	fmt.Fprintf(&b, "paired_phones: %d\n", len(s.pairsPayload()))
+	fmt.Fprintf(&b, "trusted_devices: %d\n", s.trust.Count())
+	fmt.Fprintf(&b, "previews_queued: %d\n", previews.High+previews.Low)
+	fmt.Fprintf(&b, "previews_active: %d\n", previews.Active)
+	fmt.Fprintf(&b, "previews_tiles_built: %d\n", previews.TilesBuilt)
+	fmt.Fprintf(&b, "previews_cache_hits: %d\n", previews.CacheHits)
+	fmt.Fprintf(&b, "previews_failures: %d\n", previews.Failures)
+
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write([]byte(b.String()))
 }
 
 func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {

@@ -26,6 +26,11 @@
   </developer>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.6" date="2026-12-24">
+      <description>
+        <p>One universal Windows installer for Intel/AMD and ARM64, in-app updates that download and restart into the new build, text and links from the window, history export and cleanup, per-phone folders, a redesigned Settings page with keyboard focus, and faster transfers.</p>
+      </description>
+    </release>
     <release version="0.1.5" date="2026-12-15">
       <description>
         <p>PC to PC: drop files, click the other PC — even across different Wi-Fi networks with Beam link. Several PCs at once, folders that keep their shape, and a video preview for what arrives.</p>

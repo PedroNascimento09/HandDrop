@@ -13,20 +13,23 @@ skip the QR.
 ## What you need
 
 - iPhone and PC on the same WiFi.
-- The PC running `./handdrop -lan` (the shortcut uses
-  `handdrop.local:8778`; the iPhone resolves it over mDNS, so it keeps working
-  when the router changes the PC's IP).
-- A six-digit Access PIN chosen in **Settings → Security mode** on the PC.
-  The PIN is never displayed; ask the owner or set it yourself. Security mode
-  itself does **not** need to be on for this shortcut.
+- The PC running HandDrop (the Windows app, or `./handdrop -lan` on macOS and
+  Linux).
+- The PC's LAN address and port. Run `handdrop status` (the **LAN address**
+  line) or `handdrop doctor` on the PC; the default port is 8778. If the router
+  gives the PC a new address later, edit the URL in the shortcut.
+- A six-digit Access PIN saved in **Settings → Security** on the PC with
+  **Save PIN**. Keep the **Security mode** switch off: the shortcut sends the
+  PIN in the `X-Pin` header, and that door is closed while Security mode is on.
 
 ## Six-step recipe (Shortcuts app, free on iOS)
 
 1. Open **Shortcuts** → **+** → **Add Action**.
 2. Search for **Get Contents of URL** and add it.
 3. Tap the action → **Show More** → method **POST**.
-4. In URL enter `http://handdrop.local:8778/api/upload`.
-5. Under **Headers** add `X-Pin: 123456` (replace with your chosen Access PIN)
+4. In URL enter `http://192.168.1.99:8778/api/upload`, replacing the address
+   and port with the ones `handdrop status` shows for your PC.
+5. Under **Headers** add `X-Pin: 123456` (your saved Access PIN; placeholder)
    and `X-Filename: photo.jpg`.
 6. Under **Request Body** choose **Shortcut Input**, then save the shortcut as
    **Send to the PC**.
@@ -41,6 +44,9 @@ the configured destination folder, by default
   mode is off**. When Security mode is on, the server requires a trusted
   browser cookie, and an `X-Pin` header alone is intentionally not enough:
   use the QR flow or pair the browser through `/phone`.
+- The shortcut uses the PC's LAN address, not a fixed hostname: HandDrop
+  announces a neutral mDNS instance for discovery between HandDrop apps, not
+  a `handdrop.local` name. Update the URL if the router changes the address.
 - The Access PIN can be changed or a reset can invalidate a previous value.
   If the shortcut starts returning 401, update the `X-Pin` header.
 - Without HTTPS, iOS does not expose the shortcut everywhere as a system share

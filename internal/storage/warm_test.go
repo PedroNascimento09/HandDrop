@@ -45,7 +45,7 @@ func writeWarmHEIC(t *testing.T, dir, name string) string {
 	return path
 }
 
-func TestWarmTilesBuildsThePreviewInTheBackground(t *testing.T) {
+func TestWarmTilesBuildsTheTileInTheBackground(t *testing.T) {
 	store := newStore(t, nil)
 	store.SetPreviewDir(filepath.Join(store.Root(), "previews"))
 	path := writeWarmPNG(t, store.Root(), "IMG_1.png", 64)
@@ -54,23 +54,30 @@ func TestWarmTilesBuildsThePreviewInTheBackground(t *testing.T) {
 	store.WarmTiles([]string{path, "notes.txt", ""})
 	store.prewarm.waitIdle()
 
-	// The queue itself must have written the cache, not a later on-demand
-	// call, so inspect the directory before asking for the preview.
+	// The queue writes only the small tile; the big preview waits until the
+	// photo is opened, so a batch of photos stays light.
 	entries, err := os.ReadDir(filepath.Join(store.Root(), "previews"))
 	if err != nil {
 		t.Fatalf("preview dir: %v", err)
 	}
-	if len(entries) < 2 {
-		t.Fatalf("the queue wrote %d cache files, want a preview and a tile", len(entries))
-	}
-	if _, _, ok := store.PreviewFor(path); !ok {
-		t.Fatal("the queued preview was not built")
+	if len(entries) != 1 {
+		t.Fatalf("the queue wrote %d cache files, want only the tile", len(entries))
 	}
 	if _, _, ok := store.TileFor(path); !ok {
 		t.Fatal("the queued tile was not built")
 	}
 	if got := store.tileCacheHits.Load(); got == 0 {
 		t.Fatal("the warmed tile was decoded again instead of served from the cache")
+	}
+	previewPath, ok := cachePath(filepath.Join(store.Root(), "previews"), previewRevision, path, ".jpg")
+	if !ok {
+		t.Fatal("preview cache path was not resolved")
+	}
+	if _, err := os.Stat(previewPath); !os.IsNotExist(err) {
+		t.Fatalf("warming wrote the large preview before anyone opened the photo: %v", err)
+	}
+	if _, _, ok := store.PreviewFor(path); !ok {
+		t.Fatal("the preview was not built on demand")
 	}
 	if queued, active, closed := store.prewarm.stats(); queued != 0 || active != 0 || closed {
 		t.Fatalf("queue left over: queued=%d active=%d closed=%v", queued, active, closed)
@@ -85,8 +92,8 @@ func TestWarmTilesFirstBuildsTheVisibleRow(t *testing.T) {
 	store.WarmTilesFirst([]string{path})
 	store.prewarm.waitIdle()
 
-	if _, _, ok := store.PreviewFor(path); !ok {
-		t.Fatal("a promoted row was never built")
+	if _, _, ok := store.TileFor(path); !ok {
+		t.Fatal("a promoted row's tile was never built")
 	}
 }
 

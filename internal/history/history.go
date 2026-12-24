@@ -95,28 +95,136 @@ func (s *Store) Add(entries []Entry) error {
 	return writeErr
 }
 
+// Remove forgets every entry recorded for one path. The file on disk is not
+// touched: history remembers what arrived, it is not a file manager.
+func (s *Store) Remove(path string) (int, error) {
+	if path == "" {
+		return 0, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	entries, err := s.loadLocked()
+	if err != nil {
+		return 0, err
+	}
+	kept := make([]Entry, 0, len(entries))
+	for _, entry := range entries {
+		if entry.Path != path {
+			kept = append(kept, entry)
+		}
+	}
+	removed := len(entries) - len(kept)
+	if removed == 0 {
+		return 0, nil
+	}
+	if err := s.rewriteLocked(kept); err != nil {
+		return 0, err
+	}
+	return removed, nil
+}
+
+// Clear forgets the whole list. Files already saved stay where they are.
+func (s *Store) Clear() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.kept = nil
+	if s.path == "" {
+		return nil
+	}
+	if err := os.Remove(s.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// loadLocked returns the entries in the order they were recorded, oldest
+// first. A line cut short by a crash is ignored instead of discarding the
+// whole history.
+func (s *Store) loadLocked() ([]Entry, error) {
+	entries := append([]Entry(nil), s.kept...)
+	if s.path == "" {
+		return entries, nil
+	}
+	raw, err := os.ReadFile(s.path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return entries, nil
+		}
+		return nil, err
+	}
+	for _, line := range splitLines(raw) {
+		var entry Entry
+		if err := json.Unmarshal(line, &entry); err != nil || entry.Path == "" {
+			continue
+		}
+		entries = append(entries, entry)
+	}
+	return entries, nil
+}
+
+// rewriteLocked replaces the history file with the given entries, oldest
+// first. It writes a sibling temporary file and renames it over the list, so
+// a crash halfway through never leaves half a history behind.
+func (s *Store) rewriteLocked(entries []Entry) error {
+	if s.path == "" {
+		s.kept = entries
+		return nil
+	}
+	if len(entries) == 0 {
+		if err := os.Remove(s.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	dir := filepath.Dir(s.path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, "history-*.tmp")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	cleanup := func() {
+		tmp.Close()
+		os.Remove(name)
+	}
+	for _, entry := range entries {
+		line, err := json.Marshal(entry)
+		if err != nil {
+			cleanup()
+			return err
+		}
+		if _, err := tmp.Write(append(line, '\n')); err != nil {
+			cleanup()
+			return err
+		}
+	}
+	if err := tmp.Sync(); err != nil {
+		cleanup()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(name)
+		return err
+	}
+	if err := os.Rename(name, s.path); err != nil {
+		os.Remove(name)
+		return err
+	}
+	return nil
+}
+
 // List returns the newest entries first. A line cut short by a crash is
 // ignored instead of discarding the whole history.
 func (s *Store) List() ([]Entry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	entries := append([]Entry(nil), s.kept...)
-	if s.path != "" {
-		raw, err := os.ReadFile(s.path)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				return newestFirst(entries), nil
-			}
-			return nil, err
-		}
-		for _, line := range splitLines(raw) {
-			var entry Entry
-			if err := json.Unmarshal(line, &entry); err != nil || entry.Path == "" {
-				continue
-			}
-			entries = append(entries, entry)
-		}
+	entries, err := s.loadLocked()
+	if err != nil {
+		return nil, err
 	}
 	entries = newestFirst(entries)
 	if len(entries) > s.limit {

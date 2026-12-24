@@ -6,6 +6,8 @@ import (
 	"strings"
 	"syscall"
 	"unsafe"
+
+	"github.com/PedroNascimento09/handdrop/internal/config"
 )
 
 // The window has no native caption. The masthead is the caption: its spare
@@ -94,7 +96,7 @@ func (w *Window) nonClientHit(lParam uintptr) uintptr {
 	// must stay buttons, so they answer as client pixels before the caption.
 	if p.y < devicePixels(56, zoom) {
 		switch id := w.hotspotAt(p.x, p.y); {
-		case strings.HasPrefix(id, "win:"), strings.HasPrefix(id, "theme:"):
+		case strings.HasPrefix(id, "win:"), strings.HasPrefix(id, "theme:"), strings.HasPrefix(id, "lang:"):
 			return htClient
 		}
 		return htCaption
@@ -172,17 +174,22 @@ func (w *Window) windowControls(hdc uintptr, width int32) int32 {
 	return left
 }
 
-// brandChrome draws the quiet version label, the theme switch and the window
-// controls in one place, so their spacing cannot drift apart. The version is
-// type, not a chip: it should be available without becoming a second status
-// light beside the window buttons.
-func (w *Window) brandChrome(hdc uintptr, width int32, state snapshot) {
+// brandChrome draws the language chip, the quiet version label, the theme
+// switch and the window controls in one place, so their spacing cannot drift
+// apart. The version is type, not a chip: it should be available without
+// becoming a second status light beside the window buttons. The language is
+// the one preference that belongs here: a small rectangle beside the version
+// opens the list, so changing language never needs a trip to Settings.
+func (w *Window) brandChrome(hdc uintptr, width int32, state snapshot, langOpen bool) {
 	controlsLeft := w.windowControls(hdc, width)
 	themeLeft := w.themeSwitch(hdc, state, controlsLeft-10)
 	if state.Version == "" {
 		return
 	}
 	label := "v" + state.Version
+	if state.LocalBuild {
+		label += " · " + translateUI("Local build")
+	}
 	wide := textWidth(hdc, label, w.fonts.mono)
 	box := rect{themeLeft - 14 - wide, 15, themeLeft - 14, 43}
 	if box.left <= 32+430 {
@@ -200,6 +207,132 @@ func (w *Window) brandChrome(hdc uintptr, width int32, state snapshot) {
 		// The dot is the notification; the version is the door to the card
 		// that explains it, without a permanent banner anywhere.
 		w.hit("settings:update", box)
+	}
+	if chip, ok := w.languageChipBox(hdc, box.left, state); ok {
+		w.languageChip(hdc, chip, state.Language, langOpen)
+	}
+}
+
+// languageCode is the language the window is showing. An empty saved choice
+// means "follow the phone", so the window's own resolved locale answers.
+func languageCode(saved string) string {
+	if saved != "" {
+		return saved
+	}
+	return uiLanguage()
+}
+
+// languageChipBox places the language rectangle to the left of the version
+// label. ok is false when the masthead is too narrow for both.
+func (w *Window) languageChipBox(hdc uintptr, versionLeft int32, state snapshot) (rect, bool) {
+	name := uiLanguageName(languageCode(state.Language))
+	wide := textWidth(hdc, name, w.fonts.smallBold) + 33
+	box := rect{versionLeft - 18 - wide, 16, versionLeft - 18, 42}
+	if box.left <= 32+300 {
+		return rect{}, false
+	}
+	return box, true
+}
+
+// languageChipAt finds the chip's rectangle from the frame width alone, so the
+// open menu can hang directly under it after the masthead has been painted.
+func (w *Window) languageChipAt(hdc uintptr, width int32, state snapshot) (rect, bool) {
+	if state.Version == "" {
+		return rect{}, false
+	}
+	controlsLeft := width - 28 - chromeButtonW*3
+	themeLeft := controlsLeft - 10 - 32
+	wide := textWidth(hdc, "v"+state.Version, w.fonts.mono)
+	versionLeft := themeLeft - 14 - wide
+	if versionLeft <= 32+430 {
+		return rect{}, false
+	}
+	return w.languageChipBox(hdc, versionLeft, state)
+}
+
+// languageChip is the small bordered rectangle in the masthead. It shows the
+// language's own name so it needs no translation, with a chevron that promises
+// a list rather than a cycle.
+func (w *Window) languageChip(hdc uintptr, box rect, saved string, open bool) {
+	name := uiLanguageName(languageCode(saved))
+	fillColor, borderColor, textColor := paper2, ruleStrong, ink
+	if w.hover == "lang:menu" || open {
+		fillColor, borderColor, textColor = accentWash, accent, accent
+	}
+	panel(hdc, box, fillColor, borderColor, 8)
+	nameWide := textWidth(hdc, name, w.fonts.smallBold)
+	drawText(hdc, name, rect{box.left + 10, box.top, box.left + 10 + nameWide + 1, box.bottom},
+		w.fonts.smallBold, textColor, dtSingleLine|dtVCenter|dtNoPrefix)
+	ax := box.right - 15
+	ay := (box.top+box.bottom)/2 - 1
+	for i := int32(0); i < 4; i++ {
+		fill(hdc, rect{ax - 4 + i, ay - 2 + i, ax + 4 - i, ay - 1 + i}, textColor)
+	}
+	w.hit("lang:menu", box)
+}
+
+// languageMenu is the list that drops under the chip: every shipped language
+// by its own name, with the current one ticked. Each row is one hotspot, and
+// the click handler closes and switches in the same frame.
+func (w *Window) languageMenu(hdc uintptr, width, height int32, state snapshot, focus int) {
+	chip, ok := w.languageChipAt(hdc, width, state)
+	if !ok {
+		return
+	}
+	codes := config.LanguageCodes
+	active := languageCode(state.Language)
+	const rowH, padX = int32(30), int32(12)
+	widest := int32(0)
+	for _, code := range codes {
+		if wide := textWidth(hdc, uiLanguageName(code), w.fonts.bodyBold); wide > widest {
+			widest = wide
+		}
+	}
+	boxW := widest + 76
+	boxH := int32(len(codes))*rowH + 12
+	right := chip.right
+	if right > width-32 {
+		right = width - 32
+	}
+	left := right - boxW
+	if left < 32 {
+		left = 32
+		right = left + boxW
+	}
+	top := int32(50)
+	if top+boxH > height-24 {
+		top = height - 24 - boxH
+	}
+	if top < 8 {
+		top = 8
+	}
+	box := rect{left, top, right, top + boxH}
+	panel(hdc, box, paper2, accentSoft, 12)
+	y := top + 6
+	for index, code := range codes {
+		row := rect{box.left + 6, y, box.right - 6, y + rowH - 2}
+		id := "lang:" + code
+		name := uiLanguageName(code)
+		labelBox := rect{row.left + 30, row.top, row.right - padX, row.bottom}
+		switch {
+		case code == active:
+			panel(hdc, row, accentWash, accentWash, 8)
+			drawTick(hdc, rect{row.left + 8, row.top + 9, row.left + 24, row.top + 23}, accent,
+				max32(1, devicePixels(2, gdiZoom)))
+			drawText(hdc, name, labelBox, w.fonts.bodyBold, accent, dtSingleLine|dtVCenter|dtNoPrefix)
+		case index == focus:
+			// Keyboard highlight: a ring in the accent, so the pointer and the
+			// arrow keys share one list.
+			panel(hdc, row, accentWash, accent, 8)
+			drawText(hdc, name, labelBox, w.fonts.body, ink, dtSingleLine|dtVCenter|dtNoPrefix)
+		default:
+			if w.hover == id {
+				panel(hdc, row, paper3, paper3, 8)
+			}
+			drawText(hdc, name, labelBox, w.fonts.body, ink, dtSingleLine|dtVCenter|dtNoPrefix)
+		}
+		w.hit(id, row)
+		y += rowH
 	}
 }
 

@@ -29,9 +29,23 @@
       <h1>Received files</h1>
       <p class="sub">Everything HandDrop received, read from disk — it is still here after a restart.</p>
     </div>
-    <button class="ghost" id="refresh" type="button">Refresh</button>
+    <div class="headActions">
+      <button class="ghost" id="openFolder" type="button">Open folder</button>
+      <button class="ghost" id="export" type="button">Export JSON</button>
+      <button class="ghost danger" id="clear" type="button">Clear history</button>
+      <button class="ghost" id="refresh" type="button">Refresh</button>
+    </div>
   </section>
 
+  <input class="filter" id="filter" type="search" autocomplete="off" placeholder="Filter by name or source" aria-label="Filter by name or source" />
+  <div class="confirm" id="clearConfirm" hidden>
+    <p><strong>Clear the whole history?</strong><span>Files on disk stay where they are.</span></p>
+    <div class="confirmActions">
+      <button class="ghost danger solid" id="clearYes" type="button">Clear history</button>
+      <button class="ghost" id="clearNo" type="button">Cancel</button>
+    </div>
+  </div>
+  <p class="notice" id="notice" role="status" hidden></p>
   <p class="error" id="error" role="alert" hidden></p>
   <p class="empty" id="empty" hidden>Nothing yet. Files a phone sends appear here with time, size and source.</p>
 
@@ -39,6 +53,7 @@
 
   <footer class="foot">
     <span>Local network only · nothing leaves your Wi-Fi</span>
+    <span class="https-lock" data-https-lock hidden><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Secure connection</span>
     <a class="link" href="/">Back to HandDrop</a>
   </footer>
 </main>

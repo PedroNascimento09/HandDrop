@@ -31,14 +31,39 @@ hash_for() {
   }' "$checksums"
 }
 
+# New releases ship one universal Windows setup that installs x64 or ARM64.
+# The checksum list also carries the stable handdrop-setup_windows.exe copy,
+# so the universal hash must match the versioned name exactly.
+# An older checksum file may still carry the per-architecture setup names, so
+# the script falls back to them to keep old manifests reproducible.
+exact_hash() {
+  awk -v name="$1" '{
+    n = $2
+    sub(/^\*/, "", n)
+    sub(/^.*\//, "", n)
+    if (n == name) print $1
+  }' "$checksums"
+}
+setup_universal="$(exact_hash "handdrop-setup_${version}_windows.exe")"
 setup_amd64="$(hash_for _windows_amd64.exe handdrop-setup_)"
 setup_arm64="$(hash_for _windows_arm64.exe handdrop-setup_)"
+if [ -n "$setup_universal" ]; then
+  setup_x64_url="handdrop-setup_${version}_windows.exe"
+  setup_arm64_url="handdrop-setup_${version}_windows.exe"
+  setup_x64_hash="$setup_universal"
+  setup_arm64_hash="$setup_universal"
+else
+  setup_x64_url="handdrop-setup_${version}_windows_amd64.exe"
+  setup_arm64_url="handdrop-setup_${version}_windows_arm64.exe"
+  setup_x64_hash="$setup_amd64"
+  setup_arm64_hash="$setup_arm64"
+fi
 darwin_amd64="$(hash_for darwin_amd64.tar.gz)"
 darwin_arm64="$(hash_for darwin_arm64.tar.gz)"
 linux_amd64="$(hash_for linux_amd64.tar.gz)"
 linux_arm64="$(hash_for linux_arm64.tar.gz)"
 
-for value in "$setup_amd64" "$setup_arm64" "$darwin_amd64" "$darwin_arm64" "$linux_amd64" "$linux_arm64"; do
+for value in "$setup_x64_hash" "$setup_arm64_hash" "$darwin_amd64" "$darwin_arm64" "$linux_amd64" "$linux_arm64"; do
   if [ -z "$value" ]; then
     echo "checksums are incomplete for version $version" >&2
     exit 1
@@ -111,14 +136,14 @@ UpgradeBehavior: install
 ReleaseDate: ${release_date}
 Installers:
   - Architecture: x64
-    InstallerUrl: ${base}/handdrop-setup_${version}_windows_amd64.exe
-    InstallerSha256: ${setup_amd64}
+    InstallerUrl: ${base}/${setup_x64_url}
+    InstallerSha256: ${setup_x64_hash}
     InstallerSwitches:
       Silent: /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
       SilentWithProgress: /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
   - Architecture: arm64
-    InstallerUrl: ${base}/handdrop-setup_${version}_windows_arm64.exe
-    InstallerSha256: ${setup_arm64}
+    InstallerUrl: ${base}/${setup_arm64_url}
+    InstallerSha256: ${setup_arm64_hash}
     InstallerSwitches:
       Silent: /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
       SilentWithProgress: /VERYSILENT /SUPPRESSMSGBOXES /NORESTART

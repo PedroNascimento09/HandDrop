@@ -113,9 +113,6 @@ jobs:
       - name: staticcheck (default build)
         run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 
-      - name: staticcheck (native build)
-        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -tags native ./...
-
       # The window, the tray, the hotspot and the WIC decoder are windows-only
       # files: a Linux run never loads a line of them. The same check runs again
       # with GOOS=windows, from a binary built for this host so it can execute.
@@ -125,7 +122,6 @@ jobs:
           go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
           tool="$(go env GOPATH)/bin/staticcheck"
           GOOS=windows "$tool" ./...
-          GOOS=windows "$tool" -tags native ./...
 
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
@@ -183,17 +179,17 @@ jobs:
           go-version: "1.26.12"
           cache: true
 
-      - name: Build with the native tag
-        run: go build -tags native ./...
+      - name: Build
+        run: go build ./...
 
-      - name: Vet with the native tag
-        run: go vet -tags native ./...
+      - name: Vet
+        run: go vet ./...
 
       - name: Build the release binary with the tray
         if: runner.os == 'Windows'
-        run: go build -tags native -trimpath -ldflags "-s -w -H=windowsgui" -o handdrop-tray.exe ./cmd/handdrop
+        run: go build -trimpath -ldflags "-s -w -H=windowsgui" -o handdrop-tray.exe ./cmd/handdrop
 
-      - name: Cross compile every target with the native tag
+      - name: Cross compile every target
         if: runner.os == 'Linux'
         shell: bash
         run: |
@@ -202,7 +198,7 @@ jobs:
             os="${target%/*}"
             arch="${target#*/}"
             echo "building $target"
-            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -tags native -trimpath ./cmd/handdrop
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath ./cmd/handdrop
           done
 
   release-config:
@@ -238,7 +234,7 @@ jobs:
           # The snapshot has no Windows installer (Inno Setup only runs there), so
           # stand in for its hash: this step checks that the manifests render, the
           # release job renders them from the real files.
-          printf '%064d  handdrop-setup_0.0.0-snapshot_windows_amd64.exe\n%064d  handdrop-setup_0.0.0-snapshot_windows_arm64.exe\n' 0 0 >> dist/checksums.txt
+          printf '%064d  handdrop-setup_0.0.0-snapshot_windows.exe\n' 0 >> dist/checksums.txt
           bash scripts/update-packaging.sh 0.0.0-snapshot dist/checksums.txt
 
   window-probe:
@@ -308,6 +304,9 @@ jobs:
           node --check frontend/mobile/app.js
           node --check frontend/receive/receive.js
           node --check frontend/phone/phone.js
+          node --check frontend/phone/history.js
+          node --check frontend/phone/sw.js
+          node --check frontend/history/history.js
           node --check frontend/drop/dropzip.js
           node --check frontend/drop/drop.js
           node --check frontend/view/view.js
@@ -317,6 +316,11 @@ jobs:
       # batch, and it needs no browser to test.
       - name: Test the ZIP writer
         run: node --test frontend/drop/dropzip.test.js
+
+      # Every shipped language must carry every web string; the catalogue test
+      # catches a label added to one page and forgotten in the other fourteen.
+      - name: Test the translation catalogues
+        run: node --test frontend/i18n.test.js
 
   e2e:
     name: browser flows (chromium)
@@ -340,7 +344,7 @@ jobs:
         working-directory: e2e
         run: |
           npm ci
-          npx playwright install --with-deps chromium
+          npx playwright install --with-deps chromium firefox webkit
 
       - name: Run the hand-off flows
         working-directory: e2e

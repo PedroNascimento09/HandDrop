@@ -10,7 +10,7 @@ import (
 
 // The three panes and the blocks they are made of.
 
-func (w *Window) masthead(hdc uintptr, width int32, state snapshot) {
+func (w *Window) masthead(hdc uintptr, width int32, state snapshot, langOpen bool) {
 	const left = int32(32)
 
 	mark := rect{left, 13, left + 26, 43}
@@ -27,9 +27,9 @@ func (w *Window) masthead(hdc uintptr, width int32, state snapshot) {
 		{"Drop", w.fonts.brand, ink},
 	})
 
-	// The right end of this strip is the window caption: a quiet version, the
-	// theme switch and the three window buttons.
-	w.brandChrome(hdc, width, state)
+	// The right end of this strip is the window caption: the language chip,
+	// a quiet version, the theme switch and the three window buttons.
+	w.brandChrome(hdc, width, state, langOpen)
 
 	// One hairline closes the caption strip.
 	fill(hdc, rect{left, 56, width - 32, 57}, ruleStrong)
@@ -38,7 +38,7 @@ func (w *Window) masthead(hdc uintptr, width int32, state snapshot) {
 // tabs are two rounded chips: Home and Settings. Every other page is a
 // destination chosen on Home, with its own back door through the Home tab.
 
-func (w *Window) tabs(hdc uintptr, width, margin int32, view pane, pause pauseState, help bool) {
+func (w *Window) tabs(hdc uintptr, width, margin int32, view pane, pause pauseState, help bool, activity activityLine) {
 	x := margin
 	end := x
 	tabFor := view
@@ -80,6 +80,14 @@ func (w *Window) tabs(hdc uintptr, width, margin int32, view pane, pause pauseSt
 		panel(hdc, box, fillColor, borderColor, 14)
 		drawText(hdc, "?", box, w.fonts.bodyBold, inkSoft, dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
 		w.hit("tutorial:help", box)
+	}
+
+	// A transfer in flight takes the right end of the row: one line with
+	// progress, speed, time left and Cancel. When nothing is moving the row
+	// keeps showing which way the photos travel in this pane.
+	if !pause.paused && activity.label != "" && w.activityStatus(hdc, activity, end, metaRight) {
+		fill(hdc, rect{margin, 112, width - 32, 113}, rule)
+		return
 	}
 
 	// The far end of the index says which way the photos travel in this pane.
@@ -157,7 +165,16 @@ func (w *Window) sendPane(hdc uintptr, box rect, state snapshot, pause pauseStat
 
 		// This page is only for the phone. Other PCs and other Wi-Fi networks
 		// have their own cards on Home; the shortcut keeps its quiet line.
-		w.hotkeyLine(hdc, rect{card.left, card.bottom + 18, card.right, card.bottom + 42}, state.Hotkey)
+		// The text-or-link door shares that line on the right: a bordered
+		// button so it is found at a glance without competing with the sheet.
+		noteLabel := "Send text or link"
+		noteWide := textWidth(hdc, noteLabel, w.fonts.bodyBold) + 30
+		if noteWide < 150 {
+			noteWide = 150
+		}
+		noteBtn := rect{card.right - noteWide, card.bottom + 14, card.right, card.bottom + 44}
+		w.hotkeyLine(hdc, rect{card.left, card.bottom + 18, noteBtn.left - 16, card.bottom + 42}, state.Hotkey)
+		w.button(hdc, "send:note", noteBtn, noteLabel, false)
 		w.arrivals(hdc, rect{box.left, card.bottom + 62, box.right, box.bottom - shift}, state)
 		return
 	}
@@ -911,7 +928,9 @@ func (w *Window) arrivals(hdc uintptr, box rect, state snapshot) {
 
 			actionRight := box.right - 20
 			actions := make([]struct{ id, label string }, 0, 3)
-			if classifyName(item.Name, item.Type) == "video" {
+			// Photos and videos open in HandDrop's own loopback viewer; other
+			// files keep Open with the system app.
+			if kind := classifyName(item.Name, item.Type); kind == "video" || kind == "photo" {
 				actions = append(actions, struct{ id, label string }{"received:preview:" + item.ID, "Preview"})
 			}
 			actions = append(actions,
@@ -969,360 +988,6 @@ func (w *Window) arrivals(hdc uintptr, box rect, state snapshot) {
 		}
 		fill(hdc, rect{track.left - 1, track.top + pos, track.right + 1, track.top + pos + thumbHeight}, accentSoft)
 	}
-}
-
-// settingsPane is the page's Settings drawer, laid out in two columns. The
-// columns share whatever width the window has instead of assuming 1000px.
-
-func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pauseState, nameEditing bool, nameInput string, nameInvalid bool) {
-	total := box.right - box.left
-	colWidth := settingsColumnWidth(total)
-	pair := colWidth*2 + settingsGap
-	if pair > total {
-		pair = total
-	}
-	origin := box.left + (total-pair)/2
-	w.mark("settings-column", colWidth)
-
-	// The settings are a page, not a stub hanging from the tab bar: when the
-	// window is taller than the two columns need, the block is centred in the
-	// room above the footer instead of leaving a band of empty paper under it.
-	room := box.bottom - box.top
-	const settingsBlock int32 = 440
-	shift := int32(0)
-	// Only real spare room earns the shift: on a short window the block is
-	// taller than the estimate above, and pushing it down put the PIN row
-	// under the version and the two links at the bottom.
-	if room > settingsBlock+96 {
-		shift = (room - settingsBlock) / 2
-	}
-	top := box.top + shift
-
-	fill(hdc, rect{origin, top + 6, origin + 22, top + 8}, accent)
-	drawText(hdc, "This PC", rect{origin + 30, top, origin + 300, top + 18}, w.fonts.smallBold, accent,
-		dtSingleLine|dtVCenter|dtNoPrefix)
-	drawText(hdc, "Settings", rect{origin, top + 22, origin + 340, top + 68}, w.fonts.display, ink,
-		dtSingleLine|dtVCenter|dtNoPrefix)
-
-	// Two columns of hairline-separated blocks: what you configure on the
-	// left, what is connected on the right. A narrow window collapses the
-	// pair into one column that fills the pane.
-	left, right := origin, origin+colWidth
-	second := origin + colWidth + settingsGap
-	secondRight := second + colWidth
-	twoColumns := pair > colWidth
-
-	// The rows are spaced so the whole left column, PIN included, clears the
-	// version line even at the 820×660 minimum window.
-	y := top + 68
-	y = w.settingsSection(hdc, left, y, right, "Transfers")
-
-	folderAction := "Choose folder"
-	folderWide := textWidth(hdc, folderAction, w.fonts.smallBold)
-	drawText(hdc, "Saving to", rect{left, y, right - folderWide - 18, y + 24}, w.fonts.body, ink,
-		dtSingleLine|dtVCenter|dtNoPrefix)
-	w.textButton(hdc, "settings:folder", rect{right - folderWide, y, right, y + 24}, folderAction)
-	drawText(hdc, shortenMiddle(state.ReceiveFolder, 52), rect{left, y + 24, right, y + 46}, w.fonts.small, muted,
-		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-	y += 52
-
-	// A pause switch sits between what leaves and what arrives: it is the one
-	// setting that changes the other person's experience, not just yours.
-	pauseSwitch := rect{right - 76, y + 3, right, y + 31}
-	drawText(hdc, "Pause transfers", rect{left, y, pauseSwitch.left - 12, y + 30}, w.fonts.body, ink,
-		dtSingleLine|dtVCenter|dtNoPrefix)
-	w.switchButton(hdc, "settings:pause", pauseSwitch, state.Paused)
-	pauseHint := pauseSettingHint(pause)
-	drawText(hdc, pauseHint, rect{left, y + 32, right, y + 52}, w.fonts.small, muted,
-		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-	y += 56
-
-	zipSwitch := rect{right - 76, y + 3, right, y + 31}
-	drawText(hdc, "One ZIP file", rect{left, y, zipSwitch.left - 12, y + 30}, w.fonts.body, ink,
-		dtSingleLine|dtVCenter|dtNoPrefix)
-	w.switchButton(hdc, "settings:zip", zipSwitch, state.ReceiveZip)
-	drawText(hdc, "Bundle a batch into one archive.", rect{left, y + 32, right, y + 52}, w.fonts.small, muted,
-		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-	y += 56
-
-	directState := "Off"
-	directAction := "Set up"
-	switch state.Hotspot.State {
-	case "on":
-		directState = "On · " + state.Hotspot.SSID
-		directAction = "Open"
-	case "starting", "stopping":
-		directState = "Working…"
-	case "unavailable":
-		directState = "Not available"
-	}
-	if !state.Hotspot.Available && state.Hotspot.State != "on" {
-		directState = "Not available"
-	}
-	directWide := textWidth(hdc, directAction, w.fonts.smallBold)
-	directLabelWide := textWidth(hdc, "Direct link", w.fonts.body)
-	drawText(hdc, "Direct link", rect{left, y, left + directLabelWide + 4, y + 30}, w.fonts.body, ink,
-		dtSingleLine|dtVCenter|dtNoPrefix)
-	drawText(hdc, shortenMiddle(directState, 40), rect{left + directLabelWide + 16, y, right - directWide - 16, y + 30},
-		w.fonts.body, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-	w.textButton(hdc, "hotspot:open", rect{right - directWide, y + 2, right, y + 28}, directAction)
-	drawText(hdc, "A private Wi-Fi for a phone without your router.", rect{left, y + 32, right, y + 52},
-		w.fonts.small, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-	y += 62
-
-	y = w.settingsSection(hdc, left, y, right, "Security")
-	modeSwitch := rect{right - 76, y + 3, right, y + 31}
-	drawText(hdc, "Security mode", rect{left, y, modeSwitch.left - 12, y + 30}, w.fonts.body, ink,
-		dtSingleLine|dtVCenter|dtNoPrefix)
-	w.switchButton(hdc, "settings:security", modeSwitch, state.SecurityMode)
-	modeHint := "Off. A phone connects without asking."
-	if state.SecurityMode {
-		modeHint = "Ask for the PIN before a phone can connect."
-	}
-	drawText(hdc, modeHint, rect{left, y + 32, right, y + 52}, w.fonts.small, muted,
-		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-	y += 56
-	if !state.SecurityMode && state.PinSet {
-		// A saved PIN that is not being asked for is the most confusing state
-		// in this pane, so it is said out loud instead of hiding in grey.
-		drawText(hdc, "The PIN below is saved and will be asked for once this is on.",
-			rect{left, y, right, y + 18}, w.fonts.small, inkSoft, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-		y += 26
-	}
-
-	pinLabel := "Access PIN"
-	pinLabelWide := textWidth(hdc, pinLabel, w.fonts.body)
-	drawText(hdc, pinLabel, rect{left, y, left + pinLabelWide + 4, y + 26}, w.fonts.body, ink,
-		dtSingleLine|dtVCenter|dtNoPrefix)
-	valueLeft := left + pinLabelWide + 20
-	value := "Not set"
-	if state.PinSet {
-		value = "Six digits, set"
-	}
-	valueRight := right
-	if !w.pinEditing {
-		action := "Set PIN"
-		if state.PinSet {
-			action = "Change PIN"
-		}
-		wide := textWidth(hdc, action, w.fonts.smallBold)
-		valueRight = right - wide - 18
-		w.textButton(hdc, "settings:pin-edit", rect{valueRight + 18, y + 1, right, y + 25}, action)
-	}
-	drawText(hdc, value, rect{valueLeft, y, valueRight, y + 26}, w.fonts.body, muted,
-		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-
-	// The right column answers the other question: who, and which keys.
-	footerY := box.bottom - 8
-	if twoColumns {
-		y2 := top + 68
-		// The PC name is the identity phones and other HandDrop PCs show in
-		// their "send to" places. It never goes on mDNS or /health.
-		y2 = w.settingsSection(hdc, second, y2, secondRight, "PC name")
-		if nameEditing {
-			saveWide := textWidth(hdc, "Save", w.fonts.bodyBold) + 28
-			if saveWide < 66 {
-				saveWide = 66
-			}
-			cancelWide := textWidth(hdc, "Cancel", w.fonts.bodyBold) + 28
-			if cancelWide < 82 {
-				cancelWide = 82
-			}
-			cancelBox := rect{secondRight - cancelWide, y2, secondRight, y2 + 28}
-			saveBox := rect{cancelBox.left - 8 - saveWide, y2, cancelBox.left - 8, y2 + 28}
-			field := rect{second, y2, saveBox.left - 10, y2 + 28}
-			border := ruleStrong
-			if nameInvalid {
-				border = bad
-			}
-			panel(hdc, field, paper, border, 8)
-			value := nameInput + "|"
-			textColor := ink
-			if nameInvalid {
-				textColor = bad
-			}
-			shown := fitText(hdc, value, w.fonts.body, field.right-field.left-20)
-			drawText(hdc, shown, rect{field.left + 10, field.top, field.right - 10, field.bottom}, w.fonts.body, textColor,
-				dtSingleLine|dtVCenter|dtNoPrefix)
-			w.button(hdc, "settings:name-save", saveBox, "Save", len([]rune(strings.TrimSpace(nameInput))) > 0)
-			w.button(hdc, "settings:name-cancel", cancelBox, "Cancel", false)
-			y2 += 34
-		} else {
-			name := state.PC
-			if name == "" {
-				name = "HandDrop"
-			}
-			changeWide := textWidth(hdc, "Change", w.fonts.smallBold) + 16
-			if changeWide < 72 {
-				changeWide = 72
-			}
-			drawText(hdc, fitText(hdc, name, w.fonts.body, secondRight-changeWide-14-second), rect{second, y2, secondRight - changeWide - 14, y2 + 26}, w.fonts.body, ink,
-				dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-			w.textButton(hdc, "settings:name-edit", rect{secondRight - changeWide, y2 + 1, secondRight, y2 + 25}, "Change")
-			y2 += 30
-		}
-		drawText(hdc, "Shown only on phones and other HandDrop PCs.", rect{second, y2, secondRight, y2 + 20}, w.fonts.small, muted,
-			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-		y2 += 28
-		y2 = w.settingsSection(hdc, second, y2, secondRight, "Phones")
-		if len(state.Pairs) == 0 {
-			drawText(hdc, "No phones remembered yet.", rect{second, y2, secondRight, y2 + 24}, w.fonts.body, muted,
-				dtSingleLine|dtVCenter|dtNoPrefix)
-			y2 += 30
-		} else {
-			// Two phones that both call themselves "iPhone" tell you nothing
-			// about which one to forget, so a repeated name earns a stable tag
-			// cut from its own id.
-			counts := map[string]int{}
-			for _, device := range state.Pairs {
-				counts[device.Label]++
-			}
-			rows := len(state.Pairs)
-			if !w.phonesOpen {
-				room := footerY - 34 - y2 - 92
-				maxRows := int(room / 34)
-				if maxRows < 2 {
-					maxRows = 2
-				}
-				if rows > maxRows {
-					rows = maxRows
-				}
-			}
-			// Forget sizes itself from its label, so "Dimenticare" fits as
-			// comfortably as "Forget".
-			forgetWide := textWidth(hdc, "Forget", w.fonts.smallBold) + 16
-			if forgetWide < 72 {
-				forgetWide = 72
-			}
-			for _, device := range state.Pairs[:rows] {
-				label := device.Label
-				if label == "" {
-					label = "Phone"
-				}
-				if counts[device.Label] > 1 && len(device.ID) >= 4 {
-					label += " · " + strings.ToUpper(device.ID[len(device.ID)-4:])
-				}
-				if when, err := time.Parse(time.RFC3339, device.LastSeen); err == nil {
-					label += " · " + ago(when)
-				}
-				drawText(hdc, shortenMiddle(label, 34), rect{second, y2, secondRight - forgetWide - 8, y2 + 26}, w.fonts.body, ink,
-					dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-				w.textButton(hdc, "pair:"+device.ID, rect{secondRight - forgetWide, y2 + 1, secondRight, y2 + 25}, "Forget")
-				y2 += 34
-			}
-			if rows < len(state.Pairs) {
-				more := fmt.Sprintf("and %d more", len(state.Pairs)-rows)
-				drawText(hdc, more, rect{second, y2, secondRight, y2 + 24}, w.fonts.smallBold, accent,
-					dtSingleLine|dtVCenter|dtNoPrefix)
-				fill(hdc, rect{second, y2 + 22, second + textWidth(hdc, more, w.fonts.smallBold), y2 + 23}, accent)
-				w.hit("settings:phones-more", rect{second, y2, secondRight, y2 + 24})
-				y2 += 26
-			} else if w.phonesOpen {
-				drawText(hdc, "Show less", rect{second, y2, secondRight, y2 + 24}, w.fonts.smallBold, muted,
-					dtSingleLine|dtVCenter|dtNoPrefix)
-				fill(hdc, rect{second, y2 + 22, second + textWidth(hdc, "Show less", w.fonts.smallBold), y2 + 23}, muted)
-				w.hit("settings:phones-less", rect{second, y2, secondRight, y2 + 24})
-				y2 += 26
-			}
-		}
-		// The shortcut editor steps aside while the whole list is on screen:
-		// the list is what the click asked for.
-		if w.phonesOpen {
-			return
-		}
-		y2 += 18
-		y2 = w.settingsSection(hdc, second, y2, secondRight, "Shortcuts")
-		y2 = w.shortcutRow(hdc, second, y2, secondRight, "Send shortcut", state.Hotkey, "send")
-		y2 = w.shortcutRow(hdc, second, y2, secondRight, "Receive shortcut", state.ReceiveHotkey, "receive")
-
-		// The column closed well above the left one, which left a visible hole
-		// under the shortcuts. This block is what people ask the window next:
-		// the address to type on the phone and what has already arrived.
-		y2 += 10
-		y2 = w.settingsSection(hdc, second, y2, secondRight, "Session")
-		address := strings.TrimPrefix(strings.TrimSuffix(state.Address, "/"), "http://")
-		if address == "" {
-			address = "Listening on this network"
-		}
-		drawText(hdc, "Address", rect{second, y2, second + 110, y2 + 24}, w.fonts.body, ink,
-			dtSingleLine|dtVCenter|dtNoPrefix)
-		drawText(hdc, shortenMiddle(address, 36), rect{second + 110, y2, secondRight, y2 + 24}, w.fonts.small, muted,
-			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-		y2 += 30
-		received := "Nothing yet"
-		if len(state.Received) > 0 {
-			var total int64
-			for _, file := range state.Received {
-				total += file.Size
-			}
-			received = fmt.Sprintf("%d %s · %s", len(state.Received),
-				plural(len(state.Received), "file", "files"), humanSize(total))
-		}
-		drawText(hdc, "Received", rect{second, y2, second + 110, y2 + 24}, w.fonts.body, ink,
-			dtSingleLine|dtVCenter|dtNoPrefix)
-		drawText(hdc, received, rect{second + 110, y2, secondRight, y2 + 24}, w.fonts.small, muted,
-			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-	}
-
-	// One footer line across the pair: a version belongs at the bottom, not
-	// in a block of its own.
-	version := "HandDrop " + state.Version
-	versionWide := textWidth(hdc, version, w.fonts.small)
-	drawText(hdc, version, rect{origin, footerY - 22, origin + versionWide + 2, footerY - 2},
-		w.fonts.small, muted, dtSingleLine|dtVCenter|dtNoPrefix)
-	// The language sits beside the version: it is a preference, not a section,
-	// and the button shows the language's own name so it needs no translation.
-	language := uiLanguageName(state.Language)
-	languageWide := textWidth(hdc, language, w.fonts.smallBold)
-	w.textButton(hdc, "settings:language",
-		rect{origin + versionWide + 18, footerY - 24, origin + versionWide + 26 + languageWide, footerY}, language)
-	updWide := textWidth(hdc, "Check for updates", w.fonts.smallBold)
-	logWide := textWidth(hdc, "Open log", w.fonts.smallBold)
-	footerRight := origin + pair
-	logLeft := footerRight - updWide - 26 - logWide
-	w.textButton(hdc, "settings:log", rect{logLeft, footerY - 24, footerRight - updWide - 26, footerY}, "Open log")
-	w.textButton(hdc, "settings:update", rect{footerRight - updWide, footerY - 24, footerRight, footerY}, "Check for updates")
-}
-
-// settingsSection opens one block of the settings column with a hairline
-// instead of a card. It is tighter than section() because this pane stacks
-// six of them above the footer.
-
-func (w *Window) settingsSection(hdc uintptr, left, y, right int32, title string) int32 {
-	drawText(hdc, title, rect{left, y, left + 260, y + 20}, w.fonts.smallBold, ink,
-		dtSingleLine|dtVCenter|dtNoPrefix)
-	fill(hdc, rect{left, y + 22, right, y + 23}, rule)
-	return y + 30
-}
-
-// shortcutRow is one editable shortcut: the keys, and the action that puts the
-// row in record mode.
-
-func (w *Window) shortcutRow(hdc uintptr, left, y, right int32, label, keys, which string) int32 {
-	drawText(hdc, label, rect{left, y, left + 170, y + 24}, w.fonts.body, ink, dtSingleLine|dtVCenter|dtNoPrefix)
-	// The action buttons size themselves from their label so a longer
-	// translation never spills out of a fixed-width slot.
-	changeWide := textWidth(hdc, "Change", w.fonts.smallBold) + 14
-	if changeWide < 64 {
-		changeWide = 64
-	}
-	cancelWide := textWidth(hdc, "Cancel", w.fonts.smallBold) + 18
-	if cancelWide < 56 {
-		cancelWide = 56
-	}
-	if w.recording == which {
-		drawText(hdc, "PRESS KEYS…", rect{left + 170, y, right - cancelWide - 12, y + 24}, w.fonts.monoBold, accent,
-			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-		w.textButton(hdc, "shortcut:cancel", rect{right - cancelWide, y, right, y + 24}, "Cancel")
-		return y + 30
-	}
-	keysWide := textWidth(hdc, keys, w.fonts.monoBold) + 20
-	keysBox := rect{right - changeWide - 10 - keysWide, y + 2, right - changeWide - 10, y + 26}
-	panel(hdc, keysBox, paper2, ruleStrong, 6)
-	drawText(hdc, keys, rect{keysBox.left, keysBox.top, keysBox.right, keysBox.bottom}, w.fonts.monoBold, ink,
-		dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
-	w.textButton(hdc, "shortcut:"+which, rect{right - changeWide, y, right, y + 24}, "Change")
-	return y + 30
 }
 
 // section is a settings section head: small tracked title, a numbered chip and

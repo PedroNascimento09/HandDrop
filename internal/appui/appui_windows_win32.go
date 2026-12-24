@@ -97,6 +97,9 @@ var (
 	procGetDeviceCaps         = gdi32.NewProc("GetDeviceCaps")
 	procSetStretchBltMode     = gdi32.NewProc("SetStretchBltMode")
 	procSetBrushOrgEx         = gdi32.NewProc("SetBrushOrgEx")
+	procSaveDC                = gdi32.NewProc("SaveDC")
+	procRestoreDC             = gdi32.NewProc("RestoreDC")
+	procIntersectClipRect     = gdi32.NewProc("IntersectClipRect")
 )
 
 type rect struct {

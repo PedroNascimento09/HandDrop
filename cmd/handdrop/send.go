@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -14,93 +15,89 @@ import (
 	"time"
 
 	"github.com/PedroNascimento09/handdrop/internal/config"
+	"github.com/PedroNascimento09/handdrop/internal/localhttp"
 	"github.com/PedroNascimento09/handdrop/internal/qr"
 )
 
-// runSend creates a PC-to-phone batch through the loopback server, prints
-// the phone URL and the QR in the terminal, and with --wait polls until
-// the phone says done or the deadline passes.
-func runSend(args []string) {
-	flags := flag.NewFlagSet("send", flag.ExitOnError)
-	port := flags.Int("port", 0, "HandDrop port (default: from config)")
-	wait := flags.Bool("wait", false, "wait until the phone finishes the batch")
-	timeout := flags.Duration("timeout", 5*time.Minute, "wait deadline with --wait")
-	flags.Parse(args)
-	if flags.NArg() == 0 {
-		fmt.Fprintln(os.Stderr, "usage: handdrop send [--wait] <file...>")
-		os.Exit(2)
+// cliPort turns --port (0 means "not given") into the port to talk to.
+func cliPort(port int) int {
+	if port > 0 {
+		return port
 	}
-	if *port <= 0 {
-		cfg, err := config.Load()
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "config: %v\n", err)
-			os.Exit(1)
-		}
-		*port = cfg.Normalize().Port
+	cfg, err := config.Load()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "config: %v\n", err)
+		os.Exit(1)
 	}
+	return cfg.Normalize().Port
+}
 
-	// Expand folders: the window and the tray do the same, so the CLI
-	// does not become the one path that cannot send a folder.
+// expandPaths turns file and folder arguments into a flat file list, the same
+// way the window and the tray do, so the CLI is not the one path that cannot
+// send a folder.
+func expandPaths(args []string) ([]string, error) {
 	var files []string
-	for _, arg := range flags.Args() {
+	for _, arg := range args {
 		info, err := os.Stat(arg)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "send: %v\n", err)
-			os.Exit(1)
+			return nil, err
 		}
 		if !info.IsDir() {
 			files = append(files, arg)
 			continue
 		}
 		root := filepath.Clean(arg)
-		_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 			if err != nil || d.IsDir() {
 				return err
 			}
 			files = append(files, path)
 			return nil
-		})
+		}); err != nil {
+			return nil, err
+		}
 	}
-	if len(files) == 0 {
-		fmt.Fprintln(os.Stderr, "send: no files found")
-		os.Exit(1)
-	}
+	return files, nil
+}
 
+type createdDrop struct {
+	ID  string
+	URL string
+}
+
+// postDrop uploads files as one open drop through the loopback server and
+// returns its id and phone URL. `send` and `beam` share this path.
+func postDrop(base string, files []string) (createdDrop, error) {
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
 	for _, path := range files {
 		f, err := os.Open(path)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "send: %s: %v\n", path, err)
-			os.Exit(1)
+			return createdDrop{}, fmt.Errorf("%s: %w", path, err)
 		}
 		header := make(textproto.MIMEHeader)
 		header.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename="%s"`, filepath.Base(path)))
 		part, err := writer.CreatePart(header)
 		if err != nil {
 			f.Close()
-			fmt.Fprintf(os.Stderr, "send: %v\n", err)
-			os.Exit(1)
+			return createdDrop{}, err
 		}
 		if _, err := io.Copy(part, f); err != nil {
 			f.Close()
-			fmt.Fprintf(os.Stderr, "send: %s: %v\n", path, err)
-			os.Exit(1)
+			return createdDrop{}, fmt.Errorf("%s: %w", path, err)
 		}
 		f.Close()
 	}
 	writer.Close()
 
-	req, err := http.NewRequest(http.MethodPost, fmt.Sprintf("http://127.0.0.1:%d/api/drop", *port), &body)
+	req, err := http.NewRequest(http.MethodPost, base+"/api/drop", &body)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "send: %v\n", err)
-		os.Exit(1)
+		return createdDrop{}, err
 	}
 	req.Header.Set("Content-Type", writer.FormDataContentType())
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := localhttp.Client(0).Do(req)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "send: HandDrop is not running on port %d (%v)\n", *port, err)
-		os.Exit(1)
+		return createdDrop{}, fmt.Errorf("HandDrop is not running (%v)", err)
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
@@ -111,16 +108,29 @@ func runSend(args []string) {
 		Error string `json:"error"`
 	}
 	if err := json.Unmarshal(raw, &created); err != nil || !created.OK {
-		fmt.Fprintf(os.Stderr, "send: %s\n", created.Error)
-		if created.Error == "" {
-			fmt.Fprintf(os.Stderr, "send: unexpected answer: %s\n", string(raw))
+		if created.Error != "" {
+			return createdDrop{}, errors.New(created.Error)
 		}
-		os.Exit(1)
+		return createdDrop{}, fmt.Errorf("unexpected answer: %s", string(raw))
 	}
+	return createdDrop{ID: created.ID, URL: created.URL}, nil
+}
 
-	fmt.Printf("HandDrop: %d file(s)\nScan with your phone camera:\n\n", len(files))
-	fmt.Println(created.URL)
-	if modules, err := qr.Modules(created.URL); err == nil {
+// textNoteFile writes the note the phone will open as a .txt, named after the
+// moment it was sent so two notes never collide in one batch.
+func textNoteFile(dir, text string, now time.Time) (string, error) {
+	path := filepath.Join(dir, "note-"+now.Format("20060102-150405")+".txt")
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// printQR prints a title, the URL and a scannable QR in the console.
+func printQR(title, url string) {
+	fmt.Println(title)
+	fmt.Println(url)
+	if modules, err := qr.Modules(url); err == nil {
 		for _, row := range modules {
 			line := make([]byte, 0, len(row)*2)
 			for _, dark := range row {
@@ -133,13 +143,73 @@ func runSend(args []string) {
 			fmt.Println(string(line))
 		}
 	}
+}
+
+// runSend creates a PC-to-phone batch through the loopback server, prints
+// the phone URL and the QR in the terminal, and with --wait polls until
+// the phone says done or the deadline passes.
+func runSend(args []string) {
+	flags := flag.NewFlagSet("send", flag.ExitOnError)
+	port := flags.Int("port", 0, "HandDrop port (default: from config)")
+	wait := flags.Bool("wait", false, "wait until the phone finishes the batch")
+	timeout := flags.Duration("timeout", 5*time.Minute, "wait deadline with --wait")
+	text := flags.String("text", "", "send a text note or link as a .txt file")
+	flags.Parse(args)
+	if flags.NArg() == 0 && *text == "" {
+		fmt.Fprintln(os.Stderr, "usage: handdrop send [--wait] [--text MESSAGE] <file...>")
+		os.Exit(2)
+	}
+	portNum := cliPort(*port)
+	var files []string
+	if flags.NArg() > 0 {
+		expanded, err := expandPaths(flags.Args())
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "send: %v\n", err)
+			os.Exit(1)
+		}
+		files = expanded
+	}
+	if *text != "" {
+		dir, err := os.MkdirTemp("", "handdrop-note-*")
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "send: %v\n", err)
+			os.Exit(1)
+		}
+		defer os.RemoveAll(dir)
+		note, err := textNoteFile(dir, *text, time.Now())
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "send: %v\n", err)
+			os.Exit(1)
+		}
+		files = append(files, note)
+	}
+	if len(files) == 0 {
+		fmt.Fprintln(os.Stderr, "send: no files found")
+		os.Exit(1)
+	}
+
+	base := loopbackBase(portNum, 1200*time.Millisecond)
+	if base == "" {
+		base = fmt.Sprintf("http://127.0.0.1:%d", portNum)
+	}
+	created, err := postDrop(base, files)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "send: %v\n", err)
+		os.Exit(1)
+	}
+
+	label := fmt.Sprintf("%d file(s)", len(files))
+	if *text != "" && flags.NArg() == 0 {
+		label = "1 note"
+	}
+	printQR(fmt.Sprintf("HandDrop: %s\nScan with your phone camera:\n", label), created.URL)
 	if !*wait {
 		return
 	}
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := localhttp.Client(5 * time.Second)
 	deadline := time.Now().Add(*timeout)
 	for time.Now().Before(deadline) {
-		status, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/api/drop/%s/status", *port, created.ID))
+		status, err := client.Get(base + "/api/drop/" + created.ID + "/status")
 		if err != nil {
 			time.Sleep(time.Second)
 			continue

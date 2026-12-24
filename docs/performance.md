@@ -63,6 +63,60 @@ sends two files at a time while showing each active file's percentage. Those
 browser-side changes are covered by the upload protocol tests and the phone
 page syntax checks.
 
+## Window, state poll and startup
+
+Measured on the same machine on 17 December 2026:
+
+| Path | Before | After | Change |
+|---|---:|---:|---:|
+| Server package init (`GODEBUG=inittrace=1`) | 64 ms | under 1 ms | registry MIME read removed |
+| `/api/state` poll, 2000 received files (304) | 2.86 ms · 977 KB · 16,755 allocs | 1.16 ms · 749 KB · 1,760 allocs | **2.46× faster, 9.5× fewer allocs** |
+| Window paint allocations per frame, 1000 rows (pending) | 5.84 MB | 4.23 MB | **28% less memory churn** |
+
+- The mobile page assets are served with explicit content types instead of
+  `http.FileServer`, which read the Windows registry for MIME types on every
+  start. `internal/server` init went from 64 ms to 0 ms; `runServe` reaches
+  `Serve` in about 44 ms on this PC.
+- The masthead hand is resized once per size instead of on every frame; the
+  brand resize held about 25% of the paint profile samples before and is gone
+  after. Rounded panels and the brand mark reuse scratch buffers from a pool.
+- `receivedPayload` and `sharedPayload` use typed structs instead of one map
+  per file, which cuts the state poll cost when the history is long.
+- Phone chunks reuse one 128 KiB copy buffer instead of allocating it per
+  request.
+
+Run the window and state benchmarks with:
+
+```bash
+go test ./internal/appui -run '^$' -bench 'BenchmarkReceivedPaintScale' -benchtime=50x -benchmem
+go test ./internal/server -run '^$' -bench 'BenchmarkPhoneChunkNew4MiB' -benchmem
+```
+
+## Photo tiles and text paint
+
+Measured on the same machine on 17 December 2026:
+
+| Path | Before | After | Change |
+|---|---:|---:|---:|
+| Warm a received 12 MP photo (`BenchmarkPreviewAndTile12MP` → `BenchmarkTileJPEG12MP`) | 441 ms · 39.7 MB | 255 ms · 18.8 MB | **1.73× faster, 53% less memory** |
+| Paint 1000 received rows, 4 visible (`BenchmarkReceivedPaintScale`) | 15.87 ms/frame | 12.30 ms/frame | **22% less CPU** |
+| Paint 2000 received rows, 4 visible | 14.56 ms/frame | 11.45 ms/frame | **21% less CPU** |
+
+- The received list only needs the 320 px tile. `TileFor` now scales the
+  original straight to that tile, and the 2048 px preview is built only when a
+  photo is opened (`PreviewFor`). A batch no longer encodes a large JPEG per
+  photo in the background. The preview still decodes once when it is needed.
+- Window text caches its UTF-16 buffer instead of converting every label on
+  every frame. The text colour and background mode are set only when they
+  change on the surface DC, which removes one GDI call per label per frame.
+
+Run these with:
+
+```bash
+go test ./internal/storage -run '^$' -bench 'BenchmarkTileJPEG12MP|BenchmarkPreviewAndTile12MP' -benchtime=3x -benchmem
+go test ./internal/appui -run '^$' -bench 'BenchmarkReceivedPaintScale' -benchtime=20x
+```
+
 ## Running one group
 
 Run a single group directly with `go test` while iterating:

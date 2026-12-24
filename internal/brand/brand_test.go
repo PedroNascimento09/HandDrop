@@ -1,7 +1,9 @@
 package brand
 
 import (
+	"bytes"
 	"image"
+	"image/png"
 	"testing"
 )
 
@@ -20,6 +22,16 @@ func TestHandAndIconDecode(t *testing.T) {
 	}
 	if bounds := icon.Bounds(); bounds.Dx() != bounds.Dy() {
 		t.Fatalf("the icon canvas is %dx%d, want a square", bounds.Dx(), bounds.Dy())
+	}
+}
+
+func TestIcon192DecodesAt192(t *testing.T) {
+	decoded, err := png.Decode(bytes.NewReader(Icon192PNG))
+	if err != nil {
+		t.Fatalf("icon-192.png did not decode: %v", err)
+	}
+	if got := decoded.Bounds(); got.Dx() != 192 || got.Dy() != 192 {
+		t.Fatalf("icon-192.png is %dx%d, want 192x192", got.Dx(), got.Dy())
 	}
 }
 

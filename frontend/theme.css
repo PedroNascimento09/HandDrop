@@ -282,3 +282,17 @@ kbd {
 @media (max-width: 380px) {
   .langSelect { max-width: 5.5rem; font-size: 11px; }
 }
+
+/* The lock chip on phone pages: shown by theme.js only when the page came
+   over HTTPS. It stays compact so a narrow footer keeps its line. */
+.https-lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  color: var(--accent);
+  font-weight: 600;
+}
+.https-lock[hidden] { display: none; }
+.https-lock svg { flex: 0 0 auto; }

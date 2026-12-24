@@ -120,7 +120,7 @@ LAN:
 | `POST /api/beam/offer/{id}/file/{index}?offset=N` | Streams the bytes of one file from byte N, header `X-Beam-Token`. The receiver checks the secret, appends to `<temp>/beam/<offer>/parts/` and answers how many bytes it holds. |
 | `GET /api/beam/offer/{id}/progress` | How many bytes of each file the receiver already has, so a retry continues from the exact byte. |
 | `POST /api/beam/offer/{id}/finish` | Every file is whole: the receiver applies its folder and ZIP preference, records history and clears the staging folder. |
-| `POST /api/beam/offer/{id}/files` | Older one-step multipart body; kept for compatibility with earlier builds. |
+| `POST /api/beam/offer/{id}/files` | Closed: the old unencrypted multipart door is refused with `426`; current builds use `file/{index}`. |
 
 Placing uses the same `placeReceived` as a phone batch: the receiver's folder,
 ZIP preference, duplicate check by size and SHA-256, Received list, previews
@@ -280,17 +280,20 @@ click. A drop anywhere else opens the usual QR card.
   (`beam:accept:<id>`, `beam:refuse:<id>`). The window raises itself and
   switches to Receive when a pending offer arrives. Accept pairs the PC and
   the files land in Received like any phone batch.
-- **Received videos:** a video row gets its own **Preview** action next to
-  Reveal and Open. It opens HandDrop's loopback viewer (`/view?id=<id>`), a
-  clean card with a big play target, a draggable scrubber with live time,
+- **Received photos and videos:** a photo or video row gets its own **Preview**
+  action next to Reveal and Open. It opens HandDrop's loopback viewer
+  (`/view?id=<id>`), a clean card with a big play target for video or the large
+  preview for a photo, a draggable scrubber with live time (video),
   fullscreen, filename/date/size, and the original **Download**, **Open in
   player** and **Show in folder** actions. When the batch has several videos,
   floating **‹ ›** buttons, a "2 / 5 videos" counter and a rail of video chips
-  walk from one to the next, wrapping around; keyboard ← → scrubs 5 s, ↑ ↓
-  switches videos and Space plays or pauses. The viewer streams the original
-  file with HTTP Range support, so scrubbing is instant and nothing is
-  re-encoded or copied; a codec the browser cannot play still offers
-  Download and Open in player with the bytes untouched.
+  walk from one to the next, wrapping around; a photo batch walks only its
+  photos the same way. Keyboard ← → scrubs 5 s on a video and steps photos,
+  ↑ ↓ switches items, Space plays or pauses video, and Space or F toggles
+  fullscreen on a photo. The viewer streams the original file with HTTP Range
+  support, so scrubbing is instant and nothing is re-encoded or copied; a
+  codec the browser cannot play still offers Download and Open in player with
+  the bytes untouched.
 
 The engine, routes and window blocks are tested: end to end in
 `internal/server/beam_test.go`, the viewer routes in

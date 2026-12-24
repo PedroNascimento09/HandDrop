@@ -54,6 +54,7 @@ func TestDefaultsAreUsable(t *testing.T) {
 
 func TestNormalizeKeepsValidValues(t *testing.T) {
 	cfg := Config{
+		SchemaVersion:  1,
 		Port:           9000,
 		BindLAN:        false,
 		Hotkey:         "Ctrl+Alt+S",
@@ -76,6 +77,9 @@ func TestNormalizeKeepsValidValues(t *testing.T) {
 
 func TestNormalizeRepairsInvalidValues(t *testing.T) {
 	cfg := Config{Port: 70000, SessionMinutes: -3, DropMinutes: 0, RememberDays: 0, SecurityPIN: "12ab"}
+	if got := cfg.Normalize(); got.SchemaVersion != 1 {
+		t.Fatalf("missing schema_version = %d, want 1", got.SchemaVersion)
+	}
 
 	normalized := cfg.Normalize()
 

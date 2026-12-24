@@ -45,6 +45,58 @@ func TestUpdateApplyRefusesWithoutARelease(t *testing.T) {
 	}
 }
 
+func TestLocalBuildTurnsUpdatesOff(t *testing.T) {
+	h := newHarness(t)
+
+	h.server.refreshUpdate(t.Context())
+	info := h.server.updateSnapshot()
+	if info == nil || !info.Local || info.Available || info.CanInstall {
+		t.Fatalf("local build update state = %#v, want local and not available", info)
+	}
+
+	check := h.local(http.MethodPost, "/api/update/check", nil, nil)
+	if check.Code != http.StatusOK {
+		t.Fatalf("check: %d %s", check.Code, check.Body.String())
+	}
+	var reply struct {
+		OK     bool `json:"ok"`
+		Update *struct {
+			Local     bool `json:"local"`
+			Available bool `json:"available"`
+		} `json:"update"`
+	}
+	if err := json.Unmarshal(check.Body.Bytes(), &reply); err != nil {
+		t.Fatalf("check reply is not JSON: %v", err)
+	}
+	if !reply.OK || reply.Update == nil || !reply.Update.Local || reply.Update.Available {
+		t.Fatalf("check reply = %#v, want a local build with no update", reply)
+	}
+
+	for _, path := range []string{"/api/update/apply", "/api/update/restart"} {
+		rec := h.local(http.MethodPost, path, nil, nil)
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("%s on a local build: %d %s", path, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestStateReportsALocalBuild(t *testing.T) {
+	h := newHarness(t)
+	rec := h.local(http.MethodGet, "/api/state", nil, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("state: %d %s", rec.Code, rec.Body.String())
+	}
+	var state struct {
+		LocalBuild bool `json:"local_build"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &state); err != nil {
+		t.Fatalf("state is not JSON: %v", err)
+	}
+	if !state.LocalBuild {
+		t.Fatal("state does not mark this test binary as a local build")
+	}
+}
+
 func TestUpdateRestartRefusesWithoutADownloadedInstaller(t *testing.T) {
 	h := newHarness(t)
 

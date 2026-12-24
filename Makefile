@@ -1,9 +1,9 @@
 # The commands CI runs, available locally with one word. Nothing here needs
 # Node, Python or Docker: `check` only wants Go, and the frontend step skips
 # itself when node is missing.
-.PHONY: check test race vet fmt build native native-all frontend proofs fuzz cover analyze clean
+.PHONY: check test race vet fmt build frontend proofs fuzz cover analyze clean
 
-check: fmt vet test build native frontend
+check: fmt vet test build frontend
 
 fmt:
 	@unformatted="$$(gofmt -l ./cmd ./internal ./packaging ./tools ./*.go)"; \
@@ -12,7 +12,6 @@ fmt:
 
 vet:
 	go vet ./...
-	go vet -tags native ./...
 
 test:
 	go test ./... -count=1
@@ -22,15 +21,6 @@ race:
 
 build:
 	go build ./...
-
-native:
-	go build -tags native ./...
-
-native-all:
-	@set -e; for target in windows/amd64 windows/arm64 darwin/amd64 darwin/arm64 linux/amd64 linux/arm64; do \
-		echo "building $$target"; \
-		CGO_ENABLED=0 GOOS="$${target%/*}" GOARCH="$${target#*/}" go build -tags native -trimpath ./cmd/handdrop; \
-	done
 
 cover:
 	@go test ./internal/pinauth ./internal/session ./internal/server ./internal/storage -count=1 -cover
@@ -48,7 +38,6 @@ fuzz:
 # covers the windows-only files; CI adds the GOOS=windows pass for Linux.
 analyze:
 	go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
-	go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -tags native ./...
 	go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
 frontend:
@@ -56,10 +45,15 @@ frontend:
 	node --check frontend/mobile/app.js
 	node --check frontend/receive/receive.js
 	node --check frontend/phone/phone.js
+	node --check frontend/phone/history.js
+	node --check frontend/phone/sw.js
 	node --check frontend/drop/dropzip.js
 	node --check frontend/drop/drop.js
+	node --check frontend/history/history.js
+	node --check frontend/view/view.js
 	node --check frontend/theme.js
 	node --test frontend/drop/dropzip.test.js
+	node --test frontend/i18n.test.js
 	@echo "frontend: clean"
 
 clean:

@@ -369,6 +369,40 @@ func TestReceivedVideoOffersPreview(t *testing.T) {
 	}
 }
 
+// A received photo gets the same Preview action as a video, from a large
+// preview that renders HEIC, and the longer filename still fits beside it.
+func TestReceivedPhotoOffersPreview(t *testing.T) {
+	w := proofWindow(paneSend, true)
+	w.send = nil
+	w.qr = nil
+	now := clock()
+	name := "Family lunch at the lake_original.HEIC"
+	w.state.Received = append([]file{{
+		ID: name, Name: name, Type: "image/heic", Size: 3200000,
+		At: now.Format(time.RFC3339),
+	}}, w.state.Received...)
+	w.rebuildReceivedIndexLocked()
+	for _, size := range []struct {
+		name   string
+		width  int32
+		height int32
+	}{{"min", 820, 660}, {"default", 1000, 680}} {
+		frame := proofFrame(t, w, size.width, size.height, 1)
+		found := false
+		for _, spot := range frame.audit.hotspots {
+			if spot.id == "received:preview:"+name {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("%s: a received photo row has no Preview action", size.name)
+		}
+		if !strings.Contains(fmt.Sprint(frame.audit.texts), "IMG") {
+			t.Fatalf("%s: a received photo row has no IMG tile label", size.name)
+		}
+	}
+}
+
 func beamPickerProofWindow() *Window {
 	w := beamProofWindow(paneSend, false)
 	w.state.Beam.Peers = []peerInfo{

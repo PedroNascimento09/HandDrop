@@ -19,7 +19,7 @@ Include the version, the operating system, and the smallest reproduction you can
 | Someone who photographs a QR while Security mode is on | Try to open the batch or receive code | The PIN is never in the QR or on screen; any phone that knows it can join, and five wrong tries block only that phone for two minutes |
 | Someone on the same WiFi who guesses the address | Nothing | The root page has no listing; every file route needs the token |
 | Someone who tries tokens | Nothing practical | 128 bit random token, compared in constant time |
-| Someone who tries Access PINs | A few attempts | Five attempts per phone attempt-cookie (or source address when cookies are unavailable), then a two minute block for that identity only; the PIN itself does not change |
+| Someone who tries Access PINs | A few attempts | Five attempts per phone attempt-cookie (or source address when cookies are unavailable), then a two minute block for that identity only; a shared ceiling of forty wrong PINs from any mix of phones in ten minutes pauses every PIN door for one two-minute cooldown; the PIN itself does not change |
 | A linked phone | Upload files into the destination folder | A revocable 32-byte cookie, upload-only, with a sliding expiry |
 | A malicious website open on the PC | Nothing useful | State, sharing, folder and QR routes require a loopback peer, a loopback/known `Host`, a same-origin `Origin` when the browser sends one, and no proxy-forwarded headers |
 | Someone sniffing the WiFi | Read the traffic | Nothing on a normal LAN. On a direct link, WPA2 protects the radio between the phone and the PC; the HTTP traffic inside that private network is not additionally encrypted |
@@ -56,7 +56,7 @@ Check the signature before running an installer that did not come straight from
 the release page:
 
 ```powershell
-Get-AuthenticodeSignature .\handdrop-setup_<version>_windows_<arch>.exe | Format-List Status, SignerCertificate
+Get-AuthenticodeSignature .\handdrop-setup_<version>_windows.exe | Format-List Status, SignerCertificate
 ```
 
 `Status` must be `Valid`. An unsigned build looks the same as one whose
@@ -74,7 +74,7 @@ Hashes and build-provenance attestations cover the bytes even while a release
 is unsigned; `scripts/verify-download.ps1` checks all three signals at once and
 [docs/verifying-a-download.md](docs/verifying-a-download.md) explains what each
 one proves. The project is eligible for free signing through SignPath
-Foundation, and [docs/code-signing.md](docs/code-signing.md) records the exact
+Foundation, and [docs/internal/code-signing.md](docs/internal/code-signing.md) records the exact
 status of that application.
 
 ## What the server refuses
@@ -113,6 +113,14 @@ forgotten in a future handler.
 
 ## What the server keeps
 
+With HTTPS on, every cookie the server sets (session, trusted device, linked
+phone, attempt and language) carries `Secure`, so a browser never sends it
+over plain HTTP. The window, tray, CLI and Beam accept HandDrop's own
+self-signed LAN certificate through a dedicated local transport; the release
+check and installer download keep the standard transport and verify GitHub's
+TLS. `/api/state` reports the saved HTTPS preference and whether the running
+listener is actually on TLS (`https_active`).
+
 Sessions live in memory. A session token expires ten idle minutes after its
 last use and, whatever happens, twenty-four hours after it was created, so a
 page that is polled forever still loses access. Shared files live in a
@@ -124,6 +132,16 @@ load and cleared. Linked-phone hashes live in `paired.json` under the user
 config directory: one SHA-256 hash per phone, sliding with use and revocable,
 with the token itself never written there. Received files stay in the
 destination folder until you delete them.
+
+## Outbound requests and Windows entries
+
+The only outbound request is the release check to GitHub (`internal/update`),
+and it runs on the standard TLS transport. **Update checks** in Settings turns
+the background check off; the manual **Check for updates** link still asks
+once. **Start with Windows** writes one value (`HandDrop`) under the current
+user's `Run` key and needs no administrator rights; turning it off deletes
+that value. **Close to the tray** only hides the window; nothing new is
+written to disk.
 
 ## What is not implemented
 

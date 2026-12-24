@@ -16,6 +16,7 @@
     'HandDrop needs JavaScript enabled to send files.': 'O HandDrop precisa de JavaScript para enviar ficheiros.',
     'HandDrop needs JavaScript enabled to open this transfer.': 'O HandDrop precisa de JavaScript para abrir esta transferência.',
     'Local network only · nothing leaves your Wi-Fi': 'Só na rede local · nada sai do teu Wi-Fi',
+    'Secure connection': 'Ligação segura',
     'the PC': 'o PC',
     'your PC': 'o teu PC',
     'This phone': 'Este telemóvel',
@@ -52,12 +53,26 @@
     'Could not copy the path.': 'Não foi possível copiar o caminho.',
     'Could not open it. The file may have moved.': 'Não foi possível abrir. O ficheiro pode ter mudado de sítio.',
     'Could not read the history.': 'Não foi possível ler o histórico.',
+    'Export JSON': 'Exportar JSON',
+    'Clear history': 'Limpar histórico',
+    'Clear the whole history?': 'Limpar todo o histórico?',
+    'Files on disk stay where they are.': 'Os ficheiros no disco ficam onde estão.',
+    'Remove': 'Remover',
+    'Removed from history.': 'Removido do histórico.',
+    'History cleared.': 'Histórico limpo.',
+    'Exported as JSON.': 'Exportado como JSON.',
+    'Could not remove the entry.': 'Não foi possível remover a entrada.',
+    'Could not clear the history.': 'Não foi possível limpar o histórico.',
     'Download all as one ZIP': 'Transferir tudo num ZIP',
     'On the PC, choose the files again to create a new code.': 'No PC, escolhe os ficheiros novamente para criar um código novo.',
     'Tap a file to bring it back on screen. A photo can be saved by pressing and holding it; a PDF or a video opens with Open, and Save puts any file in Files or Downloads.': 'Toca num ficheiro para o trazer de volta ao ecrã. Uma foto guarda-se mantendo o dedo; um PDF ou um vídeo abre com Abrir, e Guardar põe qualquer ficheiro em Files ou Transferências.',
     'Paste a link or type a note for the PC': 'Cola um link ou escreve uma nota para o PC',
     'Paste': 'Colar',
     'History': 'Histórico',
+    'Filter by name or source': 'Filtrar por nome ou origem',
+    'No matches.': 'Sem resultados.',
+    'Open folder': 'Abrir pasta',
+    'Send files to this PC': 'Enviar ficheiros para este PC',
     '— what this PC received.': '— o que este PC recebeu.',
     'Send text': 'Enviar texto',
     'Up to 32 GB per send · 1,000 files': 'Até 32 GB por envio · 1.000 ficheiros',
@@ -464,8 +479,8 @@
   };
 
   const mountSelect = () => {
-    const brand = document.querySelector('.brand');
-    if (!brand || brand.querySelector('.langSelect')) return;
+    const host = document.querySelector('.brand') || document.querySelector('.topbar');
+    if (!host || host.querySelector('.langSelect')) return;
     const select = document.createElement('select');
     select.className = 'langSelect';
     select.setAttribute('aria-label', 'Language');
@@ -478,7 +493,7 @@
     }
     select.value = lang;
     select.addEventListener('change', () => setLanguage(select.value));
-    brand.append(select);
+    host.append(select);
   };
 
   const mount = () => {

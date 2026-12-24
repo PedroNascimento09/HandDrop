@@ -751,7 +751,10 @@ func TestManifestsAgreeOnVersionBinariesAndHashes(t *testing.T) {
 	base := "https://github.com/PedroNascimento09/HandDrop/releases/download/v" + version + "/"
 
 	name := regexp.MustCompile(`^handdrop_` + regexp.QuoteMeta(version) + `_(windows|darwin|linux)_(amd64|arm64)\.(zip|tar\.gz)$`)
-	setup := regexp.MustCompile(`^handdrop-setup_` + regexp.QuoteMeta(version) + `_windows_(amd64|arm64)\.exe$`)
+	// New releases carry one universal setup; 0.1.5 and earlier manifests
+	// still list the per-architecture names.
+	setup := regexp.MustCompile(`^handdrop-setup_` + regexp.QuoteMeta(version) + `_windows(_(amd64|arm64))?\.exe$`)
+	universalSetup := "handdrop-setup_" + version + "_windows.exe"
 
 	seen := map[string]string{}
 	byArtifact := map[string]string{}
@@ -794,8 +797,17 @@ func TestManifestsAgreeOnVersionBinariesAndHashes(t *testing.T) {
 		}
 	}
 
-	if len(byArtifact) != 6 {
-		t.Errorf("manifests reference %d distinct artifacts, want 6: %v", len(byArtifact), sortedKeys(byArtifact))
+	setups := 0
+	for file := range byArtifact {
+		if setup.MatchString(file) {
+			setups++
+		}
+	}
+	if setups != 1 && setups != 2 {
+		t.Errorf("manifests reference %d Windows setups, want one universal or both per-architecture setups: %v", setups, sortedKeys(byArtifact))
+	}
+	if len(byArtifact) != 4+setups {
+		t.Errorf("manifests reference %d distinct artifacts, want %d: %v", len(byArtifact), 4+setups, sortedKeys(byArtifact))
 	}
 
 	want := []string{
@@ -803,8 +815,14 @@ func TestManifestsAgreeOnVersionBinariesAndHashes(t *testing.T) {
 		"handdrop_" + version + "_darwin_arm64.tar.gz",
 		"handdrop_" + version + "_linux_amd64.tar.gz",
 		"handdrop_" + version + "_linux_arm64.tar.gz",
-		"handdrop-setup_" + version + "_windows_amd64.exe",
-		"handdrop-setup_" + version + "_windows_arm64.exe",
+	}
+	if setups == 1 {
+		want = append(want, universalSetup)
+	} else {
+		want = append(want,
+			"handdrop-setup_"+version+"_windows_amd64.exe",
+			"handdrop-setup_"+version+"_windows_arm64.exe",
+		)
 	}
 
 	for _, file := range want {
@@ -832,9 +850,22 @@ func TestManifestsAgreeOnVersionBinariesAndHashes(t *testing.T) {
 	if !strings.Contains(installer, "Scope: user") {
 		t.Errorf("winget installer does not declare the per-user scope")
 	}
-	for _, arch := range []string{"amd64", "arm64"} {
-		if !strings.Contains(installer, "handdrop-setup_"+version+"_windows_"+arch+".exe") {
-			t.Errorf("winget installer does not offer the %s setup", arch)
+	if strings.Contains(installer, universalSetup) {
+		// One universal setup must be offered for both PC families: x64
+		// (Intel/AMD) and ARM64.
+		if got := strings.Count(installer, "handdrop-setup_"+version+"_windows.exe"); got != 2 {
+			t.Errorf("winget installer references the universal setup %d times, want 2 (x64 and arm64)", got)
+		}
+		for _, arch := range []string{"Architecture: x64", "Architecture: arm64"} {
+			if !strings.Contains(installer, arch) {
+				t.Errorf("winget installer does not offer the universal setup for %s", arch)
+			}
+		}
+	} else {
+		for _, arch := range []string{"amd64", "arm64"} {
+			if !strings.Contains(installer, "handdrop-setup_"+version+"_windows_"+arch+".exe") {
+				t.Errorf("winget installer does not offer the %s setup", arch)
+			}
 		}
 	}
 
@@ -877,9 +908,15 @@ func TestFlatpakManifestIsRenderedByTheScript(t *testing.T) {
 	}
 
 	names := sortedKeys(hashes)
-	lines := make([]string, 0, len(names))
+	lines := make([]string, 0, len(names)+2)
 	for _, name := range names {
 		lines = append(lines, hashes[name]+"  "+name)
+	}
+	// The release checksum list also carries the stable setup copy and the
+	// portable tray builds. Neither may leak into the universal setup hash.
+	if hash, ok := hashes["handdrop-setup_"+version+"_windows.exe"]; ok {
+		lines = append(lines, hash+"  handdrop-setup_windows.exe")
+		lines = append(lines, strings.Repeat("a", 64)+"  handdrop-tray_windows_amd64.exe")
 	}
 
 	work := t.TempDir()

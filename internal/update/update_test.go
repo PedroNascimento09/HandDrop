@@ -28,6 +28,14 @@ func TestCompareDottedVersions(t *testing.T) {
 	}
 }
 
+func TestInstallerNameIsOneUniversalSetup(t *testing.T) {
+	for _, arch := range []string{"amd64", "arm64"} {
+		if got := InstallerName("v0.2.0", arch); got != "handdrop-setup_0.2.0_windows.exe" {
+			t.Fatalf("InstallerName(%q) = %q, want the single Windows setup", arch, got)
+		}
+	}
+}
+
 func TestCheckFindsInstallerAndChecksum(t *testing.T) {
 	asset := InstallerName("0.2.0", runtime.GOARCH)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

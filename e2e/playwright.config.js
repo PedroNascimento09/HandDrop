@@ -1,5 +1,5 @@
 const path = require('path');
-const { defineConfig } = require('@playwright/test');
+const { defineConfig, devices } = require('@playwright/test');
 
 const root = path.resolve(__dirname, '..');
 const tmp = path.join(__dirname, '.tmp');
@@ -15,6 +15,15 @@ module.exports = defineConfig({
   // keeps a pause test from overlapping another test's upload.
   workers: 1,
   reporter: process.env.CI ? [['line']] : [['list']],
+  // Every page a phone can open is checked in the three engines phones use:
+  // Chromium (Android Chrome), WebKit (iPhone Safari) and Firefox, plus an
+  // Android phone profile for touch targets and the narrow viewport.
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
+    { name: 'webkit', use: { ...devices['Desktop Safari'] } },
+    { name: 'pixel-7', use: { ...devices['Pixel 7'] } },
+  ],
   use: {
     baseURL: 'http://127.0.0.1:8799',
     trace: 'retain-on-failure',

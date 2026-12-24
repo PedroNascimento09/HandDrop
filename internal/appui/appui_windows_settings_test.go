@@ -112,3 +112,55 @@ func TestEscapeClosesTheEditor(t *testing.T) {
 		t.Fatalf("escape left editing=%v pin=%q", w.pinEditing, w.pin)
 	}
 }
+
+// The Settings page is taller than the minimum window, so it scrolls as one
+// page instead of stacking rows: the wheel reveals the rest of the Shortcuts
+// card, the footer stays pinned, and the scroll stops at the measured end.
+func TestSettingsScrollsInsteadOfOverlapping(t *testing.T) {
+	w := proofWindow(paneSettings, true)
+	frame := proofFrame(t, w, 820, 660, 1)
+	if w.settingsMax <= 0 {
+		t.Fatal("the Settings page has no scroll range at the minimum window")
+	}
+	if settingsTextSet(frame)["Receive shortcut"] {
+		t.Fatal("the second shortcut row already fits; the scroll proof no longer exercises scrolling")
+	}
+	if settingsHotspotSet(frame)["shortcut:receive"] {
+		t.Fatal("a scrolled-out shortcut still has a click target")
+	}
+
+	for i := 0; i < 12; i++ {
+		w.scrollSettings(-120)
+	}
+	frame = proofFrame(t, w, 820, 660, 1)
+	if w.settingsScroll == 0 {
+		t.Fatal("the wheel did not move the Settings page")
+	}
+	if !settingsTextSet(frame)["Receive shortcut"] {
+		t.Fatal("scrolling down never revealed the second shortcut row")
+	}
+	if !settingsHotspotSet(frame)["shortcut:receive"] {
+		t.Fatal("the revealed shortcut has no click target")
+	}
+	if ids := settingsHotspotSet(frame); !ids["settings:update"] || !ids["settings:log"] {
+		t.Fatal("the pinned footer lost a link while the page was scrolled")
+	}
+
+	// The page stops at its measured end; a long spin cannot scroll into blank paper.
+	for i := 0; i < 20; i++ {
+		w.scrollSettings(-120)
+	}
+	if w.settingsScroll != w.settingsMax {
+		t.Fatalf("scroll = %d, want the measured end %d", w.settingsScroll, w.settingsMax)
+	}
+	for i := 0; i < 20; i++ {
+		w.scrollSettings(120)
+	}
+	if w.settingsScroll != 0 {
+		t.Fatalf("scroll back = %d, want 0", w.settingsScroll)
+	}
+	w.scrollSettings(120)
+	if w.settingsScroll != 0 {
+		t.Fatalf("scroll above the top = %d, want 0", w.settingsScroll)
+	}
+}

@@ -46,12 +46,13 @@ pane itself. The browser is only the phone's side of the hand-off.
 | `internal/imageconv` | HEIC to JPEG, container and EXIF orientation |
 | `internal/trust` | Remembered devices, bound to the current session token |
 | `internal/discovery` | mDNS announcement and browsing |
-| `internal/native` | Windows tray, menu, two global hotkeys and the QR card behind the `native` tag |
+| `internal/native` | Windows tray, menu, two global hotkeys and the QR card |
 | `internal/config` | JSON preferences in the user config directory |
 | `internal/hotkey` | Shared parser and canonical spelling for recorded global shortcuts |
 | `internal/pinauth` | PIN validation, scrypt hashing and verification |
 | `internal/folderpicker` | The native Windows folder dialog |
 | `internal/update` | GitHub release check, checksum-verified installer download and launch |
+| `internal/localhttp` | The transport for loopback and paired-PC calls; accepts HandDrop's self-signed LAN certificate, never used for internet hosts |
 | `internal/applog` | The rotating log file a double-clicked build writes for diagnosis |
 | `internal/brand` | The hand mark and the icon, shared by window, tray and pages |
 | `internal/version` | The single source of the displayed build number |
@@ -141,7 +142,7 @@ detected external stop restores the last LAN URL. Requests from the hotspot
 subnet are tagged `hotspot` in their drop/receive state, so the window says
 **CONNECTED · HANDDROP HOTSPOT** instead of mislabelling them as LAN. Start does not answer until the direct address accepts a TCP connection, so a QR is never painted for an interface that is still coming up. A `HandDrop-*` network from a previous run is reported as stale: `Start` stops it before creating a fresh one, and `Stop` can take it down even though the current process does not own it.
 
-**PC to PC (Beam).** Two HandDrop PCs on the same network see each other over mDNS (`beam=1` plus a stable id); the neutral instance is resolved to the chosen name by `GET /api/peer`. The To another PC page posts to `POST /api/beam`; the sender offers metadata to `POST /api/beam/offer`, waits for Accept unless already paired, then streams the originals as one multipart body to `POST /api/beam/offer/{id}/files` — no ZIP on the wire. The receiver places them with the same folder, ZIP preference and duplicate check as a phone batch. Across different Wi-Fi networks, a **Beam link** reuses the Windows hotspot: the host copies an `HDB1|…` invite, the other PC joins the private Wi-Fi, registers at `POST /api/beam/join`, and then uses the same Beam paths. Full detail in [docs/pc-to-pc.md](pc-to-pc.md).
+**PC to PC (Beam).** Two HandDrop PCs on the same network see each other over mDNS (`beam=1` plus a stable id); the neutral instance is resolved to the chosen name by `GET /api/peer`. The To another PC page posts to `POST /api/beam`; the sender offers metadata to `POST /api/beam/offer`, waits for Accept unless already paired, then streams each original as its own encrypted request to `POST /api/beam/offer/{id}/file/{index}` — no ZIP on the wire. The old unencrypted multipart door (`POST /api/beam/offer/{id}/files`) is closed. The receiver places them with the same folder, ZIP preference and duplicate check as a phone batch. Across different Wi-Fi networks, a **Beam link** reuses the Windows hotspot: the host copies an `HDB1|…` invite, the other PC joins the private Wi-Fi, registers at `POST /api/beam/join`, and then uses the same Beam paths. Full detail in [docs/pc-to-pc.md](pc-to-pc.md).
 
 **A receive code for the PC.** The Receive tab's **Generate a code**, the tray icon
 and `Ctrl+Shift+R` post to `POST /api/receive` over loopback. The server

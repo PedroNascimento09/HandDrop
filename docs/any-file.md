@@ -123,8 +123,11 @@ As páginas do telemóvel e a do histórico partilham quinze catálogos
 (`frontend/i18n.langs.js`) e um motor (`frontend/i18n.js`) que troca de língua
 sem recarregar: cada nó guarda o texto inglês de origem e é repintado no lugar.
 A escolha vive em `localStorage` e no cookie `hd_lang`; o PC grava a sua em
-`config.json` e o servidor semeia o cookie do próximo telemóvel com ela. Sem
-escolha, segue `Accept-Language` e, por fim, inglês. `node --test
+`config.json` e o servidor semeia o cookie do próximo telemóvel com ela. Na
+janela nativa, a língua escolhe-se no topo, num pequeno retângulo à esquerda da
+versão: o clique abre a lista das quinze línguas e a mudança é imediata. As
+Settings já não têm botão de língua. Sem escolha, segue `Accept-Language` e, por
+fim, inglês. `node --test
 frontend/i18n.test.js` falha se faltar uma chave, houver duas iguais, sobrar uma
 sem uso ou faltar uma frase com contagem em qualquer língua.
 

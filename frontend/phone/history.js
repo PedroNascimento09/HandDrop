@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const $ = (name) => document.getElementById(name);
-  const el = { list: $('list'), empty: $('empty'), error: $('error'), refresh: $('refresh'), pcName: $('pcName') };
+  const el = { list: $('list'), empty: $('empty'), error: $('error'), refresh: $('refresh'), pcName: $('pcName'), filter: $('filter') };
   const locale = () => (window.HandDropI18n && window.HandDropI18n.lang) || 'en';
   const dateFormat = () => new Intl.DateTimeFormat(locale() === 'pt' ? 'pt-PT' : locale(), { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
   const size = (bytes) => {
@@ -21,10 +21,24 @@
     const dot = n.lastIndexOf('.');
     return dot >= 0 && n.length - dot - 1 >= 1 && n.length - dot - 1 <= 4 ? n.slice(dot + 1).toUpperCase() : 'FILE';
   };
-  const render = (entries) => {
-    latest = entries;
+  const matches = (entry, query) => {
+    if (!query) return true;
+    const hay = [entry.name, entry.source, entry.rel, entry.type].filter(Boolean).join(' ').toLowerCase();
+    return hay.includes(query);
+  };
+
+  const draw = () => {
+    const all = latest;
+    const query = (el.filter ? el.filter.value : '').trim().toLowerCase();
+    const entries = query ? all.filter((entry) => matches(entry, query)) : all;
     el.list.textContent = '';
     el.empty.hidden = entries.length > 0;
+    if (!entries.length) {
+      el.empty.textContent = all.length && query
+        ? 'No matches.'
+        : 'Nothing yet. Files you send appear here.';
+      return;
+    }
     for (const entry of entries) {
       const row = document.createElement('article');
       row.className = 'row' + (entry.exists ? '' : ' missing');
@@ -50,7 +64,13 @@
       el.list.append(row);
     }
   };
-  window.addEventListener('hd:lang', () => { if (latest.length) render(latest); });
+  const render = (entries) => {
+    latest = entries;
+    draw();
+  };
+
+  if (el.filter) el.filter.addEventListener('input', draw);
+  window.addEventListener('hd:lang', () => { draw(); });
   const load = async () => {
     el.error.hidden = true;
     try {

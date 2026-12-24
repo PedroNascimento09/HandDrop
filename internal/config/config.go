@@ -22,6 +22,10 @@ const MaxBatchFiles = 1000
 const MaxUploadBytes = 32 << 30
 
 type Config struct {
+	// SchemaVersion names the layout of this file. It is written on every
+	// save so a future migration can tell an old file from a new one instead
+	// of guessing from which fields happen to be present.
+	SchemaVersion  int    `json:"schema_version,omitempty"`
 	Port           int    `json:"port"`
 	BindLAN        bool   `json:"bind_lan"`
 	Hotkey         string `json:"hotkey"`
@@ -64,6 +68,10 @@ type Config struct {
 	// phone batch as one archive instead of loose photos. The per-code choice
 	// in the window overrides it without changing other sessions.
 	ReceiveZip bool `json:"receive_zip"`
+	// AutoSave commits a finished phone batch straight into the receive
+	// folder, without waiting for the Save card. A failed save leaves the
+	// batch pending, so nothing is discarded when the folder is unavailable.
+	AutoSave bool `json:"auto_save"`
 	// ReceiveFolder is the folder the user picked in the Windows folder dialog.
 	// Empty means the normal destination folder. It is remembered across
 	// hand-offs and only used as the default in the Save dialog.
@@ -79,6 +87,24 @@ type Config struct {
 	// generated on first use. Off by default: HTTP keeps the QR scannable
 	// without a browser warning.
 	HTTPS bool `json:"https,omitempty"`
+	// DisableUpdateCheck stops the background release check that asks GitHub
+	// for a newer version. The manual "Check for updates" link still works.
+	DisableUpdateCheck bool `json:"disable_update_check,omitempty"`
+	// StartWithWindows writes a current-user Run entry so HandDrop opens at
+	// sign-in. Off by default and never set without the owner's switch.
+	StartWithWindows bool `json:"start_with_windows,omitempty"`
+	// CloseToTray keeps HandDrop running in the notification area when the
+	// window is closed, so the phone links stay open. Off by default: closing
+	// the window quits unless the owner asks for the tray.
+	CloseToTray bool `json:"close_to_tray,omitempty"`
+	// ContextMenu adds "Send to phone via HandDrop" to the Explorer right-click
+	// menu for files. It is a current-user registry entry under
+	// HKCU\Software\Classes\*\shell, so it needs no administrator rights.
+	ContextMenu bool `json:"context_menu,omitempty"`
+	// PhoneFolders maps a linked phone's id to its own destination folder.
+	// A phone without an entry saves into the default destination, like the
+	// window shows in Settings -> Phones. Removed when the phone is forgotten.
+	PhoneFolders map[string]string `json:"phone_folders,omitempty"`
 	// WatchFolders are folders whose new files are sent to the phone as a
 	// drop automatically. Empty means off.
 	WatchFolders []string `json:"watch_folders,omitempty"`
@@ -132,6 +158,7 @@ func Default() Config {
 		destination = filepath.Join(home, "Downloads", "HandDrop")
 	}
 	return Config{
+		SchemaVersion:  1,
 		Port:           8778,
 		BindLAN:        true,
 		Hotkey:         "Ctrl+Shift+V",
@@ -316,6 +343,9 @@ func (c Config) Normalize() Config {
 	// numbers. Changing the default port used to leave Normalize quietly
 	// rewriting an old config back to the previous one.
 	d := Default()
+	if c.SchemaVersion <= 0 {
+		c.SchemaVersion = d.SchemaVersion
+	}
 	if c.Port <= 0 || c.Port > 65535 {
 		c.Port = d.Port
 	}

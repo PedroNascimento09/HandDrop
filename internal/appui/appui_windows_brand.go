@@ -3,11 +3,30 @@
 package appui
 
 import (
+	"image"
+	"sync"
 	"syscall"
 	"unsafe"
 
 	"github.com/PedroNascimento09/handdrop/internal/brand"
 )
+
+// brandArts caches the hand at each size it has been drawn at. Resizing with
+// the area filter is the most expensive part of painting the masthead, and
+// the size only changes when the window zoom does.
+var brandArts sync.Map // map[[2]int]*image.NRGBA
+
+func brandArt(width, height int) *image.NRGBA {
+	key := [2]int{width, height}
+	if cached, ok := brandArts.Load(key); ok {
+		return cached.(*image.NRGBA)
+	}
+	art := brand.Resize(brand.Hand(), width, height)
+	if art != nil {
+		brandArts.Store(key, art)
+	}
+	return art
+}
 
 // brandMark paints the hand itself, with its transparency composited onto the
 // paper gradient already on the surface. A row sample is enough because the
@@ -34,14 +53,15 @@ func brandMark(hdc uintptr, box rect) {
 	if width < 1 || height < 1 {
 		return
 	}
-	art := brand.Resize(source, width, height)
+	art := brandArt(width, height)
 	if art == nil {
 		return
 	}
 
 	left := box.left + int32((boxWidth-width)/2)
 	top := box.top + int32((boxHeight-height)/2)
-	pix := make([]uint32, boxWidth*boxHeight)
+	pix := takeShapePix(boxWidth * boxHeight)
+	defer putShapePix(pix)
 	for y := 0; y < boxHeight; y++ {
 		wall := sampledColor(hdc, box.left+1, box.top+int32(y), paper)
 		for x := 0; x < boxWidth; x++ {

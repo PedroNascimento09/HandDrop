@@ -77,6 +77,77 @@ func (s *Server) handleDropCreate(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// maxNoteRunes bounds a text note from the window. It is generous for a link
+// or a paragraph and small enough to stay instant on any phone.
+const maxNoteRunes = 4000
+
+// handleDropText is the window's note door: one text note becomes a .txt drop
+// with the same QR, lifetime and phone page as a file batch. The phone page
+// already previews and copies text files, so nothing new is needed there.
+func (s *Server) handleDropText(w http.ResponseWriter, r *http.Request) {
+	if s.pauseRefuses(w) {
+		return
+	}
+	var body struct {
+		Text string `json:"text"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxNoteRunes*4+1024))
+	if err := decoder.Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Could not read the note."})
+		return
+	}
+	text := strings.ReplaceAll(body.Text, "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	if strings.TrimSpace(text) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Write a note or paste a link first."})
+		return
+	}
+	if len([]rune(text)) > maxNoteRunes {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "The note is too long."})
+		return
+	}
+
+	s.tempMu.RLock()
+	defer s.tempMu.RUnlock()
+	s.sweep()
+
+	id := drops.NewID()
+	if id == "" {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not allocate a link"})
+		return
+	}
+	dir := filepath.Join(s.tempDir, "drops", id)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		writeUploadFailure(w, err, true)
+		return
+	}
+	name := "note-" + time.Now().Format("20060102-150405") + ".txt"
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		os.RemoveAll(dir)
+		writeUploadFailure(w, err, true)
+		return
+	}
+	drop := s.drops.Add(id, []drops.File{{
+		ID:   name,
+		Name: name,
+		Path: path,
+		Type: "text/plain; charset=utf-8",
+		Size: int64(len(text)),
+	}})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":        true,
+		"id":        drop.ID,
+		"url":       s.base() + "/d/" + drop.ID,
+		"qr":        "/d/" + drop.ID + "/qr.png",
+		"expiresAt": drop.ExpiresAt,
+		"count":     len(drop.Files),
+		"name":      drop.Files[0].Name,
+		"size":      drop.Files[0].Size,
+		"type":      drop.Files[0].Type,
+	})
+}
+
 // dropStatePayload is the batch the PC should be showing, if any: the window
 // adopts it, so a hotkey or tray drop appears where one chosen from the Send
 // tab appears.

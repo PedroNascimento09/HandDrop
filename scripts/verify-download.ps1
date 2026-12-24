@@ -2,7 +2,7 @@
 # Authenticode signature when the release is signed, and the build provenance
 # when the GitHub CLI is installed.
 #
-#   .\scripts\verify-download.ps1 .\handdrop-setup_0.1.2.1_windows_amd64.exe
+#   .\scripts\verify-download.ps1 .\handdrop-setup_0.1.6_windows.exe
 #
 # Exits 1 only for a hash mismatch or an invalid signature. An unsigned build is
 # reported as NotSigned, because it is the current state of the project.

@@ -8,6 +8,8 @@
     empty: $('empty'),
     stage: $('stage'),
     video: $('video'),
+    image: $('image'),
+    controls: $('controls'),
     playBig: $('playBig'),
     playSmall: $('playSmall'),
     seek: $('seek'),
@@ -37,11 +39,18 @@
   };
 
   const VIDEO_EXT = /\.(mp4|m4v|mov|webm|mkv|avi|ogv|mpe?g)$/i;
+  const IMAGE_EXT = /\.(jpe?g|png|gif|webp|heic|heif|avif|bmp|tiff?)$/i;
 
   const isVideo = (file) => {
     const type = String(file.type || '').toLowerCase();
     if (type.startsWith('video/')) return true;
     return VIDEO_EXT.test(String(file.name || ''));
+  };
+
+  const isImage = (file) => {
+    const type = String(file.type || '').toLowerCase();
+    if (type.startsWith('image/')) return true;
+    return IMAGE_EXT.test(String(file.name || ''));
   };
 
   const formatTime = (seconds) => {
@@ -124,33 +133,53 @@
   const showCurrent = (autoplay) => {
     const file = current();
     if (!file) return;
+    const photo = isImage(file);
+    const noun = photo ? 'photo' : 'video';
+    const fallback = photo ? 'Photo' : 'Video';
     showError('');
     say('');
-    state.switching = true;
-    el.spinner.hidden = false;
-    el.video.pause();
-    el.video.src = file.url;
-    el.video.load();
-    el.seek.value = '0';
-    el.seek.style.setProperty('--seek', '0%');
-    el.seek.disabled = true;
-    el.cur.textContent = '0:00';
-    el.dur.textContent = '0:00';
-    el.title.textContent = file.name || 'Video';
+    state.switching = !photo;
+    el.stage.classList.toggle('isImage', photo);
+    el.playBig.hidden = photo;
+    el.spinner.hidden = true;
+    if (photo) {
+      el.video.pause();
+      el.video.removeAttribute('src');
+      el.video.hidden = true;
+      el.image.hidden = false;
+      // The large preview covers HEIC and very large photos; Download still
+      // hands over the original file byte for byte.
+      el.image.src = file.preview || file.url;
+      el.image.alt = file.name || 'Photo';
+    } else {
+      el.image.hidden = true;
+      el.image.removeAttribute('src');
+      el.image.alt = '';
+      el.video.hidden = false;
+      el.spinner.hidden = false;
+      el.video.src = file.url;
+      el.video.load();
+      el.seek.value = '0';
+      el.seek.style.setProperty('--seek', '0%');
+      el.seek.disabled = true;
+      el.cur.textContent = '0:00';
+      el.dur.textContent = '0:00';
+    }
+    el.title.textContent = file.name || fallback;
     const parts = [];
     const when = formatDate(file.at);
     if (when) parts.push(when);
     if (file.size) parts.push(formatSize(file.size));
-    parts.push('Original quality');
+    if (!photo) parts.push('Original quality');
     el.meta.textContent = parts.join('  ·  ');
-    document.title = `${file.name || 'Video'} — HandDrop`;
+    document.title = `${file.name || fallback} — HandDrop`;
     el.download.href = file.url;
-    el.download.setAttribute('download', file.name || 'video');
-    el.download.setAttribute('aria-label', `Download ${file.name || 'video'}`);
+    el.download.setAttribute('download', file.name || noun);
+    el.download.setAttribute('aria-label', `Download ${file.name || noun}`);
     el.prevBtn.disabled = false;
     el.nextBtn.disabled = false;
-    el.prevBtn.setAttribute('aria-label', 'Previous video');
-    el.nextBtn.setAttribute('aria-label', 'Next video');
+    el.prevBtn.setAttribute('aria-label', `Previous ${noun}`);
+    el.nextBtn.setAttribute('aria-label', `Next ${noun}`);
 
     const multiple = state.videos.length > 1;
     el.counter.hidden = !multiple;
@@ -158,7 +187,7 @@
     el.nextBtn.hidden = !multiple;
     el.rail.hidden = !multiple;
     if (multiple) {
-      el.counter.textContent = `${state.index + 1} / ${state.videos.length} videos`;
+      el.counter.textContent = `${state.index + 1} / ${state.videos.length} ${noun}s`;
       el.rail.querySelectorAll('.railChip').forEach((chip, index) => {
         chip.setAttribute('aria-current', index === state.index ? 'true' : 'false');
       });
@@ -167,18 +196,18 @@
         active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       }
     }
-    if (autoplay) {
+    if (autoplay && !photo) {
       const started = el.video.play();
       if (started && typeof started.catch === 'function') started.catch(() => {});
     }
-    syncPlayButton();
+    if (!photo) syncPlayButton();
   };
 
   const selectVideo = (index, keepPlaying) => {
     if (!state.videos.length) return;
     const count = state.videos.length;
     const next = ((index % count) + count) % count;
-    const playing = keepPlaying || (!el.video.paused && !el.video.ended);
+    const playing = keepPlaying || (!el.video.paused && !el.video.ended && !isImage(current()));
     state.index = next;
     showCurrent(playing);
   };
@@ -290,7 +319,7 @@
   el.prevBtn.addEventListener('click', () => selectVideo(state.index - 1));
   el.nextBtn.addEventListener('click', () => selectVideo(state.index + 1));
 
-  el.fullBtn.addEventListener('click', () => {
+  const toggleFullscreen = () => {
     if (document.fullscreenElement) {
       document.exitFullscreen().catch(() => {});
       return;
@@ -298,7 +327,9 @@
     if (typeof el.stage.requestFullscreen === 'function') {
       el.stage.requestFullscreen().catch(() => {});
     }
-  });
+  };
+  el.fullBtn.addEventListener('click', toggleFullscreen);
+  el.image.addEventListener('click', toggleFullscreen);
 
   el.openBtn.addEventListener('click', () => postAction('open', 'Opened in your player.'));
   el.revealBtn.addEventListener('click', () => postAction('reveal', 'Shown in its folder.'));
@@ -307,6 +338,30 @@
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
     const tag = (event.target && event.target.tagName) || '';
     if (tag === 'INPUT' && event.target !== el.seek) return;
+    if (isImage(current())) {
+      if (event.key === ' ' || event.key === 'f') {
+        if (tag === 'BUTTON' || tag === 'A') return;
+        event.preventDefault();
+        toggleFullscreen();
+        return;
+      }
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        if (state.videos.length < 2) return;
+        event.preventDefault();
+        selectVideo(state.index + (event.key === 'ArrowRight' ? 1 : -1));
+        return;
+      }
+      if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+        if (state.videos.length < 2) return;
+        event.preventDefault();
+        selectVideo(state.index + (event.key === 'ArrowDown' ? 1 : -1));
+        return;
+      }
+      if (event.key === 'Home') {
+        selectVideo(0);
+        return;
+      }
+    }
     if (event.key === ' ' || event.key === 'k') {
       if (tag === 'BUTTON' || tag === 'A') return;
       event.preventDefault();
@@ -340,13 +395,18 @@
     fetch('/api/received', { cache: 'no-store' })
       .then((response) => response.json())
       .then((data) => {
-        state.videos = (Array.isArray(data.received) ? data.received : []).filter(isVideo);
+        const all = Array.isArray(data.received) ? data.received : [];
+        const wanted = new URLSearchParams(window.location.search).get('id') || '';
+        const target = all.find((file) => file.id === wanted);
+        // Photos and videos are separate carousels: opening a video never
+        // walks into photos by accident, and a photo batch stays photos.
+        const photo = Boolean(target && isImage(target));
+        state.videos = all.filter(photo ? isImage : isVideo);
         el.loading.hidden = true;
         if (!state.videos.length) {
           el.empty.hidden = false;
           return;
         }
-        const wanted = new URLSearchParams(window.location.search).get('id') || '';
         const found = state.videos.findIndex((file) => file.id === wanted);
         state.index = found >= 0 ? found : 0;
         el.viewer.hidden = false;

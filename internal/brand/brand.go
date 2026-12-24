@@ -18,6 +18,9 @@ var HandPNG []byte
 //go:embed icon.png
 var IconPNG []byte
 
+//go:embed icon-192.png
+var Icon192PNG []byte
+
 var (
 	handOnce sync.Once
 	hand     *image.NRGBA

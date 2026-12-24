@@ -56,7 +56,19 @@ test('a received video opens in the loopback viewer with its original offer', as
   await expect(page.locator('#empty')).toBeHidden();
   await expect(page.locator('#title')).toHaveText(entry.name);
   await expect(page.locator('#meta')).toContainText('Original quality');
-  await expect(page.locator('#prevBtn')).toBeHidden();
+  // One video means no arrows; a second saved video (another spec) turns the
+  // video carousel on with this clip still on stage.
+  const listed = (await (await request.get('/api/received')).json()).received || [];
+  const videos = listed.filter((file) => String(file.type || '').startsWith('video/'));
+  if (videos.length > 1) {
+    await expect(page.locator('#prevBtn')).toBeVisible();
+    await expect(page.locator('#nextBtn')).toBeVisible();
+    await expect(page.locator('#counter')).toHaveText(new RegExp(`/ ${videos.length} videos$`));
+    await expect(page.locator('#title')).toHaveText(entry.name);
+  } else {
+    await expect(page.locator('#prevBtn')).toBeHidden();
+    await expect(page.locator('#nextBtn')).toBeHidden();
+  }
 
   const download = page.locator('#download');
   await expect(download).toHaveAttribute('download', entry.name);

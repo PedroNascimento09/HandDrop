@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"image/png"
 	"net/http"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -62,9 +63,9 @@ func TestDiagnosticsExposePreviewCountersWithoutPaths(t *testing.T) {
 			t.Fatalf("diagnostics missing %q: %s", key, rec.Body.String())
 		}
 	}
-	// The upload builds the preview and its tile from one decode, so both
-	// TileFor calls are cache hits instead of tile builds.
-	if payload.Previews["cache_hits"] < 2 || payload.Previews["tiles_built"] != 0 {
+	// Warming and the first TileFor share one tile build; the next call is a
+	// cache hit. The warm queue may still be running when diagnostics are read.
+	if payload.Previews["cache_hits"] < 1 || payload.Previews["tiles_built"] != 1 {
 		t.Fatalf("diagnostics counters did not move: %s", rec.Body.String())
 	}
 	if payload.Previews["failures"] != 0 {
@@ -72,5 +73,39 @@ func TestDiagnosticsExposePreviewCountersWithoutPaths(t *testing.T) {
 	}
 	if strings.Contains(rec.Body.String(), item.Path) || strings.Contains(rec.Body.String(), item.ID) {
 		t.Fatalf("diagnostics leaked a local path or ID: %s", rec.Body.String())
+	}
+}
+
+// The report behind Copy diagnostics is plain text for a public issue: it
+// names the build and switches and keeps every path, address and token out.
+func TestDiagnosticsReportIsCopyableAndCarriesNoPaths(t *testing.T) {
+	h := newHarness(t)
+	rec := h.local(http.MethodGet, "/api/diagnostics/report", nil, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("diagnostics report: %d %s", rec.Code, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/plain") {
+		t.Fatalf("report content type = %q, want text/plain", ct)
+	}
+	report := rec.Body.String()
+	for _, want := range []string{
+		"HandDrop diagnostics\n",
+		"version: " + Version + "\n",
+		"platform: " + runtime.GOOS + "/" + runtime.GOARCH + "\n",
+		"port: ",
+		"bind_lan: ",
+		"security_mode: ",
+		"context_menu: false\n",
+		"hotspot_available: ",
+		"previews_tiles_built: ",
+	} {
+		if !strings.Contains(report, want) {
+			t.Fatalf("report missing %q:\n%s", want, report)
+		}
+	}
+	for _, banned := range []string{"handdrop-share-", h.server.session.Token(), "127.0.0.1", "http://", "https://"} {
+		if banned != "" && strings.Contains(report, banned) {
+			t.Fatalf("report leaked %q:\n%s", banned, report)
+		}
 	}
 }

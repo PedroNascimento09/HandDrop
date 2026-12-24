@@ -23,7 +23,7 @@ import (
 func selfSignedCert(dir string) (tls.Certificate, error) {
 	certPath := filepath.Join(dir, "handdrop.crt")
 	keyPath := filepath.Join(dir, "handdrop.key")
-	if cert, err := tls.LoadX509KeyPair(certPath, keyPath); err == nil {
+	if cert, err := tls.LoadX509KeyPair(certPath, keyPath); err == nil && certCoversLAN(cert, lanIP()) {
 		return cert, nil
 	}
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -59,6 +59,29 @@ func selfSignedCert(dir string) (tls.Certificate, error) {
 		return tls.Certificate{}, err
 	}
 	return tls.LoadX509KeyPair(certPath, keyPath)
+}
+
+// certCoversLAN reports whether the saved certificate already names the
+// current LAN address. A laptop that moves between networks gets a fresh
+// certificate instead of one that only matches yesterday's Wi-Fi.
+func certCoversLAN(cert tls.Certificate, ip string) bool {
+	if len(cert.Certificate) == 0 {
+		return false
+	}
+	leaf, err := x509.ParseCertificate(cert.Certificate[0])
+	if err != nil || time.Now().After(leaf.NotAfter) {
+		return false
+	}
+	if ip == "" {
+		return true
+	}
+	want := net.ParseIP(ip)
+	for _, have := range leaf.IPAddresses {
+		if have.Equal(want) {
+			return true
+		}
+	}
+	return false
 }
 
 func lanIP() string {

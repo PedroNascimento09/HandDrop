@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/PedroNascimento09/handdrop/internal/localhttp"
 	"github.com/grandcat/zeroconf"
 )
 
@@ -36,6 +37,9 @@ type Service struct {
 	// Generic marks a discovered service whose name still has to be looked
 	// up from its HandDrop endpoint.
 	Generic bool
+	// HTTPS marks a server that answers with its own self-signed TLS
+	// certificate, so peers call it over https:// instead of http://.
+	HTTPS bool
 }
 
 type Advertiser struct {
@@ -82,6 +86,9 @@ func Advertise(info Service) (*Advertiser, error) {
 	if info.Beam {
 		text = append(text, "beam=1")
 	}
+	if info.HTTPS {
+		text = append(text, "https=1")
+	}
 
 	server, err := zeroconf.Register(instance, ServiceType, "local.", info.Port, text, nil)
 	if err != nil {
@@ -113,15 +120,16 @@ func checkMDNSPort() error {
 	return fmt.Errorf("UDP 5353 is already in use by another mDNS responder (usually Bonjour/Windows, another HandDrop instance, or a VPN) or blocked by the firewall (IPv4: %v; IPv6: %v)", ipv4Err, ipv6Err)
 }
 
-// Note turns a discovery failure into the explanation shown in the log and
-// /api/state. Discovery is optional: the QR code and the printed LAN URL reach
-// the same server, so a busy 5353 must never sound like the app is broken.
+// Note turns a discovery failure into the short, human note shown in the
+// window, the terminal banner and /api/state. Discovery is optional: the QR
+// code and the typed address reach the same server, so the note says what
+// still works and never repeats raw socket errors. The technical detail stays
+// in the log.
 func Note(err error) string {
 	if err == nil {
 		return ""
 	}
-	detail := strings.TrimPrefix(err.Error(), "mDNS unavailable: ")
-	return "mDNS unavailable — use the QR code or the direct LAN URL; automatic discovery is optional. " + detail
+	return "Automatic discovery is off on this network. Use the QR code or the typed address — everything else works."
 }
 
 func (a *Advertiser) Stop() {
@@ -244,7 +252,7 @@ func isDigit(value byte) bool {
 // asking their /api/peer endpoint. Older builds already advertise their name,
 // so they are left untouched; a failed lookup keeps the opaque instance name.
 func resolveNames(services []Service) {
-	client := &http.Client{Timeout: 800 * time.Millisecond}
+	client := localhttp.Client(800 * time.Millisecond)
 	var wg sync.WaitGroup
 	for index := range services {
 		if !services[index].Generic {
@@ -289,11 +297,15 @@ func serviceBase(service Service) string {
 	if service.Port <= 0 {
 		return ""
 	}
+	scheme := "http"
+	if service.HTTPS {
+		scheme = "https"
+	}
 	if service.IP != "" {
-		return fmt.Sprintf("http://%s:%d", service.IP, service.Port)
+		return fmt.Sprintf("%s://%s:%d", scheme, service.IP, service.Port)
 	}
 	if host := strings.TrimSuffix(service.Host, "."); host != "" {
-		return fmt.Sprintf("http://%s:%d", host, service.Port)
+		return fmt.Sprintf("%s://%s:%d", scheme, host, service.Port)
 	}
 	return ""
 }
@@ -333,6 +345,8 @@ func toService(entry *zeroconf.ServiceEntry) Service {
 			name = value
 		case "private":
 			private = value == "1"
+		case "https":
+			service.HTTPS = value == "1"
 		}
 	}
 

@@ -80,6 +80,10 @@
     photoDiscard: $('photoDiscard'),
     photoHintText: $('photoHintText'),
     finishOverlay: $('finishOverlay'),
+    textInput: $('textInput'),
+    textSend: $('textSend'),
+    pasteText: $('pasteText'),
+    textCount: $('textCount'),
   };
 
   const state = {
@@ -606,8 +610,9 @@
     }
     if (status !== 200) { toast('Could not create the link.'); return; }
 
-    el.shareAddress.textContent = String(body.address || '').split('?')[0];
-    el.shareAddress.dataset.full = body.address || '';
+    const full = String(body.url || body.address || '');
+    el.shareAddress.textContent = full.split('?')[0];
+    el.shareAddress.dataset.full = full;
     showView('share');
   };
 
@@ -640,6 +645,50 @@
 
   el.cameraButton.addEventListener('click', () => el.fileCamera.click());
   el.libraryButton.addEventListener('click', () => el.fileLibrary.click());
+
+  const updateTextCount = () => {
+    if (!el.textInput || !el.textCount) return;
+    const locale = (window.HandDropI18n && window.HandDropI18n.lang) || undefined;
+    const used = (el.textInput.value || '').length;
+    el.textCount.textContent = `${used.toLocaleString(locale)} / ${(32000).toLocaleString(locale)}`;
+    el.textCount.classList.toggle('near', used >= 30000);
+  };
+
+  const sendNote = () => {
+    const text = (el.textInput.value || '').trim();
+    if (!text) { el.textInput.focus(); return; }
+    if (!state.token) { requirePin(); return; }
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '').replace('T', '-');
+    const file = new File([text], `note-${stamp}.txt`, { type: 'text/plain' });
+    el.textInput.value = '';
+    updateTextCount();
+    const box = el.textInput.closest('.textBox');
+    if (box) box.open = false;
+    addFiles([file]);
+  };
+
+  if (el.textInput) {
+    el.textInput.addEventListener('input', updateTextCount);
+    el.textInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+        event.preventDefault();
+        sendNote();
+      }
+    });
+    updateTextCount();
+  }
+  if (el.pasteText && el.textInput) {
+    el.pasteText.addEventListener('click', async () => {
+      try {
+        const text = await navigator.clipboard.readText();
+        if (text) {
+          el.textInput.value = text.slice(0, 32000);
+          el.textInput.dispatchEvent(new Event('input'));
+        }
+      } catch { el.textInput.focus(); }
+    });
+  }
+  if (el.textSend) el.textSend.addEventListener('click', sendNote);
 
   el.shareButton.addEventListener('click', openShare);
 
@@ -811,7 +860,15 @@
 
   const start = () => {
     el.deviceName.textContent = deviceName();
-    const fromUrl = new URLSearchParams(window.location.search).get('t');
+    const params = new URLSearchParams(window.location.search);
+    const shared = params.get('handdrop_share_text');
+    if (shared && el.textInput) {
+      el.textInput.value = shared.slice(0, 32000);
+      updateTextCount();
+      const box = el.textInput.closest('.textBox');
+      if (box) box.open = true;
+    }
+    const fromUrl = params.get('t');
     if (fromUrl) {
       saveToken(fromUrl);
       window.history.replaceState({}, '', window.location.pathname);

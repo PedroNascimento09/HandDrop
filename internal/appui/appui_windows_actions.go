@@ -23,10 +23,35 @@ func (w *Window) click(x, y int32) {
 	hotspotPrompt := w.hotspotPrompt
 	tutorialOpen := w.tutorialOpen
 	pinDialog := w.pinEditing && w.pane == paneSettings
+	noteDialog := w.noteOpen && w.pane == paneSend
 	qrFull := w.qrFull
+	langMenu := w.langMenuOpen
 	qrPresent := (w.pane == paneSend && w.qr != nil) || (w.pane == paneReceive && w.recvQR != nil)
 	w.mu.Unlock()
 	id := w.hotspotAt(x, y)
+	// A pointer click takes the focus back from the keyboard; the next Tab
+	// starts again from the first visible control.
+	w.mu.Lock()
+	focusWas := w.settingsFocus
+	w.settingsFocus = ""
+	w.mu.Unlock()
+	if focusWas != "" {
+		w.repaint()
+	}
+	if langMenu {
+		// The list is closed by a click on a row or anywhere else; nothing
+		// behind it runs for that click.
+		if strings.HasPrefix(id, "lang:") {
+			w.run(id)
+			return
+		}
+		w.mu.Lock()
+		w.langMenuOpen = false
+		w.langFocus = -1
+		w.mu.Unlock()
+		w.repaint()
+		return
+	}
 	if qrFull {
 		// The full-window code is modal over everything else: only its close
 		// cross works, and a code that vanished closes the view instead of
@@ -47,6 +72,15 @@ func (w *Window) click(x, y int32) {
 		// The guide is modal for the pane, but the caption stays usable so
 		// the window never traps the person.
 		if id == "tutorial:close" || strings.HasPrefix(id, "win:") || strings.HasPrefix(id, "theme:") {
+			w.run(id)
+		}
+		return
+	}
+	if noteDialog {
+		// The text card is modal for the Send pane, but the tabs keep working
+		// so the window never traps the person on it.
+		if strings.HasPrefix(id, "note:") || strings.HasPrefix(id, "win:") ||
+			strings.HasPrefix(id, "theme:") || strings.HasPrefix(id, "tab:") {
 			w.run(id)
 		}
 		return
@@ -133,7 +167,35 @@ func inside(box rect, x, y int32) bool {
 func (w *Window) typed(value rune) {
 	w.mu.Lock()
 	changed := false
-	if w.pane == paneSettings && w.nameEditing {
+	if w.pane == paneSend && w.noteOpen {
+		if w.noteSending {
+			w.mu.Unlock()
+			return
+		}
+		runes := []rune(w.noteInput)
+		limit := false
+		switch {
+		case value == 0:
+			if len(runes) > 0 {
+				w.noteInput = string(runes[:len(runes)-1])
+				changed = true
+			}
+		case value == '\n' || (value >= 0x20 && value != 0x7f && !(value >= 0xD800 && value <= 0xDFFF)):
+			if len(runes) < maxNoteRunes {
+				w.noteInput += string(value)
+				changed = true
+			} else {
+				w.noteInvalid = true
+				w.noteError = "The note is too long."
+				changed = true
+				limit = true
+			}
+		}
+		if changed && !limit {
+			w.noteInvalid = false
+			w.noteError = ""
+		}
+	} else if w.pane == paneSettings && w.nameEditing {
 		runes := []rune(w.nameInput)
 		switch {
 		case value == 0:
@@ -175,7 +237,12 @@ func (w *Window) pressed() {
 	w.mu.Lock()
 	editingName := w.nameEditing
 	editing := w.pinEditing
+	noteOpen := w.noteOpen && w.pane == paneSend
 	w.mu.Unlock()
+	if noteOpen {
+		w.sendNote()
+		return
+	}
 	if editingName {
 		w.saveName()
 		return
@@ -192,7 +259,16 @@ func (w *Window) cancelled() {
 	hotspotPrompt := w.hotspotPrompt
 	tutorialOpen := w.tutorialOpen
 	qrFull := w.qrFull
+	langMenu := w.langMenuOpen
 	w.mu.Unlock()
+	if langMenu {
+		w.mu.Lock()
+		w.langMenuOpen = false
+		w.langFocus = -1
+		w.mu.Unlock()
+		w.repaint()
+		return
+	}
 	if qrFull {
 		w.mu.Lock()
 		w.qrFull = false
@@ -224,6 +300,13 @@ func (w *Window) cancelled() {
 	}
 	if w.beamPickerOpen() {
 		w.closeBeamPicker()
+		return
+	}
+	w.mu.Lock()
+	noteOpen := w.noteOpen && w.pane == paneSend
+	w.mu.Unlock()
+	if noteOpen {
+		w.closeNote()
 		return
 	}
 	w.mu.Lock()
@@ -259,6 +342,19 @@ func (w *Window) run(id string) {
 	}
 	w.mu.Unlock()
 	switch {
+	case id == "lang:menu":
+		w.mu.Lock()
+		w.langMenuOpen = !w.langMenuOpen
+		w.langFocus = -1
+		w.mu.Unlock()
+		w.repaint()
+		return
+	case strings.HasPrefix(id, "lang:"):
+		w.mu.Lock()
+		w.langFocus = -1
+		w.mu.Unlock()
+		w.chooseLanguage(strings.TrimPrefix(id, "lang:"))
+		return
 	case id == "toast:close":
 		w.dismissToast()
 		return
@@ -288,6 +384,8 @@ func (w *Window) run(id string) {
 		w.recording = ""
 		w.hotspotPrompt = false
 		w.tutorialOpen = false
+		w.langMenuOpen = false
+		w.langFocus = -1
 		switch id {
 		case "tab:receive":
 			w.pane = paneReceive
@@ -321,10 +419,17 @@ func (w *Window) run(id string) {
 		w.nameInput = ""
 		w.nameInvalid = false
 		w.beamTargets = nil
+		w.noteOpen = false
+		w.noteInput = ""
+		w.noteInvalid = false
+		w.noteError = ""
+		w.noteSending = false
 		w.notice = ""
 		w.noticeBad = false
 		w.homeFocus = 0
 		w.qrFull = false
+		w.settingsScroll = 0
+		w.settingsFocus = ""
 		w.mu.Unlock()
 		if wasRecording {
 			w.resumeHotkeys()
@@ -347,8 +452,29 @@ func (w *Window) run(id string) {
 		w.delete("/api/pairs/" + strings.TrimPrefix(id, "pair:"))
 		w.fetch()
 		w.repaint()
+	case strings.HasPrefix(id, "pair-folder:"):
+		w.choosePhoneFolder(strings.TrimPrefix(id, "pair-folder:"))
+	case strings.HasPrefix(id, "pair-default:"):
+		w.savePhoneFolder(strings.TrimPrefix(id, "pair-default:"), "")
 	case id == "send:choose":
 		w.chooseFiles()
+	case id == "send:note":
+		w.mu.Lock()
+		w.noteOpen = true
+		w.noteInput = ""
+		w.noteInvalid = false
+		w.noteError = ""
+		w.noteSending = false
+		w.notice = ""
+		w.noticeBad = false
+		w.mu.Unlock()
+		w.repaint()
+	case id == "note:cancel":
+		w.closeNote()
+	case id == "note:paste":
+		w.pasteNote()
+	case id == "note:send":
+		w.sendNote()
 	case id == "beam:choose":
 		w.openBeamPicker()
 	case id == "beam:link:open":
@@ -375,12 +501,16 @@ func (w *Window) run(id string) {
 		w.confirmBeamPick()
 	case strings.HasPrefix(id, "beam:toggle:"):
 		w.toggleBeamPick(strings.TrimPrefix(id, "beam:toggle:"))
+	case strings.HasPrefix(id, "beam:forget:"):
+		w.forgetBeamPeer(strings.TrimPrefix(id, "beam:forget:"))
 	case strings.HasPrefix(id, "beam:peer:"):
 		w.startBeamToPeer(strings.TrimPrefix(id, "beam:peer:"))
 	case strings.HasPrefix(id, "beam:accept:"):
 		w.decideBeamOffer(strings.TrimPrefix(id, "beam:accept:"), true)
 	case strings.HasPrefix(id, "beam:refuse:"):
 		w.decideBeamOffer(strings.TrimPrefix(id, "beam:refuse:"), false)
+	case id == "activity:cancel":
+		w.cancelActivity()
 	case id == "send:reset":
 		w.mu.Lock()
 		drop := w.send
@@ -472,8 +602,6 @@ func (w *Window) run(id string) {
 		w.receivedAction(strings.TrimPrefix(id, "received:reveal:"), true)
 	case strings.HasPrefix(id, "received:preview:"):
 		w.openVideoViewer(strings.TrimPrefix(id, "received:preview:"))
-	case id == "settings:language":
-		w.cycleLanguage()
 	case id == "received:history":
 		w.openHistory()
 	case id == "received:clear":
@@ -549,6 +677,20 @@ func (w *Window) run(id string) {
 		w.cancelled()
 	case id == "settings:zip":
 		w.toggle("receive_zip", w.snapshot().ReceiveZip, "")
+	case id == "settings:autosave":
+		w.toggle("auto_save", w.snapshot().AutoSave, "")
+	case id == "settings:https":
+		w.toggle("https", w.snapshot().HTTPS, "")
+	case id == "settings:updates":
+		w.toggle("check_updates", w.snapshot().CheckUpdates, "")
+	case id == "settings:startup":
+		w.toggle("start_with_windows", w.snapshot().StartWithWindows, "")
+	case id == "settings:tray":
+		w.toggle("close_to_tray", w.snapshot().CloseToTray, "")
+	case id == "settings:menu":
+		w.toggle("context_menu", w.snapshot().ContextMenu, "")
+	case id == "settings:diagnostics":
+		w.copyDiagnostics()
 	case id == "settings:pin":
 		w.savePin()
 	case id == "settings:folder":
@@ -648,28 +790,95 @@ func (w *Window) stopHotspot() {
 // receivedAction opens or reveals one received photo without blocking the
 // paint thread. The file ID is escaped as one path segment, so names with
 // spaces, accents or punctuation never turn into extra route segments.
-// cycleLanguage moves to the next interface language and repaints the window
-// in place. The server saves the same choice for the next scanned phone.
-func (w *Window) cycleLanguage() {
-	current := w.snapshot().Language
-	if current == "" {
-		current = uiLanguage()
+// applyLanguage switches the window's locale and closes the list in one step.
+// It reports whether anything changed, so picking the current language is a
+// quiet no-op instead of a save.
+func (w *Window) applyLanguage(code string) bool {
+	if code == "" || !config.ValidLanguage(code) {
+		return false
 	}
-	next := nextUILanguage(current)
+	w.mu.Lock()
+	was := w.state.Language
+	w.state.Language = code
+	w.langMenuOpen = false
+	w.langFocus = -1
+	w.mu.Unlock()
+	switched := setUILanguage(code)
+	w.repaint()
+	return switched || was != code
+}
+
+// chooseLanguage switches the window at once and saves the choice for the next
+// scanned phone. The frame repaints in the click that picked it; the loopback
+// save follows, and a failed save resyncs the window with the server.
+func (w *Window) chooseLanguage(code string) {
+	if code == "" || !config.ValidLanguage(code) {
+		return
+	}
+	if !w.applyLanguage(code) {
+		return
+	}
 	go func() {
-		// Save first, then repaint: a state poll that lands in between must
-		// not put the old language back on screen for a frame.
-		if _, err := w.post("/api/language", map[string]string{"language": next}); err != nil {
+		if _, err := w.post("/api/language", map[string]string{"language": code}); err != nil {
 			w.setError(err.Error())
+			w.fetch()
 			w.repaint()
-			return
 		}
-		setUILanguage(next)
-		w.mu.Lock()
-		w.state.Language = next
-		w.mu.Unlock()
-		w.repaint()
 	}()
+}
+
+// langKey drives the open language list from the keyboard: Up and Down move
+// the highlight, Enter or Space picks the highlighted language, and every
+// other key is swallowed so nothing behind the list reacts while it is open.
+// Escape falls through to cancelled, which closes the list.
+func (w *Window) langKey(vk uint32) bool {
+	w.mu.Lock()
+	open := w.langMenuOpen
+	focus := w.langFocus
+	w.mu.Unlock()
+	if !open {
+		return false
+	}
+	codes := config.LanguageCodes
+	last := len(codes) - 1
+	switch vk {
+	case vkDown:
+		if focus < 0 || focus >= last {
+			focus = 0
+		} else {
+			focus++
+		}
+	case vkUp:
+		if focus <= 0 || focus > last {
+			focus = last
+		} else {
+			focus--
+		}
+	case vkReturn, vkSpace:
+		if focus >= 0 && focus < len(codes) {
+			code := codes[focus]
+			w.mu.Lock()
+			w.langFocus = -1
+			w.mu.Unlock()
+			w.chooseLanguage(code)
+		}
+		return true
+	case vkEscape:
+		return false
+	case vkTab:
+		// Keep focus in the list while it is open.
+		return true
+	default:
+		return true
+	}
+	if focus < 0 || focus > last {
+		focus = 0
+	}
+	w.mu.Lock()
+	w.langFocus = focus
+	w.mu.Unlock()
+	w.repaint()
+	return true
 }
 
 // openHistory opens the loopback page that lists what arrived and carries the
@@ -746,6 +955,14 @@ func (w *Window) setError(message string) {
 // check the background watcher uses, then lets the normal state poll open the
 // card when the server found an actionable release.
 func (w *Window) checkForUpdates() {
+	w.mu.Lock()
+	local := w.state.LocalBuild
+	w.mu.Unlock()
+	if local {
+		w.setNotice("Local build — updates are off.")
+		w.repaint()
+		return
+	}
 	w.setBusy("Checking for updates…")
 	go func() {
 		reply, err := w.postTimeout("/api/update/check", nil, 25*time.Second)
@@ -1161,12 +1378,19 @@ func (w *Window) recordingKeys() bool {
 func (w *Window) keyPressed(vk uint32) bool {
 	w.mu.Lock()
 	recording := w.recording != ""
+	noteOpen := w.pane == paneSend && w.noteOpen && !w.noteSending
 	w.mu.Unlock()
-	if !recording {
-		return false
+	if recording {
+		w.hotkeyKey(vk)
+		return true
 	}
-	w.hotkeyKey(vk)
-	return true
+	// Ctrl+V in the note field pastes the clipboard. The window has no child
+	// edit control, so the paste shortcut is handled here by hand.
+	if noteOpen && vk == 'V' && ctrlDown() {
+		w.pasteNote()
+		return true
+	}
+	return false
 }
 
 // hotkeyKey turns one key press into the shortcut string the server stores,
@@ -1314,7 +1538,17 @@ func (w *Window) pickFolder(initial string) (folder string, cancelled bool, err 
 // open as long as the person browses, so a caller that can afford to wait for
 // an answer says how long instead of inheriting the short default.
 func (w *Window) pickFolderIn(initial string, timeout time.Duration) (folder string, cancelled bool, err error) {
-	reply, err := w.postTimeout("/api/folder", map[string]any{"initial": initial}, timeout)
+	return w.pickFolderWith(map[string]any{"initial": initial}, timeout)
+}
+
+// pickFolderOnly opens the native folder browser without changing the default
+// receive folder. Picking a folder for one phone must not move every phone.
+func (w *Window) pickFolderOnly(initial string, timeout time.Duration) (folder string, cancelled bool, err error) {
+	return w.pickFolderWith(map[string]any{"initial": initial, "save": false}, timeout)
+}
+
+func (w *Window) pickFolderWith(payload map[string]any, timeout time.Duration) (folder string, cancelled bool, err error) {
+	reply, err := w.postTimeout("/api/folder", payload, timeout)
 	if err != nil {
 		return "", false, err
 	}
@@ -1326,6 +1560,47 @@ func (w *Window) pickFolderIn(initial string, timeout time.Duration) (folder str
 		return "", true, nil
 	}
 	return folder, false, nil
+}
+
+// choosePhoneFolder asks for the folder one linked phone saves into, then
+// stores the choice. Cancel keeps the old folder and the default is untouched.
+func (w *Window) choosePhoneFolder(deviceID string) {
+	if deviceID == "" {
+		return
+	}
+	current := w.snapshot()
+	initial := current.PhoneFolders[deviceID]
+	if initial == "" {
+		initial = current.ReceiveFolder
+	}
+	w.setBusy("Choosing a folder…")
+	folder, cancelled, err := w.pickFolderOnly(initial, 30*time.Second)
+	w.mu.Lock()
+	w.busy = ""
+	w.mu.Unlock()
+	if err != nil {
+		w.setNotice(err.Error())
+		w.repaint()
+		return
+	}
+	if cancelled {
+		w.repaint()
+		return
+	}
+	w.savePhoneFolder(deviceID, folder)
+}
+
+// savePhoneFolder stores one phone's own folder, or clears it when folder is
+// empty so the phone saves to the same folder as this PC again.
+func (w *Window) savePhoneFolder(deviceID, folder string) {
+	w.notice = ""
+	if _, err := w.post("/api/settings", map[string]any{"phone_id": deviceID, "phone_folder": folder}); err != nil {
+		w.setNotice(err.Error())
+	} else if folder != "" {
+		w.setNotice("Saving to " + folder)
+	}
+	w.fetch()
+	w.repaint()
 }
 
 // chooseFolder is the Settings destination button. The chosen folder is

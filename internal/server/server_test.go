@@ -756,6 +756,17 @@ func TestManifestIsServedWithManifestMIME(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "\"short_name\"") {
 		t.Fatal("manifest body does not look like a web manifest")
 	}
+	if !strings.Contains(rec.Body.String(), "/icon-192.png") {
+		t.Fatal("manifest does not list the 192 px icon")
+	}
+
+	icon := h.request(http.MethodGet, "/icon-192.png", nil, nil)
+	if icon.Code != http.StatusOK || icon.Header().Get("Content-Type") != "image/png" {
+		t.Fatalf("192 px icon: %d %s", icon.Code, icon.Header().Get("Content-Type"))
+	}
+	if icon.Body.Len() < 100 {
+		t.Fatalf("192 px icon is suspiciously small: %d bytes", icon.Body.Len())
+	}
 }
 
 func TestStaticFrontendsAreServed(t *testing.T) {

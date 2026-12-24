@@ -72,6 +72,39 @@ func TestUpdateDialogShowsProgressThenRestart(t *testing.T) {
 	}
 }
 
+// A local build shows the warning in the footer and the masthead, and the
+// update door is gone so a published installer cannot replace it.
+func TestLocalBuildHidesTheUpdateDoor(t *testing.T) {
+	w := proofWindow(paneSettings, false)
+	w.state.LocalBuild = true
+	frame := proofFrame(t, w, 1000, 680, 1)
+	seen := map[string]bool{}
+	for _, draw := range frame.audit.texts {
+		seen[draw.text] = true
+	}
+	if !seen["Local build — updates are off."] {
+		t.Fatalf("the settings footer never warns about the local build: %v", seen)
+	}
+	if !seen["v"+w.state.Version+" · Local build"] {
+		t.Fatalf("the masthead does not mark the local build: %v", seen)
+	}
+	for _, spot := range frame.audit.hotspots {
+		if spot.id == "settings:update" {
+			t.Fatal("a local build still offers Check for updates")
+		}
+	}
+
+	w = proofWindow(paneSettings, false)
+	frame = proofFrame(t, w, 1000, 680, 1)
+	found := false
+	for _, spot := range frame.audit.hotspots {
+		found = found || spot.id == "settings:update"
+	}
+	if !found {
+		t.Fatal("a release build lost its Check for updates control")
+	}
+}
+
 func TestUpdateProgressMirrorsTheBackgroundDownload(t *testing.T) {
 	w := proofWindow(paneSend, false)
 	w.updatePrompt = true

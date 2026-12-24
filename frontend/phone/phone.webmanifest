@@ -5,8 +5,22 @@
   "start_url": "/phone",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#EFEDE6",
-  "theme_color": "#2F5B4A",
+  "background_color": "#F2F4F6",
+  "theme_color": "#2148A8",
+  "shortcuts": [
+    {
+      "name": "Send files",
+      "short_name": "Send",
+      "url": "/phone",
+      "icons": [{ "src": "/icon.png", "sizes": "512x512", "type": "image/png" }]
+    },
+    {
+      "name": "History",
+      "short_name": "History",
+      "url": "/phone/history",
+      "icons": [{ "src": "/icon.png", "sizes": "512x512", "type": "image/png" }]
+    }
+  ],
   "share_target": {
     "action": "/phone/share",
     "method": "GET",
@@ -17,6 +31,12 @@
     }
   },
   "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
     {
       "src": "/icon.png",
       "sizes": "512x512",

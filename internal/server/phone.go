@@ -34,7 +34,7 @@ func (s *Server) setPhoneCookie(w http.ResponseWriter, token string) {
 	if maxAge < 1 {
 		maxAge = 1
 	}
-	http.SetCookie(w, &http.Cookie{
+	s.putCookie(w, &http.Cookie{
 		Name:     phoneCookie,
 		Value:    token,
 		Path:     "/",
@@ -53,7 +53,7 @@ func (s *Server) refreshPhoneCookie(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) clearPhoneCookie(w http.ResponseWriter) {
-	http.SetCookie(w, &http.Cookie{
+	s.putCookie(w, &http.Cookie{
 		Name:     phoneCookie,
 		Value:    "",
 		Path:     "/",
@@ -84,14 +84,20 @@ func (s *Server) linkPhone(w http.ResponseWriter, r *http.Request, label string)
 // saveUploads is shared by the receive code and the linked phone page. It
 // streams every file part into the destination folder, never trusting the
 // client's name.
-func (s *Server) saveUploads(w http.ResponseWriter, r *http.Request, device string) ([]session.File, int, int, bool, bool, error) {
-	return s.saveUploadsTo(w, r, device, "", nil)
+// saveUploads stores a linked phone's batch. An empty dir is the normal
+// destination; a phone with its own folder in Settings saves there with the
+// same permanent duplicate tracking as the default folder.
+func (s *Server) saveUploads(w http.ResponseWriter, r *http.Request, device, dir string) ([]session.File, int, int, bool, bool, error) {
+	return s.saveUploadsMode(w, r, device, dir, false, nil)
 }
 
-// saveUploadsTo uses dir when set, which lets the QR receive flow park bytes
-// until the PC confirms where they should go. An empty dir is the normal
-// destination save used by the linked phone page.
+// saveUploadsTo stages bytes under dir, which lets the QR receive flow park
+// them until the PC confirms where they should go.
 func (s *Server) saveUploadsTo(w http.ResponseWriter, r *http.Request, device, dir string, onSaved func(int)) ([]session.File, int, int, bool, bool, error) {
+	return s.saveUploadsMode(w, r, device, dir, true, onSaved)
+}
+
+func (s *Server) saveUploadsMode(w http.ResponseWriter, r *http.Request, device, dir string, staging bool, onSaved func(int)) ([]session.File, int, int, bool, bool, error) {
 	release, err := s.acquireUpload()
 	if err != nil {
 		return nil, 0, 0, false, false, err
@@ -176,16 +182,21 @@ func (s *Server) saveUploadsTo(w http.ResponseWriter, r *http.Request, device, d
 		}
 
 		var saved storage.Saved
-		if rel != "" {
-			root := dir
-			if root == "" {
-				root = s.store.Root()
-			}
+		root := dir
+		if root == "" {
+			root = s.store.Root()
+		}
+		switch {
+		case staging && rel != "":
 			saved, err = s.store.SaveIntoRel(root, rel, part, device, name)
-		} else if dir == "" {
+		case staging:
+			saved, err = s.store.SaveInto(root, part, device, name)
+		case rel != "":
+			saved, err = s.store.SaveToRel(root, rel, part, device, name)
+		case dir != "":
+			saved, err = s.store.SaveTo(root, part, device, name)
+		default:
 			saved, err = s.store.Save(part, device, name)
-		} else {
-			saved, err = s.store.SaveInto(dir, part, device, name)
 		}
 		part.Close()
 		if errors.Is(err, storage.ErrDuplicate) {
@@ -324,7 +335,8 @@ func (s *Server) handlePhoneUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	added, already, failed, tooLarge, tooMany, err := s.saveUploads(w, r, device.Label)
+	dir := s.phoneFolder(device.ID)
+	added, already, failed, tooLarge, tooMany, err := s.saveUploads(w, r, device.Label, dir)
 	if err != nil {
 		// A dropped phone connection can still leave complete files behind.
 		// Keep those files and tell the phone how many arrived so a retry can
@@ -349,7 +361,11 @@ func (s *Server) handlePhoneUpload(w http.ResponseWriter, r *http.Request) {
 		s.session.AddReceived(added...)
 		s.warmReceived(added)
 		s.enqueuePhone(added)
-		s.recordHistory(added, s.store.Root(), device.Label)
+		folder := dir
+		if folder == "" {
+			folder = s.store.Root()
+		}
+		s.recordHistory(added, folder, device.Label)
 	}
 
 	payload := map[string]any{
@@ -434,7 +450,27 @@ func (s *Server) handlePairs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePairDelete(w http.ResponseWriter, r *http.Request) {
-	removed := s.pairs.Revoke(path.Base(r.PathValue("id")))
+	id := path.Base(r.PathValue("id"))
+	removed := s.pairs.Revoke(id)
+	if removed {
+		// A forgotten phone takes its private folder choice with it, so a
+		// future phone that happens to get the same id starts clean.
+		s.cfgMu.Lock()
+		if _, ok := s.cfg.PhoneFolders[id]; ok {
+			next := s.cfg
+			folders := make(map[string]string, len(next.PhoneFolders))
+			for key, folder := range next.PhoneFolders {
+				if key != id {
+					folders[key] = folder
+				}
+			}
+			next.PhoneFolders = folders
+			if err := next.Save(); err == nil {
+				s.cfg = next
+			}
+		}
+		s.cfgMu.Unlock()
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,
 		"removed": removed,

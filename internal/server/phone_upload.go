@@ -8,6 +8,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/PedroNascimento09/handdrop/internal/session"
@@ -22,18 +23,25 @@ import (
 
 const chunkCap = 4 << 20 // 4 MiB is the largest single chunk a phone may send
 
+// chunkPool reuses the 128 KiB copy buffer across chunks, so a large upload
+// does not allocate a fresh block for every request.
+var chunkPool = sync.Pool{
+	New: func() any { return make([]byte, 128<<10) },
+}
+
 // resumeStale drops a half-received file after this long without a chunk, so
 // an abandoned upload never leaves bytes behind forever.
 const resumeStale = 30 * time.Minute
 
 type resumeSession struct {
-	tmpPath string
-	offset  int64
-	size    int64
-	name    string
-	rel     string
-	device  string
-	created time.Time
+	tmpPath  string
+	offset   int64
+	size     int64
+	name     string
+	rel      string
+	device   string
+	deviceID string
+	created  time.Time
 }
 
 // sweepResume removes stale sessions. It runs with resumeMu held.
@@ -101,9 +109,9 @@ func (s *Server) handlePhoneChunk(w http.ResponseWriter, r *http.Request) {
 		}
 		tmpPath := tmp.Name()
 		tmp.Close()
-		sess = &resumeSession{tmpPath: tmpPath, size: size, name: name, rel: rel, device: device.Label, created: now}
+		sess = &resumeSession{tmpPath: tmpPath, size: size, name: name, rel: rel, device: device.Label, deviceID: device.ID, created: now}
 		s.resumeSess[id] = sess
-	} else if sess.size != size || sess.name != name || sess.device != device.Label || sess.rel != rel {
+	} else if sess.size != size || sess.name != name || sess.device != device.Label || sess.deviceID != device.ID || sess.rel != rel {
 		s.resumeMu.Unlock()
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "upload id reused for a different file"})
 		return
@@ -144,7 +152,8 @@ func (s *Server) handlePhoneChunk(w http.ResponseWriter, r *http.Request) {
 	}
 	var written int64
 	var readFailed, writeFailed bool
-	buf := make([]byte, 128<<10)
+	buf := chunkPool.Get().([]byte)
+	defer chunkPool.Put(buf)
 	body := &io.LimitedReader{R: r.Body, N: allowed + 1}
 	for {
 		n, readErr := body.Read(buf)
@@ -205,8 +214,10 @@ func (s *Server) commitResume(w http.ResponseWriter, r *http.Request, tmpPath st
 
 	// Adopt the staged file: its bytes are already on disk, so it is hashed
 	// once and moved into the destination. A same-drive move is a rename; a
-	// cross-drive move is one copy. Nothing is written a second time.
-	saved, err := s.store.SaveStaged(tmpPath, sess.rel, device, sess.name)
+	// cross-drive move is one copy. Nothing is written a second time. A phone
+	// with its own folder in Settings lands there instead of the default.
+	root := s.phoneFolder(sess.deviceID)
+	saved, err := s.store.SaveStagedTo(root, tmpPath, sess.rel, device, sess.name)
 	if errors.Is(err, storage.ErrDuplicate) {
 		s.refreshPhoneCookie(w, r)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "done": true, "duplicate": true, "count": 0, "already": 1})
@@ -232,7 +243,10 @@ func (s *Server) commitResume(w http.ResponseWriter, r *http.Request, tmpPath st
 	s.session.AddReceived(added)
 	s.warmReceived([]session.File{added})
 	s.enqueuePhone([]session.File{added})
-	s.recordHistory([]session.File{added}, s.store.Root(), device)
+	if root == "" {
+		root = s.store.Root()
+	}
+	s.recordHistory([]session.File{added}, root, device)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "done": true, "count": 1, "already": 0})
 }
 

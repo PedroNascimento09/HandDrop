@@ -742,9 +742,15 @@ func TestSecurityPinIsRateLimited(t *testing.T) {
 
 func TestPINBudgetDropsStaleEntries(t *testing.T) {
 	budget := newPINAttempts()
+	// Fill the map directly: fail() now shares a global ceiling, so 600
+	// immediate wrong PINs would stop at that ceiling before the map is
+	// large enough to exercise the stale-entry prune below.
+	now := time.Now()
+	budget.mu.Lock()
 	for index := 0; index < 600; index++ {
-		budget.fail(fmt.Sprintf("phone-%d", index))
+		budget.attempts[fmt.Sprintf("phone-%d", index)] = &pinAttempt{last: now}
 	}
+	budget.mu.Unlock()
 	budget.mu.Lock()
 	budget.attempts["old"] = &pinAttempt{last: time.Now().Add(-3 * pinBlockDuration)}
 	budget.mu.Unlock()

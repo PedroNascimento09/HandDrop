@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/PedroNascimento09/handdrop/internal/beam"
+	"github.com/PedroNascimento09/handdrop/internal/localhttp"
 	"github.com/PedroNascimento09/handdrop/internal/session"
 	"github.com/PedroNascimento09/handdrop/internal/storage"
 )
@@ -26,11 +27,15 @@ import (
 const beamUploadAttempts = 8
 
 // beamTransferClient is the one client for Beam uploads. A large file can
-// take hours over slow Wi-Fi, so only connection setup has a timeout.
-var beamTransferClient = &http.Client{Transport: &http.Transport{
-	DialContext:           (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
-	ResponseHeaderTimeout: 2 * time.Hour,
-}}
+// take hours over slow Wi-Fi, so only connection setup has a timeout. It
+// clones the local transport so a paired PC serving HTTPS with its own
+// certificate keeps working, while the release check still verifies TLS.
+var beamTransferClient = func() *http.Client {
+	transport := localhttp.Transport.Clone()
+	transport.DialContext = (&net.Dialer{Timeout: 5 * time.Second}).DialContext
+	transport.ResponseHeaderTimeout = 2 * time.Hour
+	return &http.Client{Transport: transport}
+}()
 
 // beamRetryPause backs off gently: quick after a hiccup, never longer than
 // three seconds between attempts.

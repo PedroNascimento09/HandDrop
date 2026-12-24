@@ -412,6 +412,44 @@ func (s *Store) Remember(peerID, name, url, token string) error {
 	return s.saveLocked()
 }
 
+// KnownPeers lists the receivers paired on this sending PC, without their
+// tokens, so the window can show and forget them even when discovery is off.
+func (s *Store) KnownPeers() []Known {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]Known, 0, len(s.known))
+	for _, k := range s.known {
+		k.Token = ""
+		out = append(out, k)
+	}
+	return out
+}
+
+// Forget removes a pairing on both sides kept by this store: the receiver
+// remembered by the sender and the sender paired by the receiver. The next
+// send to that PC asks for Accept again.
+func (s *Store) Forget(peerID string) bool {
+	peerID = strings.TrimSpace(peerID)
+	if peerID == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	removed := false
+	if _, ok := s.known[peerID]; ok {
+		delete(s.known, peerID)
+		removed = true
+	}
+	if _, ok := s.devices[peerID]; ok {
+		delete(s.devices, peerID)
+		removed = true
+	}
+	if removed {
+		s.saveQuietly()
+	}
+	return removed
+}
+
 // HasDevice reports whether fromID is already paired.
 func (s *Store) HasDevice(fromID string) bool {
 	s.mu.Lock()

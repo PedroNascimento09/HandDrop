@@ -108,10 +108,12 @@ func (s *Store) Root() string {
 	return s.root
 }
 
-// WarmTiles queues small previews for files that have just been registered as
-// received. It returns after a short queue operation; the fixed worker pool
-// does the decoding. Non-images are ignored here, and a closed store simply
-// drops the request instead of starting a goroutine that outlives shutdown.
+// WarmTiles queues small tiles for files that have just been registered as
+// received. Only the small tile is built here; the larger preview is made on
+// demand when someone opens the photo. It returns after a short queue
+// operation; the fixed worker pool does the decoding. Non-images are ignored
+// here, and a closed store simply drops the request instead of starting a
+// goroutine that outlives shutdown.
 func (s *Store) WarmTiles(paths []string) {
 	s.warmTiles(paths, false)
 }
@@ -247,6 +249,25 @@ func (s *Store) SaveIntoRel(root, rel string, r io.Reader, device, original stri
 	return s.save(root, r, device, original, false, false, rel)
 }
 
+// SaveTo saves a file into a caller-chosen destination folder with the same
+// duplicate tracking and sync as Save. An empty root means the store's
+// default destination. Linked phones with a folder of their own use this.
+func (s *Store) SaveTo(root string, r io.Reader, device, original string) (Saved, error) {
+	if root == "" {
+		root = s.root
+	}
+	return s.save(root, r, device, original, true, true, "")
+}
+
+// SaveToRel is SaveTo for a folder upload's relative path, keeping every
+// subdirectory below the chosen root.
+func (s *Store) SaveToRel(root, rel string, r io.Reader, device, original string) (Saved, error) {
+	if root == "" {
+		root = s.root
+	}
+	return s.save(root, r, device, original, true, true, rel)
+}
+
 // saveBufferSize is the copy buffer for uploads: large enough to keep disk
 // and network streams busy without holding a whole file in memory.
 const saveBufferSize = 256 << 10
@@ -372,6 +393,15 @@ func (s *Store) save(root string, r io.Reader, device, original string, trackDup
 // another drive it falls back to one copy. The caller owns path if this
 // returns an error, so a duplicate or failed save leaves cleanup to it.
 func (s *Store) SaveStaged(path, rel, device, original string) (Saved, error) {
+	return s.SaveStagedTo(s.root, path, rel, device, original)
+}
+
+// SaveStagedTo is SaveStaged into a caller-chosen destination folder; an
+// empty root keeps the store's default destination.
+func (s *Store) SaveStagedTo(root, path, rel, device, original string) (Saved, error) {
+	if root == "" {
+		root = s.root
+	}
 	now := time.Now()
 	file, err := os.Open(path)
 	if err != nil {
@@ -422,7 +452,7 @@ func (s *Store) SaveStaged(path, rel, device, original string) (Saved, error) {
 	index := s.counter
 	s.mu.Unlock()
 
-	saved, err := s.placeTemp(path, now, s.root, rel, device, original, head, size, index)
+	saved, err := s.placeTemp(path, now, root, rel, device, original, head, size, index)
 	if err != nil {
 		s.mu.Lock()
 		delete(s.pending, sum)
@@ -611,13 +641,16 @@ func (s *Store) PreviewFor(path string) (string, string, bool) {
 	}
 	s.notePreviewWrite(dir)
 	// The tile came from the same frame, so TileFor never decodes the preview
-	// file again just to fill a 32 px row.
+	// file again just to fill a 32 px row. A tile already in the cache (built
+	// straight from the photo by TileFor) is kept as it is.
 	if len(tile) > 0 {
 		if name, ok := cachePath(dir, tileRevision, path, "-tile.jpg"); ok {
-			part := name + ".part.jpg"
-			if err := os.WriteFile(part, tile, 0o600); err == nil {
-				if err := os.Rename(part, name); err != nil {
-					_ = os.Remove(part)
+			if info, err := os.Stat(name); err != nil || info.Size() == 0 {
+				part := name + ".part.jpg"
+				if err := os.WriteFile(part, tile, 0o600); err == nil {
+					if err := os.Rename(part, name); err != nil {
+						_ = os.Remove(part)
+					}
 				}
 			}
 		}
@@ -626,10 +659,11 @@ func (s *Store) PreviewFor(path string) (string, string, bool) {
 }
 
 // TileFor builds (or reuses) the small preview used by compact received rows.
-// It derives from PreviewFor, so orientation is already applied and the
-// original is never decoded a second time just to fill a 32 px square. If the
-// small cache cannot be built the caller keeps a safe fallback: the large
-// preview still exists and can be served instead.
+// For raster photos it decodes the original straight to tile size and never
+// creates the large 2048 px preview, which keeps a photo batch light: the big
+// preview is only made when the photo is actually opened. If the small cache
+// cannot be built the caller keeps a safe fallback: the large preview still
+// exists and can be served instead.
 func (s *Store) TileFor(path string) (string, string, bool) {
 	if !isHEIC(path) && !isRaster(path) {
 		return "", "", false
@@ -663,13 +697,23 @@ func (s *Store) TileFor(path string) (string, string, bool) {
 		s.tileCacheHits.Add(1)
 		return final, "image/jpeg", true
 	}
+	if !isHEIC(path) {
+		tile, err := tileJPEG(path)
+		if err != nil {
+			return fail()
+		}
+		if s.writeTile(dir, final, tile) {
+			s.tilesBuilt.Add(1)
+			return final, "image/jpeg", true
+		}
+		return fail()
+	}
+	// HEIC has no direct raster decode, so the converter writes a temporary
+	// JPEG; PreviewFor converts once and leaves the tile beside the preview.
 	preview, _, available := s.PreviewFor(path)
 	if !available {
 		return fail()
 	}
-	// PreviewFor now builds both cache images from one decode, so the tile is
-	// usually already on disk when the preview comes back. Only a preview left
-	// by an older build still needs the tile cut from the file.
 	if info, err := os.Stat(final); err == nil && info.Size() > 0 {
 		s.tileCacheHits.Add(1)
 		return final, "image/jpeg", true
@@ -678,23 +722,32 @@ func (s *Store) TileFor(path string) (string, string, bool) {
 	if err != nil {
 		return fail()
 	}
+	if !s.writeTile(dir, final, tile) {
+		return fail()
+	}
+	s.tilesBuilt.Add(1)
+	return final, "image/jpeg", true
+}
+
+// writeTile stores a finished tile atomically in the cache, so a reader never
+// sees a half-written file.
+func (s *Store) writeTile(dir, final string, tile []byte) bool {
 	tmp := final + ".part.jpg"
 	_ = os.Remove(tmp)
 	if err := os.WriteFile(tmp, tile, 0o600); err != nil {
 		_ = os.Remove(tmp)
-		return fail()
+		return false
 	}
 	if info, err := os.Stat(tmp); err != nil || info.Size() == 0 {
 		_ = os.Remove(tmp)
-		return fail()
+		return false
 	}
 	if err := os.Rename(tmp, final); err != nil {
 		_ = os.Remove(tmp)
-		return fail()
+		return false
 	}
-	s.tilesBuilt.Add(1)
 	s.notePreviewWrite(dir)
-	return final, "image/jpeg", true
+	return true
 }
 
 // FullJPEGFor converts a HEIC photo to a full-resolution JPEG, which is what

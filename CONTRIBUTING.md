@@ -17,21 +17,23 @@ go build -o handdrop ./cmd/handdrop
 ./handdrop -lan
 ```
 
-Open `http://127.0.0.1:8778/desktop/` for the PC window and the printed address
-on a phone for the mobile page.
+On Windows the native window opens at once. macOS and Linux run the same server
+and print the address for the phone pages; `handdrop help` lists every command,
+`handdrop version` prints the build number and `handdrop completion bash`
+(also `zsh`, `fish` or `powershell`) prints a shell completion script.
 
 ## Windows installer
 
 `make check` builds the binaries, not the installer. On Windows:
 
 ```bash
-scripts/build-installer.sh 0.1.2.1 amd64
+scripts/build-installer.sh 0.1.6
 ```
 
 It needs Inno Setup 6 (`ISCC.exe` on `PATH`, or in
-`C:\Program Files (x86)\Inno Setup 6`). The installer contains the same app as
-the archives: the tray and both global hotkeys are regular Windows code in
-`internal/native`, not something a build tag turns on.
+`C:\Program Files (x86)\Inno Setup 6`). One setup file carries both the x64
+and the ARM64 build. It contains the same app as the archives: the tray and
+both global hotkeys are regular Windows code in `internal/native`.
 
 ## Code signing
 
@@ -63,7 +65,7 @@ keep verifying after the certificate expires.
 No certificate and no budget? HandDrop is eligible for the free SignPath
 Foundation programme for open-source projects: the application, the owner steps
 and the workflow job to add after approval are in
-[docs/code-signing.md](docs/code-signing.md).
+[docs/internal/code-signing.md](docs/internal/code-signing.md).
 
 ## When a phone cannot connect
 
@@ -89,17 +91,10 @@ make analyze                        # staticcheck and govulncheck
 `make check` runs everything below. Run them on their own when you want one:
 
 gofmt -l ./cmd ./internal ./*.go    # must print nothing
-go vet ./... && go vet -tags native ./...
-node --check frontend/mobile/app.js
-node --check frontend/receive/receive.js
-node --check frontend/phone/phone.js
-node --check frontend/drop/dropzip.js
-node --check frontend/drop/drop.js
-node --check frontend/theme.js
-node --test frontend/drop/dropzip.test.js   # the ZIP writer, no dependencies
+go vet ./...
+make frontend                       # syntax checks, the ZIP writer and the catalogues
 
 go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
-go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -tags native ./...
 go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 ```
 
@@ -132,5 +127,6 @@ All of them must pass. CI runs the same commands on Windows, macOS and Linux.
 
 ## Commit messages
 
-Short imperative subject, then a body explaining why. `feat:`, `fix:`,
-`docs:`, `test:`, `ci:` prefixes are used by the changelog.
+One line only, 10 to 15 words: `type(area): summary`. No body, no bullets and
+no AI attribution. Types such as `feat`, `fix`, `docs`, `test`, `ci`, `style`
+and `chore` are used by the changelog.

@@ -24,6 +24,10 @@ func (s *Server) handleIconPNG(w http.ResponseWriter, r *http.Request) {
 	writeStatic(w, r, brand.IconPNG, "image/png")
 }
 
+func (s *Server) handleIcon192PNG(w http.ResponseWriter, r *http.Request) {
+	writeStatic(w, r, brand.Icon192PNG, "image/png")
+}
+
 func (s *Server) handleTokensCSS(w http.ResponseWriter, r *http.Request) {
 	writeStatic(w, r, handdrop.TokensCSS, "text/css; charset=utf-8")
 }

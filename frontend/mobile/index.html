@@ -85,6 +85,33 @@
       <span>Choose files</span>
     </button>
 
+    <details class="textBox">
+      <summary>
+        <span class="textBoxIcon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10.2 13.8a3.8 3.8 0 0 0 5.4 0l2.6-2.6a3.8 3.8 0 0 0-5.4-5.4l-1.5 1.5" />
+            <path d="M13.8 10.2a3.8 3.8 0 0 0-5.4 0l-2.6 2.6a3.8 3.8 0 0 0 5.4 5.4l1.5-1.5" />
+          </svg>
+        </span>
+        <span class="textBoxCopy">
+          <strong>Send text or a link</strong>
+          <small>Arrives as a .txt file</small>
+        </span>
+        <span class="textBoxChevron" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6" /></svg>
+        </span>
+      </summary>
+      <div class="textComposer">
+        <textarea id="textInput" rows="3" maxlength="32000" aria-label="Text or link" placeholder="Paste a link or type a note for the PC"></textarea>
+        <div class="textBar">
+          <span class="textCount" id="textCount">0 / 32,000</span>
+          <button class="ghost" id="pasteText" type="button">Paste</button>
+          <button class="primary textSend" id="textSend" type="button">Send text</button>
+        </div>
+        <p class="textHint">Links are sent as text. HandDrop does not open them.</p>
+      </div>
+    </details>
+
     <div class="links">
       <button type="button" id="shareButton">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9.5" cy="8" r="3.3" /><path d="M3.6 19.4v-1.3a4.4 4.4 0 0 1 4.4-4.4h3.1a4.4 4.4 0 0 1 3.3 1.5" /><path d="M18.4 13.6v6M15.4 16.6h6" /></svg>

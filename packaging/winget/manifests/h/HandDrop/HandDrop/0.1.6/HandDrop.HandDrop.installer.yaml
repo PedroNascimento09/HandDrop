@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
+PackageIdentifier: HandDrop.HandDrop
+PackageVersion: 0.1.6
+InstallerLocale: en-US
+MinimumOSVersion: 10.0.0.0
+Platform:
+  - Windows.Desktop
+InstallerType: inno
+Scope: user
+UpgradeBehavior: install
+ReleaseDate: 2026-12-24
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.6/handdrop-setup_0.1.6_windows.exe
+    InstallerSha256: f8516446b7d6e1e01f447e2c8bdd1d4e46f78b7e111fdc02219fcbfde488d853
+    InstallerSwitches:
+      Silent: /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+      SilentWithProgress: /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+  - Architecture: arm64
+    InstallerUrl: https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.6/handdrop-setup_0.1.6_windows.exe
+    InstallerSha256: f8516446b7d6e1e01f447e2c8bdd1d4e46f78b7e111fdc02219fcbfde488d853
+    InstallerSwitches:
+      Silent: /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+      SilentWithProgress: /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+ManifestType: installer
+ManifestVersion: 1.10.0

@@ -114,9 +114,15 @@ jobs:
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
-          for arch in amd64 arm64; do
-            bash scripts/build-installer.sh "$version" "$arch"
-          done
+          HANDDROP_CHANNEL=release bash scripts/build-installer.sh "$version"
+          # Copies under the old per-architecture names keep HandDrop 0.1.5
+          # installations updating: that updater looks for its own arch name
+          # and gets the same universal setup, which installs the right build.
+          cp "dist/handdrop-setup_${version}_windows.exe" "dist/handdrop-setup_${version}_windows_amd64.exe"
+          cp "dist/handdrop-setup_${version}_windows.exe" "dist/handdrop-setup_${version}_windows_arm64.exe"
+          # Stable name for the README download link: releases/latest/download/
+          # handdrop-setup_windows.exe always points at the newest setup.
+          cp "dist/handdrop-setup_${version}_windows.exe" "dist/handdrop-setup_windows.exe"
 
       # The tray executables are built here, not on Linux with the archives:
       # signtool only exists on Windows, and a binary uploaded before signing
@@ -128,8 +134,8 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           for arch in amd64 arm64; do
             GOOS=windows GOARCH="$arch" CGO_ENABLED=0 \
-              go build -tags native -trimpath \
-              -ldflags "-s -w -H=windowsgui -X github.com/PedroNascimento09/handdrop/internal/version.Version=${version}" \
+              go build -trimpath \
+              -ldflags "-s -w -H=windowsgui -X github.com/PedroNascimento09/handdrop/internal/version.Version=${version} -X github.com/PedroNascimento09/handdrop/internal/version.Channel=release" \
               -o "dist/handdrop-tray_windows_${arch}.exe" ./cmd/handdrop
           done
 

@@ -26,6 +26,7 @@ import (
 	"github.com/PedroNascimento09/handdrop/internal/config"
 	"github.com/PedroNascimento09/handdrop/internal/discovery"
 	"github.com/PedroNascimento09/handdrop/internal/drops"
+	"github.com/PedroNascimento09/handdrop/internal/localhttp"
 )
 
 const (
@@ -108,7 +109,11 @@ func beamURL(service discovery.Service) string {
 	if service.IP == "" || service.Port <= 0 {
 		return ""
 	}
-	return fmt.Sprintf("http://%s:%d", service.IP, service.Port)
+	scheme := "http"
+	if service.HTTPS {
+		scheme = "https"
+	}
+	return fmt.Sprintf("%s://%s:%d", scheme, service.IP, service.Port)
 }
 
 func peerIP(peer discovery.Service, base string) string {
@@ -138,6 +143,7 @@ func (s *Server) peersPayload() []map[string]any {
 		base    string
 		paired  bool
 		link    bool
+		offline bool
 	}
 	listed := make([]listedPeer, 0, len(peers))
 	seen := make(map[string]bool, len(peers))
@@ -156,6 +162,21 @@ func (s *Server) peersPayload() []map[string]any {
 		}
 		seen[peer.ID] = true
 		listed = append(listed, listedPeer{service: peer, base: base, paired: s.beam.Knows(peer.ID), link: linkIDs[peer.ID]})
+	}
+	// A paired PC that discovery cannot see right now stays in the list with
+	// its last known address, so a send can still try it.
+	for _, known := range s.beam.KnownPeers() {
+		if known.PeerID == "" || known.URL == "" || seen[known.PeerID] {
+			continue
+		}
+		seen[known.PeerID] = true
+		base := strings.TrimRight(known.URL, "/")
+		listed = append(listed, listedPeer{
+			service: discovery.Service{ID: known.PeerID, Name: known.Name, URL: base, Beam: true},
+			base:    base,
+			paired:  true,
+			offline: true,
+		})
 	}
 	sort.SliceStable(listed, func(i, j int) bool {
 		if listed[i].paired != listed[j].paired {
@@ -179,6 +200,9 @@ func (s *Server) peersPayload() []map[string]any {
 		if item.link {
 			entry["link"] = true
 		}
+		if item.offline {
+			entry["offline"] = true
+		}
 		out = append(out, entry)
 	}
 	return out
@@ -197,7 +221,30 @@ func (s *Server) findPeer(id string) (discovery.Service, bool) {
 			return peer, true
 		}
 	}
+	// Discovery may be off or the PC may be on another network segment: try
+	// the last address it answered on before giving up.
+	if known, ok := s.beam.Known(id); ok && known.URL != "" {
+		base := strings.TrimRight(known.URL, "/")
+		return discovery.Service{ID: known.PeerID, Name: known.Name, URL: base, Beam: true}, true
+	}
 	return discovery.Service{}, false
+}
+
+// handleBeamForget drops a paired PC on this PC's side. The next send to it
+// asks for one Accept click again.
+func (s *Server) handleBeamForget(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		PeerID string `json:"peerId"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid body"})
+		return
+	}
+	if !s.beam.Forget(body.PeerID) {
+		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "that PC is not paired"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "peers": s.peersPayload()})
 }
 
 func (s *Server) handlePeers(w http.ResponseWriter, r *http.Request) {
@@ -543,7 +590,7 @@ func (s *Server) deliver(drop drops.Drop, peer discovery.Service, key string) {
 
 // beamJSON posts (or gets) a small JSON exchange with a nearby HandDrop.
 func beamJSON(target string, body any, out any) error {
-	client := &http.Client{Timeout: 8 * time.Second}
+	client := localhttp.Client(8 * time.Second)
 	var reader io.Reader
 	method := http.MethodGet
 	if body != nil {

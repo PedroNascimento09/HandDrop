@@ -93,12 +93,26 @@ func (w *Window) pcNearbyCard(hdc uintptr, card rect, state snapshot) {
 				background, border, color = accentWash, accent, accent
 			}
 			panel(hdc, row, background, border, 10)
-			name := fitText(hdc, peerChipText(peer, peers), w.fonts.bodyBold, row.right-row.left-84)
-			drawText(hdc, name, rect{row.left + 14, row.top, row.right - 40, row.bottom}, w.fonts.bodyBold, color,
+			// A paired PC keeps a small Forget button on its row so the list
+			// can be cleaned up without opening another screen.
+			nameLimit := row.right - row.left - 84
+			rowHit := row
+			if peer.Paired {
+				forgetWide := textWidth(hdc, "Forget", w.fonts.smallBold) + 8
+				nameLimit -= forgetWide
+				rowHit.right = row.right - forgetWide - 14
+			}
+			name := fitText(hdc, peerChipText(peer, peers), w.fonts.bodyBold, nameLimit)
+			drawText(hdc, name, rect{row.left + 14, row.top, rowHit.right, row.bottom}, w.fonts.bodyBold, color,
 				dtSingleLine|dtVCenter|dtNoPrefix)
-			arrowX, arrowY := row.right-20, row.centerY()
-			drawArrow(hdc, arrowX, arrowY, color, background)
-			w.hit(id, row)
+			w.hit(id, rowHit)
+			if peer.Paired {
+				forgetWide := textWidth(hdc, "Forget", w.fonts.smallBold) + 8
+				w.textButton(hdc, "beam:forget:"+peer.ID, rect{row.right - forgetWide - 8, row.top + 8, row.right - 8, row.bottom - 8}, "Forget")
+			} else {
+				arrowX, arrowY := row.right-20, row.centerY()
+				drawArrow(hdc, arrowX, arrowY, color, background)
+			}
 			y += rowH + rowGap
 		}
 		if len(peers) > len(shown) || len(peers) > 2 {

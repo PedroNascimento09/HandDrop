@@ -24,6 +24,16 @@ Phones are absent from the table because no phone has been connected to the
 machine that builds this project. The HTTP side of the phone flow is exercised by
 `internal/server/server_test.go`, which replays the requests a phone makes.
 
+## Automated browser coverage
+
+CI runs the Playwright suite on every push against Chromium, Firefox and WebKit
+(the engine behind iPhone Safari), plus a Pixel 7 phone profile (390 px wide,
+touch). It covers the drop page, the receive page, the linked phone page, the
+history filter, language switching including Arabic RTL, the note composer, the
+pause line and the photo/video viewer. These are emulated engines, not physical
+phones: they catch layout, JavaScript and service-worker problems early, but
+they do not replace a real device row in the table above.
+
 ## Known behaviours
 
 - A batch titles itself by composition ("3 videos", "1 photo · 2 documents").

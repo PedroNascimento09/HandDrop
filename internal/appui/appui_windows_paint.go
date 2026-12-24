@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -139,6 +140,12 @@ var (
 	brushCache = map[uintptr]uintptr{}
 	penCache   = map[penKey]uintptr{}
 	widthCache = map[widthKey]int32{}
+	// utf16Cache keeps the UTF-16 buffer of each label and the text state
+	// remembers what the current surface DC already has selected.
+	utf16Cache     = map[string][]uint16{}
+	textStateDC    uintptr
+	textStateColor uintptr
+	textStateBk    int32
 	// fontTracking is the letter-spacing, in device pixels, each face is drawn
 	// with. Measuring and drawing share it, so a tracked label still fits the
 	// rectangle the layout gave it.
@@ -209,6 +216,8 @@ func (w *Window) releaseFonts() {
 	w.fonts = windowFonts{}
 	widthCache = map[widthKey]int32{}
 	fontTracking = map[syscall.Handle]int32{}
+	utf16Cache = map[string][]uint16{}
+	textStateDC = 0
 }
 
 // surfacePixels hands out the frame buffer the surface DC draws into, so the
@@ -257,6 +266,8 @@ func (w *Window) ensureSurface(reference uintptr, width, height int32) uintptr {
 	w.surface = next
 	w.mu.Unlock()
 	releaseSurface(previous)
+	// A fresh DC has default text state, not what the old surface last set.
+	textStateDC = 0
 	return dc
 }
 
@@ -398,6 +409,7 @@ func (w *Window) compose(dc uintptr, pixels []byte, width, height int32, zoom fl
 	// from another goroutine, and a frame must draw one coherent instant.
 	send := cloneDrop(w.send)
 	request := cloneRequest(w.receive)
+	activity := w.activityLocked(send, request, state, time.Now())
 	sendQR := w.qr
 	receiveQR := w.recvQR
 	view := w.pane
@@ -407,6 +419,11 @@ func (w *Window) compose(dc uintptr, pixels []byte, width, height int32, zoom fl
 	nameEditing := w.nameEditing
 	nameInput := w.nameInput
 	nameInvalid := w.nameInvalid
+	noteOpen := w.pane == paneSend && w.noteOpen
+	noteInput := w.noteInput
+	noteInvalid := w.noteInvalid
+	noteError := w.noteError
+	noteSending := w.noteSending
 	notice := w.notice
 	noticeBad := w.noticeBad
 	toast := w.toast
@@ -426,6 +443,8 @@ func (w *Window) compose(dc uintptr, pixels []byte, width, height int32, zoom fl
 	tutorialDoneSend := w.tutorialDoneSend
 	tutorialDoneReceive := w.tutorialDoneReceive
 	qrFull := w.qrFull
+	langMenu := w.langMenuOpen
+	langFocus := w.langFocus
 	qrPresent := (w.pane == paneSend && w.qr != nil) || (w.pane == paneReceive && w.recvQR != nil)
 	if qrFull && !qrPresent {
 		w.qrFull = false
@@ -455,7 +474,7 @@ func (w *Window) compose(dc uintptr, pixels []byte, width, height int32, zoom fl
 	// way, keeps it hidden until a new code replaces the old one. A modal
 	// over the pane also hides it: nothing behind a card is clickable.
 	modalOpen := updatePrompt || hotspotPrompt || beamPicker || beamLink || beamOffer != nil ||
-		(view == paneSettings && pinEditing)
+		(view == paneSettings && pinEditing) || noteOpen
 	showSendTutorial := send != nil && send.id != "" && send.id != tutorialDoneSend && !modalOpen
 	showReceiveTutorial := request != nil && request.id != "" && len(request.files) == 0 &&
 		request.id != tutorialDoneReceive && !modalOpen
@@ -466,8 +485,8 @@ func (w *Window) compose(dc uintptr, pixels []byte, width, height int32, zoom fl
 			(view == paneReceive && request != nil && request.id != "" && len(request.files) == 0 && request.id == tutorialDoneReceive))
 
 	margin := int32(32)
-	w.masthead(dc, designW, state)
-	w.tabs(dc, designW, margin, view, pause, showTutorialHelp)
+	w.masthead(dc, designW, state, langMenu)
+	w.tabs(dc, designW, margin, view, pause, showTutorialHelp, activity)
 
 	box := rect{margin, 126, designW - margin, designH - 58}
 	w.region("footer", rect{0, designH - 58, designW, designH})
@@ -527,13 +546,16 @@ func (w *Window) compose(dc uintptr, pixels []byte, width, height int32, zoom fl
 	if view == paneSettings && pinEditing {
 		w.pinDialog(dc, designW, designH, pin, pinInvalid)
 	}
-	if beamOffer != nil && !updatePrompt && !hotspotPrompt && !(view == paneSettings && pinEditing) {
+	if noteOpen {
+		w.noteDialog(dc, designW, designH, noteInput, noteInvalid, noteSending, noteError)
+	}
+	if beamOffer != nil && !updatePrompt && !hotspotPrompt && !(view == paneSettings && pinEditing) && !noteOpen {
 		w.beamOfferDialog(dc, designW, designH, *beamOffer, beamBusy, state.ReceiveFolder)
 	}
-	if beamPicker && beamOffer == nil && !updatePrompt && !hotspotPrompt && !(view == paneSettings && pinEditing) {
+	if beamPicker && beamOffer == nil && !updatePrompt && !hotspotPrompt && !(view == paneSettings && pinEditing) && !noteOpen {
 		w.beamPickerDialog(dc, designW, designH, state.Beam.Peers, beamPicked, beamPickPage)
 	}
-	if beamLink && beamOffer == nil && !beamPicker && !updatePrompt && !hotspotPrompt && !(view == paneSettings && pinEditing) {
+	if beamLink && beamOffer == nil && !beamPicker && !updatePrompt && !hotspotPrompt && !(view == paneSettings && pinEditing) && !noteOpen {
 		w.beamLinkDialog(dc, designW, designH, state, busy)
 	}
 	if tutorialOpen && !updatePrompt && !hotspotPrompt && beamOffer == nil && !beamPicker && !beamLink {
@@ -564,6 +586,10 @@ func (w *Window) compose(dc uintptr, pixels []byte, width, height int32, zoom fl
 			veil(pixels, width, height, veilColor, veilAlpha)
 			w.qrFullDialog(dc, designW, designH, fullQR)
 		}
+	}
+	if langMenu && !updatePrompt && !hotspotPrompt && !tutorialOpen && beamOffer == nil &&
+		!beamPicker && !beamLink && !(view == paneSettings && pinEditing) && !qrFull && !noteOpen {
+		w.languageMenu(dc, designW, designH, state, langFocus)
 	}
 	if toast != "" {
 		w.toastCard(dc, toast, designW, designH)

@@ -122,7 +122,7 @@ func (s *Server) handleShareReset(w http.ResponseWriter, r *http.Request) {
 	os.RemoveAll(s.tempDir)
 	os.MkdirAll(s.tempDir, 0o700)
 
-	http.SetCookie(w, &http.Cookie{
+	s.putCookie(w, &http.Cookie{
 		Name:     deviceCookie,
 		Value:    "",
 		Path:     "/",

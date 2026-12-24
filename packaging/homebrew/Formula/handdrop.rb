@@ -1,26 +1,26 @@
 class Handdrop < Formula
   desc "Share files between your PC and phone over Wi-Fi"
   homepage "https://github.com/PedroNascimento09/HandDrop"
-  version "0.1.5"
+  version "0.1.6"
   license "MIT"
 
   on_macos do
     if Hardware::CPU.arm?
-      url "https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.5/handdrop_0.1.5_darwin_arm64.tar.gz"
-      sha256 "749ac8e83f9f9bdb2131f0324ac85b47cfe80dfedf16b86cfda5e910db0e6f2b"
+      url "https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.6/handdrop_0.1.6_darwin_arm64.tar.gz"
+      sha256 "4d2f84c4b816fcb0be49cb995572d386276e14b453a58c4ba095379a56576aa3"
     else
-      url "https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.5/handdrop_0.1.5_darwin_amd64.tar.gz"
-      sha256 "1a789beb458c80ccd1106ec93a6cc0956fa19c4e7f2340ef7ef77263ad972c91"
+      url "https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.6/handdrop_0.1.6_darwin_amd64.tar.gz"
+      sha256 "427d3e7969a88ea5aee05215b59d1e77db51118e342576e62d70ee29eed8e9af"
     end
   end
 
   on_linux do
     if Hardware::CPU.arm?
-      url "https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.5/handdrop_0.1.5_linux_arm64.tar.gz"
-      sha256 "134d7563aee0ca41fa843a40e81ff8eab06e2da125cf371ae5b4157d07524382"
+      url "https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.6/handdrop_0.1.6_linux_arm64.tar.gz"
+      sha256 "0ea3e23d8a60702711195a399fe393d17ad377afab63266a7d4cd367388dc5a4"
     else
-      url "https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.5/handdrop_0.1.5_linux_amd64.tar.gz"
-      sha256 "6004d0ddbf93845f0d14639b4c12bdb96d2d708558db80baa4ea02f09ba13b3c"
+      url "https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.6/handdrop_0.1.6_linux_amd64.tar.gz"
+      sha256 "b74df17a3ebcd77f9c263dfeefbc1c4d8d5458942885fc76b739214a2d9f6990"
     end
   end
 

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
+	"time"
 )
 
 func chunkHeaders(id string, offset, size int, name string) map[string]string {
@@ -80,6 +81,40 @@ func TestPhoneChunkResumesAndSavesWholeFile(t *testing.T) {
 	}
 	if !bytes.Equal(got, data) {
 		t.Fatalf("saved bytes differ: got %d, want %d", len(got), len(data))
+	}
+}
+
+// An abandoned upload must be swept by the periodic state sweep, without
+// waiting for another chunk from the same phone.
+func TestSweepRemovesAbandonedChunkSession(t *testing.T) {
+	h := newHarness(t)
+	cookie := phoneSend(t, h)
+	data := []byte("0123456789")
+
+	first := h.requestWithCookie(http.MethodPost, "/api/phone/chunk", data[:5], chunkHeaders("u-old", 0, len(data), "old.txt"), cookie)
+	if first.Code != http.StatusOK {
+		t.Fatalf("first chunk: %d %s", first.Code, first.Body.String())
+	}
+	h.server.resumeMu.Lock()
+	sess := h.server.resumeSess["u-old"]
+	if sess == nil {
+		h.server.resumeMu.Unlock()
+		t.Fatal("chunk session was not staged")
+	}
+	sess.created = time.Now().Add(-2 * resumeStale)
+	tmpPath := sess.tmpPath
+	h.server.resumeMu.Unlock()
+
+	h.server.sweep()
+
+	h.server.resumeMu.Lock()
+	_, still := h.server.resumeSess["u-old"]
+	h.server.resumeMu.Unlock()
+	if still {
+		t.Fatal("stale chunk session survived the sweep")
+	}
+	if _, err := os.Stat(tmpPath); !os.IsNotExist(err) {
+		t.Fatalf("stale staged file still on disk: %v", err)
 	}
 }
 

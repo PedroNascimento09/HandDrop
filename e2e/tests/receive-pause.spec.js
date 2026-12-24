@@ -131,6 +131,12 @@ test('the phone paints the desktop pause line at upload start and every advance'
     percent: 28, drains: 2, episode: 2, line: 'Paused · finishing 2 hand-offs · 28%',
   });
   const statuses = [];
+  const conditional = [];
+  page.on('request', (request) => {
+    if (request.url().endsWith(`/r/${id}/state`) && request.headers()['if-none-match']) {
+      conditional.push(request.headers()['if-none-match']);
+    }
+  });
   page.on('response', (response) => {
     if (response.url().endsWith(`/r/${id}/state`)) statuses.push(response.status());
   });
@@ -140,14 +146,19 @@ test('the phone paints the desktop pause line at upload start and every advance'
   // loadstart from send(), so this is before any progress event.
   await expect.poll(() => pauseText(page)).toBe('Paused · finishing 2 hand-offs · 28%');
 
-  // An unchanged publish must be a 304 and keep exactly the same text.
+  // An unchanged publish revalidates with the stored ETag and keeps exactly
+  // the same text. WebKit reports a revalidated answer as 200 from its own
+  // cache, so the assertion checks the conditional request and the visible
+  // result instead of one engine's status code.
   await publish(request, seq++, {
     percent: 28, drains: 2, episode: 2, line: 'Paused · finishing 2 hand-offs · 28%',
   });
   await page.waitForTimeout(650);
   await emitProgress(page, 20, 100);
   await expect.poll(() => pauseText(page)).toBe('Paused · finishing 2 hand-offs · 28%');
-  await expect.poll(() => statuses.includes(304)).toBe(true);
+  await expect.poll(() => conditional.length).toBeGreaterThanOrEqual(1);
+  await expect.poll(() => statuses.length).toBeGreaterThanOrEqual(2);
+  expect(statuses.every((code) => code === 200 || code === 304)).toBe(true);
 
   await publish(request, seq++, {
     percent: 43, drains: 2, episode: 2, line: 'Paused · finishing 2 hand-offs · 43%',
@@ -280,7 +291,11 @@ test('an out-of-order older state response cannot bring back an older percentage
   await openPage(page, id);
   let delayFirst = true;
   await page.route(`**/r/${id}/state`, async (route) => {
-    const response = await route.fetch();
+    // Ask for the full 200 body even when the page sent its ETag, so the
+    // delayed old answer carries 28% and WebKit never has to replay a 304.
+    const headers = { ...route.request().headers() };
+    delete headers['if-none-match'];
+    const response = await route.fetch({ headers });
     if (delayFirst) {
       delayFirst = false;
       await new Promise((resolve) => setTimeout(resolve, 1200));

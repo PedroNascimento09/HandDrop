@@ -32,6 +32,24 @@ func drawMixed(hdc uintptr, box rect, _ syscall.Handle, parts []piece) {
 // textWidth measures in design units, so layout can stay zoom-agnostic while
 // the glyphs are already cut at the display's real size.
 
+// utf16Text returns the NUL-terminated UTF-16 form of a string. The same
+// labels are drawn on every frame, so converting them each time was pure
+// allocation noise. Painting happens on one thread, like widthCache.
+func utf16Text(text string) []uint16 {
+	if cached, ok := utf16Cache[text]; ok {
+		return cached
+	}
+	value, err := syscall.UTF16FromString(text)
+	if err != nil {
+		return nil
+	}
+	if len(utf16Cache) >= 4096 {
+		utf16Cache = map[string][]uint16{}
+	}
+	utf16Cache[text] = value
+	return value
+}
+
 func textWidth(hdc uintptr, text string, font syscall.Handle) int32 {
 	text = translateUI(text)
 	if text == "" || font == 0 {
@@ -41,8 +59,8 @@ func textWidth(hdc uintptr, text string, font syscall.Handle) int32 {
 	if width, ok := widthCache[key]; ok {
 		return width
 	}
-	value, err := syscall.UTF16PtrFromString(text)
-	if err != nil {
+	value := utf16Text(text)
+	if value == nil {
 		return 0
 	}
 	previous, _, _ := procSelectObject.Call(hdc, uintptr(font))
@@ -51,7 +69,7 @@ func textWidth(hdc uintptr, text string, font syscall.Handle) int32 {
 	procSetCharExtra.Call(hdc, uintptr(trackingFor(font)))
 
 	var size struct{ width, height, a, b int32 }
-	procGetTextExtentPoint32W.Call(hdc, uintptr(unsafe.Pointer(value)), uintptr(len([]rune(text))),
+	procGetTextExtentPoint32W.Call(hdc, uintptr(unsafe.Pointer(&value[0])), uintptr(len(value)-1),
 		uintptr(unsafe.Pointer(&size)))
 	width := int32(math.Round(float64(size.width) / gdiZoom))
 	widthCache[key] = width
@@ -63,8 +81,8 @@ func drawText(hdc uintptr, text string, box rect, font syscall.Handle, color, fl
 	if text == "" || font == 0 {
 		return
 	}
-	value, err := syscall.UTF16PtrFromString(text)
-	if err != nil {
+	value := utf16Text(text)
+	if value == nil {
 		return
 	}
 	// DrawText right-aligns with the face's own advance, which does not include
@@ -81,13 +99,26 @@ func drawText(hdc uintptr, text string, box rect, font syscall.Handle, color, fl
 	target := deviceRect(box)
 	auditText(hdc, text, box, font, flags)
 	previous, _, _ := procSelectObject.Call(hdc, uintptr(font))
-	procSetBkMode.Call(hdc, 1) // transparent
-	procSetTextColor.Call(hdc, color)
+	// The background mode and text colour stay on the DC, so setting them
+	// again for every string was one GDI call per label per frame for nothing.
+	if textStateDC != hdc {
+		textStateDC = hdc
+		textStateColor = ^uintptr(0)
+		textStateBk = -1
+	}
+	if textStateBk != 1 {
+		procSetBkMode.Call(hdc, 1) // transparent
+		textStateBk = 1
+	}
+	if textStateColor != color {
+		procSetTextColor.Call(hdc, color)
+		textStateColor = color
+	}
 	if extra := trackingFor(font); extra > 0 {
 		procSetCharExtra.Call(hdc, uintptr(extra))
 		defer procSetCharExtra.Call(hdc, 0)
 	}
-	procDrawTextW.Call(hdc, uintptr(unsafe.Pointer(value)), ^uintptr(0), uintptr(unsafe.Pointer(&target)), flags)
+	procDrawTextW.Call(hdc, uintptr(unsafe.Pointer(&value[0])), ^uintptr(0), uintptr(unsafe.Pointer(&target)), flags)
 	procSelectObject.Call(hdc, previous)
 }
 
@@ -109,8 +140,8 @@ func auditText(hdc uintptr, text string, box rect, font syscall.Handle, flags ui
 	// DT_CALCRECT lays the string out exactly as the draw will: same rectangle,
 	// same wrapping flags.
 	wrapped := deviceRect(box)
-	if value, err := syscall.UTF16PtrFromString(text); err == nil {
-		procDrawTextW.Call(hdc, uintptr(unsafe.Pointer(value)), ^uintptr(0),
+	if value := utf16Text(text); value != nil {
+		procDrawTextW.Call(hdc, uintptr(unsafe.Pointer(&value[0])), ^uintptr(0),
 			uintptr(unsafe.Pointer(&wrapped)), flags|dtCalcRect)
 	}
 
@@ -120,12 +151,12 @@ func auditText(hdc uintptr, text string, box rect, font syscall.Handle, flags ui
 		if line == "" {
 			continue
 		}
-		value, err := syscall.UTF16PtrFromString(line)
-		if err != nil {
+		value := utf16Text(line)
+		if value == nil {
 			continue
 		}
 		var size struct{ width, height, a, b int32 }
-		procGetTextExtentPoint32W.Call(hdc, uintptr(unsafe.Pointer(value)), uintptr(len([]rune(line))),
+		procGetTextExtentPoint32W.Call(hdc, uintptr(unsafe.Pointer(&value[0])), uintptr(len(value)-1),
 			uintptr(unsafe.Pointer(&size)))
 		if size.width > wide {
 			wide = size.width
@@ -306,6 +337,21 @@ func drawFrame(hdc uintptr, picture *frame, x, y int32, side int32) {
 		uintptr(unsafe.Pointer(&picture.pix[0])),
 		uintptr(unsafe.Pointer(&info)),
 		0, srccopy)
+}
+
+// clipBox restricts drawing on hdc to box, in design units, until clipRelease.
+// A scrolled page uses it so its cards cannot bleed into the header or the
+// footer band. SaveDC and RestoreDC nest, so the call can be repeated safely.
+func clipBox(hdc uintptr, box rect) uintptr {
+	saved, _, _ := procSaveDC.Call(hdc)
+	pixels := deviceRect(box)
+	procIntersectClipRect.Call(hdc, uintptr(pixels.left), uintptr(pixels.top), uintptr(pixels.right), uintptr(pixels.bottom))
+	return saved
+}
+
+func clipRelease(hdc uintptr, saved uintptr) {
+	_ = saved
+	procRestoreDC.Call(hdc, ^uintptr(0))
 }
 
 // fill paints a design rectangle.

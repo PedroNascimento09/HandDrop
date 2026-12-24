@@ -70,3 +70,21 @@
     apply(host || root.dataset.theme || (saved || (media.matches ? 'dark' : 'light')));
   });
 })();
+
+// The lock chip in the footer appears only when the page really loaded over
+// HTTPS. The server toggle takes effect on restart, so the page protocol is
+// the honest answer; a plain HTTP page never shows the chip.
+(function () {
+  if (typeof document === 'undefined' || typeof location === 'undefined') return;
+  const reveal = () => {
+    if (location.protocol !== 'https:') return;
+    for (const node of document.querySelectorAll('[data-https-lock]')) {
+      node.hidden = false;
+    }
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', reveal);
+  } else {
+    reveal();
+  }
+})();

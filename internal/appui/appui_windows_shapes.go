@@ -3,6 +3,7 @@
 package appui
 
 import (
+	"sync"
 	"unsafe"
 )
 
@@ -151,6 +152,30 @@ func discCoverage(x, y int32, cx, cy, radius float64) float64 {
 	return float64(hits) / (shapeSamples * shapeSamples)
 }
 
+// shapePixPool reuses the scratch buffer a rounded shape is composed in.
+// Panels are drawn on every frame, and a fresh allocation for each one was
+// the largest source of garbage in the paint path.
+var shapePixPool = sync.Pool{}
+
+func takeShapePix(n int) []uint32 {
+	if n <= 0 {
+		return nil
+	}
+	pix, _ := shapePixPool.Get().([]uint32)
+	if cap(pix) < n {
+		return make([]uint32, n)
+	}
+	pix = pix[:n]
+	clear(pix)
+	return pix
+}
+
+func putShapePix(pix []uint32) {
+	if len(pix) > 0 {
+		shapePixPool.Put(pix)
+	}
+}
+
 // roundRectAA fills a rounded rectangle and strokes its edge with a single
 // antialiased pixel, blending the corners against what is already behind them.
 func roundRectAA(hdc uintptr, box rect, radius int32, background, border, wall uintptr) {
@@ -171,7 +196,8 @@ func roundRectAA(hdc uintptr, box rect, radius int32, background, border, wall u
 	}
 	edge := hairline()
 
-	pix := make([]uint32, width*height)
+	pix := takeShapePix(int(width) * int(height))
+	defer putShapePix(pix)
 	fillWith := func(area rect, color uintptr) {
 		from, to := area, area
 		value := pixelFor(color)

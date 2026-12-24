@@ -50,6 +50,22 @@ func BenchmarkThumbnailJPEG12MP(b *testing.B) {
 	}
 }
 
+// BenchmarkTileJPEG12MP is the warm path a saved photo now takes: the received
+// row only needs the 320 px tile, scaled straight from the original.
+func BenchmarkTileJPEG12MP(b *testing.B) {
+	path := filepath.Join(b.TempDir(), "photo.jpg")
+	if err := os.WriteFile(path, syntheticJPEG(b, 4000, 3000), 0o600); err != nil {
+		b.Fatal(err)
+	}
+	b.ResetTimer()
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		if _, err := tileJPEG(path); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkTileJPEG(b *testing.B) {
 	path := filepath.Join(b.TempDir(), "preview.jpg")
 	if err := os.WriteFile(path, syntheticJPEG(b, 2048, 1536), 0o600); err != nil {

@@ -33,7 +33,7 @@ func (s *Server) authorized(r *http.Request) bool {
 }
 
 func (s *Server) setSessionCookie(w http.ResponseWriter) {
-	http.SetCookie(w, &http.Cookie{
+	s.putCookie(w, &http.Cookie{
 		Name:     sessionCookie,
 		Value:    s.session.Token(),
 		Path:     "/",
@@ -45,7 +45,7 @@ func (s *Server) setSessionCookie(w http.ResponseWriter) {
 }
 
 func (s *Server) clearSessionCookie(w http.ResponseWriter) {
-	http.SetCookie(w, &http.Cookie{
+	s.putCookie(w, &http.Cookie{
 		Name:     sessionCookie,
 		Value:    "",
 		Path:     "/",
@@ -86,7 +86,7 @@ func (s *Server) pinSet() bool {
 }
 
 func (s *Server) setDeviceCookie(w http.ResponseWriter, id string) {
-	http.SetCookie(w, &http.Cookie{
+	s.putCookie(w, &http.Cookie{
 		Name:     deviceCookie,
 		Value:    id,
 		Path:     "/",
@@ -153,7 +153,7 @@ func (s *Server) pinKey(w http.ResponseWriter, r *http.Request) string {
 	if blocked, _, _ := s.pinGuard.status(ipKey); blocked {
 		return ipKey
 	}
-	http.SetCookie(w, &http.Cookie{
+	s.putCookie(w, &http.Cookie{
 		Name:     attemptCookie,
 		Value:    s.newAttemptValue(),
 		Path:     "/",

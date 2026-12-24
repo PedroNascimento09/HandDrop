@@ -8,10 +8,65 @@ handdrop send photo.jpg video.mp4
 # prints the phone URL and a QR in the terminal
 handdrop send --wait ./Trip
 # waits until the phone finishes (default timeout 5m, --timeout 10m)
+handdrop send --text "https://example.com"
+# sends a text note or link as a .txt file
+handdrop send --text "do not forget the charger" ./Trip
+# a note and files in the same batch
 ```
+
+## Version, help and shell completion
+
+```bash
+handdrop --version          # or: handdrop version
+handdrop help               # every command and the run flags
+handdrop completion bash    # also: zsh, fish, powershell
+```
+
+`handdrop completion bash` prints the script on stdout; add it to your shell
+profile from there (for example `handdrop completion bash > ~/.local/share/bash-completion/completions/handdrop`).
 
 For the Explorer right-click menu, run `scripts/install-context-menu.ps1`
 (user scope, no admin). Remove it with `-Remove`.
+
+## Receive from a terminal
+
+```bash
+handdrop receive                       # code + QR, saves to the app's receive folder
+handdrop receive --folder D:\Photos\Trip
+handdrop receive --zip --timeout 20m   # one archive instead of loose files
+```
+
+HandDrop must be running on the PC. The command prints a receive code and a
+QR, waits for one phone batch, and saves it when the phone finishes. If
+**Auto-save** is on, the server already saved the batch and the command just
+reports where it landed. Ctrl+C cancels the code.
+
+## PC to PC from a terminal
+
+```bash
+handdrop beam "Ana PC" photo.jpg ./Trip
+handdrop beam HandDrop-7f3a photo.jpg   # the id works too
+```
+
+The other PC must run HandDrop on the same Wi-Fi (or be paired from an
+earlier session, even when discovery cannot see it now). Someone accepts the
+offer once on that PC. The command shows `Waiting for Ana PC to accept…`,
+then percentage and bytes, and exits non-zero on a refusal, a failure or the
+timeout (`--timeout 3m` by default).
+
+## See what arrived
+
+```bash
+handdrop history            # newest 20 rows: time, size, source, name
+handdrop history --limit 5
+handdrop history --json     # the raw answer from /api/history
+```
+
+A row whose file was moved or deleted on disk is marked `(missing)`.
+
+`status`, `history`, `send --wait` and `watch` find the server even when the
+port fell back, and they work on plain HTTP and on HTTPS: the loopback probe
+tries HTTPS first and falls back to HTTP.
 
 Everything below is the curl equivalent, with no extra install.
 
@@ -19,7 +74,7 @@ Everything below is the curl equivalent, with no extra install.
 
 ```bash
 ./handdrop discover -timeout 5s
-# HandDrop  http://192.168.1.99:8778  version 0.1.1
+# HandDrop  http://192.168.1.99:8778  version 0.1.6
 ```
 
 The address the window is talking to is `http://127.0.0.1:8778/` (local route). The

@@ -31,7 +31,9 @@ const (
 	// previewRevision is part of the cache key: a cached 1024 px preview from
 	// an older build must not be served after the quality bump.
 	previewRevision = "thumb-2048-q92"
-	tileRevision    = "tile-320-q84-" + previewRevision
+	// direct marks tiles scaled straight from the original. Older builds cut
+	// the tile from the 2048 px preview, so their cache entries stay separate.
+	tileRevision = "tile-320-q84-direct-" + previewRevision
 )
 
 // thumbnailJPEG decodes a raster image and returns a small JPEG suitable for
@@ -41,8 +43,8 @@ func thumbnailJPEG(path string) ([]byte, error) {
 	return scaledJPEG(path, thumbnailEdge, thumbnailQuality)
 }
 
-// tileJPEG is the small, already-oriented JPEG used by the received rows.
-// Its input is always the cached 2048 px preview, never the original.
+// tileJPEG decodes an image and returns the small, already-oriented JPEG used
+// by the received rows.
 func tileJPEG(path string) ([]byte, error) {
 	return scaledJPEG(path, tileEdge, tileQuality)
 }

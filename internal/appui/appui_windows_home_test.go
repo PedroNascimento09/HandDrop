@@ -456,6 +456,13 @@ func TestHomeAndTutorialFitInEveryLanguage(t *testing.T) {
 		frame := proofFrame(t, home, 820, 660, 1)
 		assertFrameFits(t, code+"/home", home, frame, 1)
 
+		// A local build swaps the update link for a warning sentence; every
+		// translation of it has to stay inside the footer at the minimum size.
+		local := proofWindow(paneSettings, true)
+		local.state.LocalBuild = true
+		frame = proofFrame(t, local, 820, 660, 1)
+		assertFrameFits(t, code+"/settings-local", local, frame, 1)
+
 		send := proofWindow(paneSend, true)
 		send.send.summary = dropSummary{Photos: 1, Videos: 2, Documents: 1}
 		send.tutorialDoneSend = "drop1"
@@ -594,6 +601,13 @@ func TestEveryPaneFitsInEveryLanguage(t *testing.T) {
 			w.pin = "12"
 			return w
 		}, true},
+		{"settings-pin-saved-off", func() *Window {
+			// Security off with a saved PIN adds the warning line above Access
+			// PIN, the tallest the left column gets.
+			w := proofWindow(paneSettings, true)
+			w.state.SecurityMode = false
+			return w
+		}, false},
 		{"beam-picker", func() *Window { return beamPickerProofWindow() }, true},
 	}
 

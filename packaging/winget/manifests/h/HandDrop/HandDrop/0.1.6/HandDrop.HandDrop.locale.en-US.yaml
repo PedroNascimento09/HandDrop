@@ -1,5 +1,6 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
 PackageIdentifier: HandDrop.HandDrop
-PackageVersion: 1.3.3
+PackageVersion: 0.1.6
 PackageLocale: en-US
 Publisher: HandDrop
 PublisherUrl: https://github.com/PedroNascimento09/HandDrop
@@ -8,8 +9,9 @@ PackageName: HandDrop
 PackageUrl: https://github.com/PedroNascimento09/HandDrop
 License: MIT
 LicenseUrl: https://github.com/PedroNascimento09/HandDrop/blob/main/LICENSE
+Copyright: Copyright (c) 2026 HandDrop contributors
 ShortDescription: Share files between your PC and phone over Wi-Fi.
-Description: HandDrop runs a tiny local server, shows a QR code and sends files straight to the phone: photos to the gallery, documents and archives to Files. No accounts, no cloud, no app to install on the phone.
+Description: "HandDrop runs a tiny local server, shows a QR code and sends any file straight to the phone: photos to the gallery, documents and archives to Files. It also sends files PC to PC (Beam) and, on Windows, creates a private Wi-Fi link when there is no shared router. No accounts, no cloud, no app to install on the phone."
 Moniker: handdrop
 Tags:
   - photo
@@ -20,5 +22,6 @@ Tags:
   - wifi
   - privacy
   - file-transfer
+  - pc-to-pc
 ManifestType: defaultLocale
-ManifestVersion: 1.6.0
+ManifestVersion: 1.10.0

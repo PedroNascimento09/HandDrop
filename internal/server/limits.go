@@ -16,11 +16,20 @@ import (
 const (
 	maxPINAttempts   = 5
 	pinBlockDuration = 2 * time.Minute
+	// maxGlobalPINFailures caps wrong PINs across every phone in one window.
+	// A six-digit PIN has a million values; without a shared ceiling an
+	// attacker with many addresses could spread guesses across identities
+	// and never meet the per-phone limit. Reaching the ceiling pauses every
+	// PIN door for one cooldown, then the count starts again.
+	maxGlobalPINFailures = 40
+	pinGlobalWindow      = 10 * time.Minute
 )
 
 type pinAttempts struct {
-	mu       sync.Mutex
-	attempts map[string]*pinAttempt
+	mu          sync.Mutex
+	attempts    map[string]*pinAttempt
+	globalFails []time.Time
+	globalUntil time.Time
 }
 
 type pinAttempt struct {
@@ -41,6 +50,9 @@ func (p *pinAttempts) status(key string) (blocked bool, left int, retryAfter tim
 
 	now := time.Now()
 	p.pruneLocked(now)
+	if now.Before(p.globalUntil) {
+		return true, 0, p.globalUntil.Sub(now)
+	}
 	entry, ok := p.attempts[key]
 	if !ok {
 		return false, maxPINAttempts, 0
@@ -68,6 +80,9 @@ func (p *pinAttempts) fail(key string) (blocked bool, left int, retryAfter time.
 
 	now := time.Now()
 	p.pruneLocked(now)
+	if now.Before(p.globalUntil) {
+		return true, 0, p.globalUntil.Sub(now)
+	}
 	entry, ok := p.attempts[key]
 	if !ok {
 		entry = &pinAttempt{last: now}
@@ -78,6 +93,22 @@ func (p *pinAttempts) fail(key string) (blocked bool, left int, retryAfter time.
 		return true, 0, entry.blockedUntil.Sub(now)
 	}
 	entry.failures++
+	// Every wrong PIN also counts against the shared ceiling, so spreading
+	// guesses over many phones cannot go on forever.
+	p.globalFails = append(p.globalFails, now)
+	cutoff := now.Add(-pinGlobalWindow)
+	kept := p.globalFails[:0]
+	for _, at := range p.globalFails {
+		if at.After(cutoff) {
+			kept = append(kept, at)
+		}
+	}
+	p.globalFails = kept
+	if len(p.globalFails) >= maxGlobalPINFailures {
+		p.globalFails = p.globalFails[:0]
+		p.globalUntil = now.Add(pinBlockDuration)
+		return true, 0, pinBlockDuration
+	}
 	if entry.failures >= maxPINAttempts {
 		entry.failures = 0
 		entry.blockedUntil = now.Add(pinBlockDuration)

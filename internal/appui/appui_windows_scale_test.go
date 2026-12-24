@@ -881,6 +881,32 @@ func TestScaleFrames(t *testing.T) {
 		}
 	}
 
+	// The text-or-link card is the Send pane's modal: one frame with a link
+	// typed and one with the empty-field error show its two states.
+	for _, note := range []struct {
+		name, input, errText string
+		invalid              bool
+	}{
+		{"send-note", "https://example.com/trip?day=2", "", false},
+		{"send-note-empty", "", "Write a note or paste a link first.", true},
+	} {
+		w := proofWindow(paneSend, false)
+		w.noteOpen = true
+		w.noteInput = note.input
+		w.noteInvalid = note.invalid
+		w.noteError = note.errText
+		for _, size := range proofSizes {
+			for _, zoom := range proofZooms {
+				frame := proofFrame(t, w, devicePixels(size.width, zoom), devicePixels(size.height, zoom), zoom)
+				name := fmt.Sprintf("%s-%s-%gx.png", note.name, size.name, zoom)
+				if err := frame.save(filepath.Join(*framesDir, name)); err != nil {
+					t.Fatal(err)
+				}
+				written++
+			}
+		}
+	}
+
 	// The ordinary Send pane is the one that shows arrivals, so the delivered
 	// proof set needs a frame with both the picker and a full received list.
 	w := proofWindow(paneSend, true)

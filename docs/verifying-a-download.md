@@ -12,7 +12,7 @@ Three independent checks exist, and none of them costs anything.
 
 ```powershell
 # From the folder that holds the downloaded installer
-.\scripts\verify-download.ps1 .\handdrop-setup_0.1.2.1_windows_amd64.exe
+.\scripts\verify-download.ps1 .\handdrop-setup_<version>_windows.exe
 ```
 
 The script prints the SHA-256, compares it with a `checksums.txt` or
@@ -24,15 +24,15 @@ an unsigned build is reported as `NotSigned`, not as a failure.
 ## By hand
 
 ```powershell
-Get-FileHash .\handdrop-setup_0.1.2.1_windows_amd64.exe -Algorithm SHA256
-Get-AuthenticodeSignature .\handdrop-setup_0.1.2.1_windows_amd64.exe | Format-List Status, SignerCertificate
-gh attestation verify .\handdrop-setup_0.1.2.1_windows_amd64.exe --repo PedroNascimento09/HandDrop
+Get-FileHash .\handdrop-setup_<version>_windows.exe -Algorithm SHA256
+Get-AuthenticodeSignature .\handdrop-setup_<version>_windows.exe | Format-List Status, SignerCertificate
+gh attestation verify .\handdrop-setup_<version>_windows.exe --repo PedroNascimento09/HandDrop
 ```
 
 `Status` is `Valid` for a signed file with a trusted chain, `NotSigned` for an
 unsigned build, and `HashMismatch` or `NotTrusted` when something is wrong.
 Current releases are unsigned until the free SignPath Foundation certificate is
-approved ([code-signing.md](code-signing.md)); the hash and the attestation
+approved ([code-signing.md](internal/code-signing.md)); the hash and the attestation
 still cover them.
 
 ## Why Windows still shows a warning

@@ -35,13 +35,9 @@
 
 ## Install
 
-```powershell
-winget install HandDrop.HandDrop
-```
+[Download the Windows installer](https://github.com/PedroNascimento09/HandDrop/releases/latest/download/handdrop-setup_windows.exe) &nbsp;·&nbsp; [All releases, including portable builds](https://github.com/PedroNascimento09/HandDrop/releases/latest)
 
-The winget package is in review ([microsoft/winget-pkgs#491946](https://github.com/microsoft/winget-pkgs/pull/491946)). Until it lands, use the installer from the [latest release](https://github.com/PedroNascimento09/HandDrop/releases/latest):
-
-[Windows x64](https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.5/handdrop-setup_0.1.5_windows_amd64.exe) &nbsp;·&nbsp; [Windows arm64](https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.5/handdrop-setup_0.1.5_windows_arm64.exe) &nbsp;·&nbsp; [Portable x64](https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.5/handdrop_0.1.5_windows_amd64.zip) &nbsp;·&nbsp; [Portable arm64](https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.5/handdrop_0.1.5_windows_arm64.zip)
+One installer covers every supported PC: Setup detects Intel/AMD (x64) or ARM64 and installs the matching build. HandDrop updates itself from inside the window: it downloads the new setup, checks its checksum and restarts into the new version. The [winget package](https://github.com/microsoft/winget-pkgs/pull/491946) is still in review; once it lands, `winget install HandDrop.HandDrop` installs the same app.
 
 No administrator rights. No browser engine, no Electron, no second process. A native window, a tray icon and two global shortcuts. Current builds are unsigned, so Windows shows its usual prompt; `.\scripts\verify-download.ps1` checks the hash, the build provenance and the signature in one go ([how verification works](docs/verifying-a-download.md)).
 
@@ -98,9 +94,10 @@ The full threat model is in [SECURITY.md](SECURITY.md).
 
 ## Also in the box
 
-- **`handdrop send`** — send files from a terminal with a QR code in the console, plus an optional Explorer context menu.
+- **`handdrop send`** — send files or a text note (`--text "a link"`) from a terminal with a QR code in the console, plus an optional Explorer context menu. **`handdrop receive`** makes a receive code and saves the phone batch into a folder. **`handdrop beam "Ana PC" ./Trip`** sends to another HandDrop PC from the terminal. `handdrop help` lists every command, `handdrop version` prints the build number and `handdrop completion bash` (or `zsh`, `fish`, `powershell`) prints a shell completion script.
+- **Text, links, menu and history in the app** — the Send pane turns a typed note or pasted link into a phone drop; Settings has the **Explorer right-click menu** switch and **Copy diagnostics**; `/history` can export JSON, remove one row or clear the list without touching the files on disk.
 - **Installable phone page** — the linked `/phone` page is a PWA: add it to the home screen, share text and links into it, and see a history of what the PC received.
-- **Fifteen languages** — window, phone pages and history, switched in place.
+- **Fifteen languages** — window, phone pages and history, switched in place from the chip beside the version in the window, or from the selector on the phone pages and history.
 - **Fast by default** — chunked phone uploads resume from the last byte; PC-to-PC resume is per block; server-side gzip keeps pages light.
 - **Quiet updates** — the only two requests that leave your network are the release check and the installer download, both to GitHub.
 
@@ -110,7 +107,7 @@ The full threat model is in [SECURITY.md](SECURITY.md).
 - **QR codes last five minutes.** An opened page keeps its two-hour grace period.
 - **Originals stay untouched.** HEIC is the one exception on Android: it gets a full-resolution JPEG because galleries cannot open HEIC, while the original HEIC stays on the PC.
 - **Windows is the app; macOS and Linux are the server.** The direct hotspot and Beam link are Windows-only today.
-- **Something not connecting?** `handdrop doctor` prints the config path, save folder, port, LAN address and log path without changing anything.
+- **Something not connecting?** `handdrop doctor` prints the config path, save folder, port, LAN address, log path and whether Windows Firewall lets HandDrop through on Private networks, without changing anything. `handdrop status` prints what the running app is doing: LAN address, save folder, pause state, received count, linked phones and the open code. `handdrop history` lists what arrived, newest first (`--limit`, `--json`).
 
 Limits, cache rules and keyboard behaviour are in [docs/limits.md](docs/limits.md).
 
