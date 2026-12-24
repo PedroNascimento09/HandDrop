@@ -86,6 +86,8 @@ semantic versioning.
 
 ### Fixed
 
+- **The Windows installer updates and reopens the app.** The installer check for a local build read the `{app}` folder before Setup had resolved it, so Setup stopped with an internal error before copying any file; a silent update then closed the old app and left the previous version asking for an update again. The check now runs in `PrepareToInstall`, Setup waits for the closing app before it writes and ends a stuck old process, and `Restart now` starts the installer through a small helper copy of HandDrop only after the old process has fully exited, so the new build opens by itself.
+- **No empty `HandDrop` folder in Downloads.** The default receive folder is created by the first file save, not when the app opens, a receive code is generated, **Open folder** is placed or `handdrop doctor` runs. **Open folder** falls back to the nearest existing folder (usually Downloads), and `handdrop doctor` probes the nearest existing parent for write access.
 - **Documentation matches the app again.** `CONTRIBUTING.md` no longer points at the removed `/desktop/` page, the pull request template no longer names a deleted script, `SECURITY.md` uses the universal installer name, and the iPhone shortcut recipe uses the PC's LAN address from `handdrop status` and explains the `X-Pin` door correctly. The unused `-tags native` build tag is gone from the Makefile, CI, release workflow and contributor guide.
 - **The phone service worker caches only the page shell.** API answers, error pages and transferred files never enter the cache, and an old cache is removed when a new build installs.
 - **The mobile manifest follows the current palette.** The legacy `/` page now carries the cool-paper and ink-blue colours used by every other page.

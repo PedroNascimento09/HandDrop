@@ -55,11 +55,7 @@ func (s *Server) handleReceiveCreate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid folder"})
 		return
 	}
-	if err := os.MkdirAll(folder, 0o700); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "cannot use that folder"})
-		return
-	}
-	if info, err := os.Stat(folder); err != nil || !info.IsDir() {
+	if !usableFolder(folder) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "cannot use that folder"})
 		return
 	}

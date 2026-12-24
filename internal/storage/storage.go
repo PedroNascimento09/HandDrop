@@ -79,7 +79,13 @@ type Store struct {
 }
 
 func New(root string, converter Converter) (*Store, error) {
-	if err := os.MkdirAll(root, 0o700); err != nil {
+	// The destination is created by the first save, never by opening the app:
+	// the default Downloads/HandDrop folder must not appear empty.
+	if info, err := os.Stat(root); err == nil {
+		if !info.IsDir() {
+			return nil, fmt.Errorf("destination %s is not a folder", root)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
 	store := &Store{

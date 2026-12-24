@@ -27,6 +27,10 @@ import (
 // update client and the release workflow cannot drift apart silently.
 const Repository = "PedroNascimento09/HandDrop"
 
+// ApplyUpdateArg starts the detached helper that waits for the running app to
+// exit before it starts the installer. It is a hidden command, not a feature.
+const ApplyUpdateArg = "_apply-update"
+
 const (
 	latestAPI  = "https://api.github.com/repos/" + Repository + "/releases/latest"
 	releaseDir = "https://github.com/" + Repository + "/releases/download/"
@@ -356,8 +360,10 @@ func checkInstallerSignature(path string) error {
 	return nil
 }
 
-// Launch starts the verified installer in silent restart mode. The installer
-// closes the running window and relaunches the new build through /RELAUNCH.
+// Launch starts a detached helper copy of HandDrop, which waits for this
+// process to exit and then starts the verified installer in silent restart
+// mode. The installer copies handdrop.exe without any HandDrop process in the
+// way, and its /RELAUNCH opens the new build in a clean process.
 func Launch(installer string) error {
 	if strings.TrimSpace(installer) == "" {
 		return errors.New("there is no prepared installer")
@@ -368,6 +374,48 @@ func Launch(installer string) error {
 	if err := checkInstallerSignature(installer); err != nil {
 		return err
 	}
+	if err := startUpdateHelper(installer); err == nil {
+		return nil
+	}
+	return startInstaller(installer)
+}
+
+// startUpdateHelper copies the running executable beside the installer and
+// starts it with ApplyUpdateArg. The helper is outside the install folder, so
+// Setup can replace handdrop.exe while the helper is still alive.
+func startUpdateHelper(installer string) error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(installer)
+	helper := filepath.Join(dir, "handdrop-update-helper.exe")
+	if err := copyUpdateHelper(self, helper); err != nil {
+		return err
+	}
+	command := exec.Command(helper, ApplyUpdateArg, installer, strconv.Itoa(os.Getpid()))
+	command.Dir = dir
+	return command.Start()
+}
+
+func copyUpdateHelper(source, target string) error {
+	in, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o700)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
+}
+
+func startInstaller(installer string) error {
 	command := exec.Command(installer,
 		"/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/RELAUNCH")
 	command.Dir = filepath.Dir(installer)

@@ -125,19 +125,42 @@ begin
   Result := IsSilentSetup and HasParam('/RELAUNCH');
 end;
 
-function InitializeSetup(): Boolean;
+// PrepareToInstall runs after the destination folder is resolved. The {app}
+// constant cannot be expanded in InitializeSetup: Inno raises an internal
+// error there, and a silent update turns that error into a no-op.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ErrorCode: Integer;
 begin
-  Result := True;
-  if IsLocalBuild or not FileExists(ExpandConstant('{app}\local-build.txt')) then
-    Exit;
-  if HasParam('/FORCELOCAL') then
-    Exit;
-  if IsSilentSetup then
+  Result := '';
+  if not IsLocalBuild and FileExists(ExpandConstant('{app}\local-build.txt')) then
   begin
-    Log('HandDrop: a local build is installed; update refused.');
-    Result := False;
-    Exit;
+    if HasParam('/FORCELOCAL') then
+      Exit;
+    if IsSilentSetup then
+    begin
+      Log('HandDrop: a local build is installed; update refused.');
+      Result := 'HandDrop: a local build is installed; this update was not applied.';
+      Exit;
+    end;
+    if MsgBox('This PC has a local HandDrop build. Installing a release will replace its local changes.' + #13#10 + #13#10 + 'Continue anyway?', mbConfirmation, MB_YESNO) <> IDYES then
+    begin
+      Result := 'Installation cancelled. The local build was left in place.';
+      Exit;
+    end;
   end;
-  if MsgBox('This PC has a local HandDrop build. Installing a release will replace its local changes.' + #13#10 + #13#10 + 'Continue anyway?', mbConfirmation, MB_YESNO) <> IDYES then
-    Result := False;
+  // The running app closes itself as soon as it starts this setup. Wait
+  // briefly before Setup touches any file, so Restart Manager never meets a
+  // process whose window is already gone and aborts a silent update after 30 s.
+  // If the old process is still stuck (for example while a request drains),
+  // end it so the update can finish; /RELAUNCH opens the new build right after.
+  // The helper launched by newer builds already waited for the app and passes
+  // /NOCLOSEAPPLICATIONS, so it skips this step.
+  if not IsLocalBuild and IsSilentSetup and HasParam('/RELAUNCH') and not HasParam('/NOCLOSEAPPLICATIONS') then
+  begin
+    Log('HandDrop: waiting for the previous app to exit.');
+    Sleep(1500);
+    if not Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM handdrop.exe /F', '', SW_HIDE, ewWaitUntilTerminated, ErrorCode) then
+      Log('HandDrop: could not run taskkill (' + IntToStr(ErrorCode) + ').');
+  end;
 end;

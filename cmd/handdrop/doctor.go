@@ -50,13 +50,12 @@ func runDoctor(args []string) {
 
 	// Whether the folder can be written matters more than whether it exists:
 	// moving Downloads or restoring a backup leaves the path but not the
-	// permission, and every upload then fails with a generic message.
-	if probe, err := os.CreateTemp(cfg.Destination, ".handdrop-doctor-*"); err != nil {
+	// permission, and every upload then fails with a generic message. The
+	// default folder is created on the first save, so probe its nearest
+	// existing parent instead of creating the folder from doctor.
+	if err := probeWritable(cfg.Destination); err != nil {
 		fmt.Fprintf(&report, "  writable:    no (%v)\n", err)
 	} else {
-		name := probe.Name()
-		probe.Close()
-		_ = os.Remove(name)
 		fmt.Fprintf(&report, "  writable:    yes\n")
 	}
 
@@ -93,4 +92,33 @@ func runDoctor(args []string) {
 	fmt.Fprintf(&report, "  and check that the router does not isolate wireless clients.\n\n")
 
 	writeDoctorReport(report.String())
+}
+
+// probeWritable tests the nearest existing folder on the way to dir. It does
+// not create dir: the default download folder must only appear with a file.
+func probeWritable(dir string) error {
+	for {
+		info, err := os.Stat(dir)
+		if err == nil {
+			if !info.IsDir() {
+				return fmt.Errorf("%s is not a folder", dir)
+			}
+			break
+		}
+		if !os.IsNotExist(err) {
+			return err
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return err
+		}
+		dir = parent
+	}
+	probe, err := os.CreateTemp(dir, ".handdrop-doctor-*")
+	if err != nil {
+		return err
+	}
+	name := probe.Name()
+	probe.Close()
+	return os.Remove(name)
 }

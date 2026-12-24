@@ -28,6 +28,10 @@ func stubOpen(t *testing.T, failure error) *[]string {
 func TestOpenFolderOpensTheReceiveFolder(t *testing.T) {
 	h := newHarness(t)
 	opened := stubOpen(t, nil)
+	receive := h.server.receiveFolder()
+	if err := os.MkdirAll(receive, 0o700); err != nil {
+		t.Fatalf("create receive folder: %v", err)
+	}
 
 	rec := h.local(http.MethodPost, "/api/received/open", nil, nil)
 	if rec.Code != http.StatusOK {
@@ -36,17 +40,18 @@ func TestOpenFolderOpensTheReceiveFolder(t *testing.T) {
 	if len(*opened) != 1 {
 		t.Fatalf("the launcher ran %d times, want 1", len(*opened))
 	}
-	if got, want := (*opened)[0], h.server.receiveFolder(); got != want {
+	if got, want := (*opened)[0], receive; got != want {
 		t.Fatalf("opened %q, want the receive folder %q", got, want)
 	}
 }
 
-func TestOpenFolderFallsBackToTheRootAndReportsFailure(t *testing.T) {
+func TestOpenFolderFallsBackToTheNearestExistingFolderAndReportsFailure(t *testing.T) {
 	h := newHarness(t)
 	opened := stubOpen(t, errors.New("no shell"))
 
 	// A remembered folder that no longer exists must not be handed to the
-	// shell; the store root is the honest fallback.
+	// shell, and the missing default folder must not be created just to open
+	// it; the nearest folder that exists is the honest fallback.
 	h.server.cfgMu.Lock()
 	h.server.cfg.ReceiveFolder = filepath.Join(os.TempDir(), "handdrop-missing-folder")
 	h.server.cfgMu.Unlock()
@@ -58,8 +63,12 @@ func TestOpenFolderFallsBackToTheRootAndReportsFailure(t *testing.T) {
 	if len(*opened) != 1 {
 		t.Fatalf("the launcher ran %d times, want 1", len(*opened))
 	}
-	if got, want := (*opened)[0], h.server.store.Root(); got != want {
-		t.Fatalf("opened %q, want the store root %q", got, want)
+	want := filepath.Dir(h.server.store.Root())
+	if got := (*opened)[0]; got != want {
+		t.Fatalf("opened %q, want the nearest existing folder %q", got, want)
+	}
+	if _, err := os.Stat(h.server.store.Root()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("opening the folder created the default folder: %v", err)
 	}
 }
 

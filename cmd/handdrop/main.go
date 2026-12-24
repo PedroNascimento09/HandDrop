@@ -36,11 +36,16 @@ import (
 	"github.com/PedroNascimento09/handdrop/internal/session"
 	"github.com/PedroNascimento09/handdrop/internal/storage"
 	"github.com/PedroNascimento09/handdrop/internal/trust"
+	"github.com/PedroNascimento09/handdrop/internal/update"
 )
 
 func main() {
 	args := os.Args[1:]
 	if len(args) > 0 {
+		if args[0] == update.ApplyUpdateArg {
+			os.Exit(runUpdateHelper(args[1:]))
+			return
+		}
 		switch args[0] {
 		case "help", "--help", "-h":
 			fmt.Print(usageText())

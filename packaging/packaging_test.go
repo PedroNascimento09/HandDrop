@@ -211,6 +211,38 @@ func readFile(t *testing.T, path string) string {
 	return string(data)
 }
 
+func TestInstallerResolvesTheAppFolderOnlyAtInstallTime(t *testing.T) {
+	root := repositoryRoot(t)
+	script := readFile(t, filepath.Join(root, "packaging", "windows", "handdrop.iss"))
+
+	if setup := pascalFunction(script, "function InitializeSetup(): Boolean;"); strings.Contains(setup, "{app}") {
+		t.Fatal("InitializeSetup expands {app} before Setup has resolved the folder")
+	}
+	prepare := pascalFunction(script, "function PrepareToInstall(var NeedsRestart: Boolean): String;")
+	if prepare == "" {
+		t.Fatal("handdrop.iss has no PrepareToInstall to check {app} after it is resolved")
+	}
+	if !strings.Contains(prepare, "ExpandConstant('{app}\\local-build.txt')") {
+		t.Fatal("PrepareToInstall does not check the local-build marker")
+	}
+	if !strings.Contains(prepare, "Sleep(") {
+		t.Fatal("PrepareToInstall does not give the closing app time to exit before writing files")
+	}
+}
+
+func pascalFunction(script, header string) string {
+	start := strings.Index(script, header)
+	if start < 0 {
+		return ""
+	}
+	rest := script[start:]
+	end := strings.Index(rest, "\nend;")
+	if end < 0 {
+		return rest
+	}
+	return rest[:end+len("\nend;")]
+}
+
 func loadDesktop(t *testing.T, root string) desktopEntry {
 	t.Helper()
 	path := filepath.Join(root, "packaging", "flatpak", "org.handdrop.HandDrop.desktop")

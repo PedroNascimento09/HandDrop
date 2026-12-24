@@ -522,6 +522,9 @@ func (s *Server) handleOpenFolder(w http.ResponseWriter, r *http.Request) {
 	if info, err := os.Stat(target); err != nil || !info.IsDir() {
 		target = s.store.Root()
 	}
+	// Before the first save the default folder does not exist yet. Open the
+	// nearest folder that does instead of creating an empty HandDrop folder.
+	target = nearestExistingDir(target)
 	// openTarget is the same indirection the received-file actions use, so a
 	// test can observe the path without opening Explorer on this desktop.
 	if err := openTarget(target); err != nil {
@@ -529,6 +532,39 @@ func (s *Server) handleOpenFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// usableFolder reports whether path is a folder or can be created inside an
+// existing folder. It never creates anything, so asking for a receive code
+// does not leave an empty destination behind.
+func usableFolder(path string) bool {
+	for {
+		info, err := os.Stat(path)
+		if err == nil {
+			return info.IsDir()
+		}
+		if !os.IsNotExist(err) {
+			return false
+		}
+		parent := filepath.Dir(path)
+		if parent == path {
+			return false
+		}
+		path = parent
+	}
+}
+
+func nearestExistingDir(path string) string {
+	for {
+		if info, err := os.Stat(path); err == nil && info.IsDir() {
+			return path
+		}
+		parent := filepath.Dir(path)
+		if parent == path {
+			return path
+		}
+		path = parent
+	}
 }
 
 // handleOpenLog opens the log file, or its folder when the file was never

@@ -27,6 +27,22 @@ import (
 	"github.com/PedroNascimento09/handdrop/internal/storage"
 )
 
+func TestReceiveCodeLeavesTheDefaultFolderUncreated(t *testing.T) {
+	h := newHarness(t)
+	root := h.store.Root()
+	if _, err := os.Stat(root); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the store created the default folder at startup: %v", err)
+	}
+
+	created := h.local(http.MethodPost, "/api/receive", nil, nil)
+	if created.Code != http.StatusOK {
+		t.Fatalf("receive code: %d %s", created.Code, created.Body.String())
+	}
+	if _, err := os.Stat(root); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("creating a receive code created the default folder: %v", err)
+	}
+}
+
 func TestReceivedTileIsSmallAndSeparateFromTheOriginal(t *testing.T) {
 	h := newHarness(t)
 	source := image.NewRGBA(image.Rect(0, 0, 900, 600))

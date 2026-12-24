@@ -60,6 +60,25 @@ func newStore(t *testing.T, converter Converter) *Store {
 	return store
 }
 
+func TestNewLeavesTheDefaultFolderForTheFirstSave(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "HandDrop")
+	store, err := New(root, nil)
+	if err != nil {
+		t.Fatalf("new store: %v", err)
+	}
+	if _, err := os.Stat(root); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("New created the destination before any file arrived: %v", err)
+	}
+
+	payload := append(pngHeader, bytes.Repeat([]byte{2}, 32)...)
+	if _, err := store.Save(bytes.NewReader(payload), "Phone", "foto.png"); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	if info, err := os.Stat(root); err != nil || !info.IsDir() {
+		t.Fatalf("the first save did not create the destination: %v", err)
+	}
+}
+
 func TestSaveWritesFileInsideDateFolder(t *testing.T) {
 	store := newStore(t, nil)
 	payload := append(pngHeader, bytes.Repeat([]byte{1}, 64)...)
