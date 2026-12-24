@@ -12,13 +12,13 @@ ReleaseDate: 2026-12-24
 Installers:
   - Architecture: x64
     InstallerUrl: https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.6/handdrop-setup_0.1.6_windows.exe
-    InstallerSha256: 42c23175d4c974f08e01152c3bc7f893805124c3f3b09426df9b13217e21be32
+    InstallerSha256: c3875851998c6f4012523a88237c3d49aeb73ce5d5929de5fdf7261f040c4004
     InstallerSwitches:
       Silent: /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
       SilentWithProgress: /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
   - Architecture: arm64
     InstallerUrl: https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.6/handdrop-setup_0.1.6_windows.exe
-    InstallerSha256: 42c23175d4c974f08e01152c3bc7f893805124c3f3b09426df9b13217e21be32
+    InstallerSha256: c3875851998c6f4012523a88237c3d49aeb73ce5d5929de5fdf7261f040c4004
     InstallerSwitches:
       Silent: /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
       SilentWithProgress: /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
