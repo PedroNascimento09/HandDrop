@@ -7,20 +7,20 @@ class Handdrop < Formula
   on_macos do
     if Hardware::CPU.arm?
       url "https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.6/handdrop_0.1.6_darwin_arm64.tar.gz"
-      sha256 "4d2f84c4b816fcb0be49cb995572d386276e14b453a58c4ba095379a56576aa3"
+      sha256 "d82ea811eca90a913e4f569e7e11ef75bc57f1ad065e9155dd83edccbbd35aca"
     else
       url "https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.6/handdrop_0.1.6_darwin_amd64.tar.gz"
-      sha256 "427d3e7969a88ea5aee05215b59d1e77db51118e342576e62d70ee29eed8e9af"
+      sha256 "f51067a375b2f15036d0adcf211946edda074df41d3a6cc929e33fedc4a29d4a"
     end
   end
 
   on_linux do
     if Hardware::CPU.arm?
       url "https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.6/handdrop_0.1.6_linux_arm64.tar.gz"
-      sha256 "0ea3e23d8a60702711195a399fe393d17ad377afab63266a7d4cd367388dc5a4"
+      sha256 "4cb348a9313fb5065b911a1aaed1519cc532250173c9b3ad01857120c1651f14"
     else
       url "https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.6/handdrop_0.1.6_linux_amd64.tar.gz"
-      sha256 "b74df17a3ebcd77f9c263dfeefbc1c4d8d5458942885fc76b739214a2d9f6990"
+      sha256 "fca8c51ef5cc9ff779771168128e32402a8b90db531e498b7dec6a164b63b268"
     end
   end
 
