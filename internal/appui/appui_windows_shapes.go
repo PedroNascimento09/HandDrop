@@ -161,18 +161,17 @@ func takeShapePix(n int) []uint32 {
 	if n <= 0 {
 		return nil
 	}
-	pix, _ := shapePixPool.Get().([]uint32)
-	if cap(pix) < n {
-		return make([]uint32, n)
+	pix := make([]uint32, n)
+	if stored, ok := shapePixPool.Get().(*[]uint32); ok && stored != nil && cap(*stored) >= n {
+		pix = (*stored)[:n]
 	}
-	pix = pix[:n]
 	clear(pix)
 	return pix
 }
 
 func putShapePix(pix []uint32) {
 	if len(pix) > 0 {
-		shapePixPool.Put(pix)
+		shapePixPool.Put(&pix)
 	}
 }
 

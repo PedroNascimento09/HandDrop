@@ -641,7 +641,10 @@ const dropProgressStep = 128 << 10
 // only borrowed during ReadFrom, so a burst of downloads does not leave a
 // large allocation for the garbage collector to chase.
 var dropCopyPool = sync.Pool{
-	New: func() any { return make([]byte, 256<<10) },
+	New: func() any {
+		buf := make([]byte, 256<<10)
+		return &buf
+	},
 }
 
 type dropWriteCounter struct {
@@ -657,8 +660,9 @@ type dropWriteCounter struct {
 // a big video does not pay a write syscall every small block while still
 // updating the PC's sent-bytes progress as it goes.
 func (w *dropWriteCounter) ReadFrom(src io.Reader) (int64, error) {
-	buf := dropCopyPool.Get().([]byte)
-	defer dropCopyPool.Put(buf)
+	stored := dropCopyPool.Get().(*[]byte)
+	buf := *stored
+	defer dropCopyPool.Put(stored)
 	var total int64
 	for {
 		n, readErr := src.Read(buf)

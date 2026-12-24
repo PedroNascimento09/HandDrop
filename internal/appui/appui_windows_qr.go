@@ -64,17 +64,6 @@ func (w *Window) qrSideFor(maxSide int32) (side int32, level, maxLevel int) {
 	return side, level, maxLevel
 }
 
-// qrMaxSideForPane mirrors the layout math in the panes so the +/- buttons can
-// clamp against the real window without guessing from the last frame.
-func (w *Window) qrMaxSideForPane() int32 {
-	w.mu.Lock()
-	view := w.pane
-	pixelW, pixelH := w.clientW, w.clientH
-	zoom := w.lastZoom
-	w.mu.Unlock()
-	return qrMaxSide(view, pixelW, pixelH, zoom)
-}
-
 func qrMaxSide(view pane, pixelW, pixelH int32, zoom float64) int32 {
 	if pixelW <= 0 || pixelH <= 0 {
 		pixelW, pixelH = 1000, 680

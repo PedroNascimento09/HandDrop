@@ -26,7 +26,10 @@ const chunkCap = 4 << 20 // 4 MiB is the largest single chunk a phone may send
 // chunkPool reuses the 128 KiB copy buffer across chunks, so a large upload
 // does not allocate a fresh block for every request.
 var chunkPool = sync.Pool{
-	New: func() any { return make([]byte, 128<<10) },
+	New: func() any {
+		buf := make([]byte, 128<<10)
+		return &buf
+	},
 }
 
 // resumeStale drops a half-received file after this long without a chunk, so
@@ -152,8 +155,9 @@ func (s *Server) handlePhoneChunk(w http.ResponseWriter, r *http.Request) {
 	}
 	var written int64
 	var readFailed, writeFailed bool
-	buf := chunkPool.Get().([]byte)
-	defer chunkPool.Put(buf)
+	stored := chunkPool.Get().(*[]byte)
+	buf := *stored
+	defer chunkPool.Put(stored)
 	body := &io.LimitedReader{R: r.Body, N: allowed + 1}
 	for {
 		n, readErr := body.Read(buf)

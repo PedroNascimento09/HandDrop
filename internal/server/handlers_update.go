@@ -20,7 +20,7 @@ const updateEvery = 15 * time.Minute
 
 // errLocalBuild is the answer every update action gives on a local build. A
 // published installer would replace the local changes with the release.
-var errLocalBuild = errors.New("This is a local build. Automatic updates are off.")
+var errLocalBuild = errors.New("this is a local build; automatic updates are off")
 
 func localUpdate() *update.Info {
 	return &update.Info{Current: Version, Local: true}

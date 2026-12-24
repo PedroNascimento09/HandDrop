@@ -368,7 +368,6 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 			drawText(hdc, "No phones remembered yet.", rect{padL2, rowY, padR2, rowY + 24}, w.fonts.body, muted,
 				dtSingleLine|dtVCenter|dtNoPrefix)
 		}
-		rowY += 26
 	} else {
 		// Two phones that both call themselves "iPhone" tell you nothing
 		// about which one to forget, so a repeated name earns a stable tag
@@ -447,7 +446,6 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 					w.hit("settings:phones-more", rect{padL2, rowY, padR2, rowY + 24})
 				}
 			}
-			rowY += 26
 		}
 	}
 

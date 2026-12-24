@@ -134,7 +134,7 @@ func TestFullScreenQRIsModalAndClosesWithEsc(t *testing.T) {
 	w.mu.Lock()
 	w.qr = nil
 	w.mu.Unlock()
-	frame = proofFrame(t, w, 1280, 900, 1)
+	proofFrame(t, w, 1280, 900, 1)
 	if w.qrFull {
 		t.Fatal("the overlay stayed open after the code disappeared")
 	}
