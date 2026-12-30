@@ -35,18 +35,17 @@ func settingsFocusable(id string) bool {
 }
 
 // settingsFocusOrderLocked lists the Settings controls of the last frame in
-// reading order: the left column from the top, the right column from the top,
-// then the pinned footer links. The rectangles come from the paint that drew
-// them, so keys can only land on a control the person can see, and a row below
-// the fold comes into the order once scrolling brings it into view.
+// reading order: one column from the top, then the pinned footer links. The
+// rectangles come from the paint that drew them, so keys can only land on a
+// control the person can see, and a row below the fold comes into the order
+// once scrolling brings it into view.
 func (w *Window) settingsFocusOrderLocked() []hotspot {
 	if w.lastZoom <= 0 || w.lastClient.right <= 0 {
 		return nil
 	}
-	mid := int32(float64(w.lastClient.right) / w.lastZoom / 2)
 	type keyed struct {
-		spot             hotspot
-		group, col, y, x int32
+		spot        hotspot
+		group, y, x int32
 	}
 	all := make([]keyed, 0, len(w.hits))
 	for _, spot := range w.hits {
@@ -56,8 +55,6 @@ func (w *Window) settingsFocusOrderLocked() []hotspot {
 		k := keyed{spot: spot}
 		if settingsFooterLink(spot.id) {
 			k.group = 1
-		} else if spot.box.centerX() >= mid {
-			k.col = 1
 		}
 		k.y, k.x = spot.box.top, spot.box.left
 		all = append(all, k)
@@ -66,9 +63,6 @@ func (w *Window) settingsFocusOrderLocked() []hotspot {
 		a, b := all[i], all[j]
 		if a.group != b.group {
 			return a.group < b.group
-		}
-		if a.col != b.col {
-			return a.col < b.col
 		}
 		if a.y != b.y {
 			return a.y < b.y

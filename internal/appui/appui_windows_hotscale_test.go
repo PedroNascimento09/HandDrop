@@ -152,9 +152,10 @@ func checkHotFrame(t *testing.T, name string, w *Window, frame *renderedFrame, d
 	}
 
 	// The wordmark is cut at the new pixel size: its height has to follow the
-	// scale, not stay at the old one.
+	// scale, not stay at the old one. The masthead draws it as "Hand" + "Drop",
+	// so "Drop" is the glyph that carries the brand face height.
 	if baseHeight > 0 {
-		if draw, ok := findDraw(frame, "HandDrop"); ok {
+		if draw, ok := findDraw(frame, "Drop"); ok {
 			if ratio := float64(draw.height) / float64(baseHeight); math.Abs(ratio-zoom) > 0.05*zoom {
 				t.Fatalf("%s: the wordmark is %.2fx its 100%% height at %gx", name, ratio, zoom)
 			}
@@ -220,7 +221,7 @@ func TestHotScaleSeriesUpAndDown(t *testing.T) {
 				cold[zoom] = coldFrame(t, item, size, zoom)
 			}
 			baseHeight := int32(0)
-			if draw, ok := findDraw(cold[1], "HandDrop"); ok {
+			if draw, ok := findDraw(cold[1], "Drop"); ok {
 				baseHeight = draw.height
 			}
 

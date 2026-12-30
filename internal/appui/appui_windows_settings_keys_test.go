@@ -10,9 +10,9 @@ import (
 	"testing"
 )
 
-// Tab walks every Settings control in reading order: the left column from the
-// top, the right column from the top, then the pinned footer links. Controls
-// below the fold come up by scrolling, never skipped.
+// Tab walks every Settings control in reading order: the card column from the
+// top (Transfers, Security, This PC, Phones, App, Shortcuts), then the pinned
+// footer links. Controls below the fold come up by scrolling, never skipped.
 func TestSettingsKeyboardWalksEveryControl(t *testing.T) {
 	w := proofWindow(paneSettings, true)
 	proofFrame(t, w, 1000, 680, 1)
@@ -21,9 +21,9 @@ func TestSettingsKeyboardWalksEveryControl(t *testing.T) {
 		"settings:folder", "settings:zip", "settings:autosave", "settings:pause",
 		"settings:security", "settings:pin-edit", "settings:https",
 		"settings:name-edit", "hotspot:open",
+		"pair:p1", "pair-folder:p1",
 		"settings:updates", "settings:startup", "settings:tray",
 		"settings:menu", "settings:diagnostics",
-		"pair:p1", "pair-folder:p1",
 		"shortcut:send", "shortcut:receive",
 		"settings:log", "settings:update",
 	}

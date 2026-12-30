@@ -528,19 +528,23 @@ func TestReflowHappensAtTheRightWidths(t *testing.T) {
 			t.Fatalf("settings column at %d is %d, wanted %d", width, got, settingsColumnWidth(total))
 		}
 	}
-	// Two columns share the pane, each capped so a row never becomes a
-	// journey; a narrow pane keeps one column that fills it.
-	for _, total := range []int32{936, 1856} {
-		want := (total - settingsGap) / 2
-		if want > settingsColMax {
-			want = settingsColMax
+	// One column of cards beside the category sidebar, capped so a row never
+	// becomes a journey; the narrowest window still leaves the column its
+	// width, and a pane too narrow for both gets no column at all.
+	for _, total := range []int32{756, 936, 1856} {
+		want := total - settingsSidebarW - settingsGutter - settingsScrollPad
+		if want > settingsCardMax {
+			want = settingsCardMax
+		}
+		if want < 0 {
+			want = 0
 		}
 		if got := settingsColumnWidth(total); got != want {
 			t.Fatalf("settings column at %d is %d, wanted %d", total, got, want)
 		}
 	}
-	if got := settingsColumnWidth(620); got != (620-settingsGap)/2 {
-		t.Fatalf("a narrow pane should split into two columns: got %d", got)
+	if got := settingsColumnWidth(200); got != 0 {
+		t.Fatalf("a pane narrower than the sidebar should have no column: got %d", got)
 	}
 }
 

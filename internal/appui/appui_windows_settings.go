@@ -8,113 +8,132 @@ import (
 	"time"
 )
 
-// The Settings page is two columns of quiet cards inside one scrollable
-// viewport. Each card owns one subject, every row keeps the same rhythm and
-// the footer stays pinned under the viewport, so a long translation or a
-// short window scrolls the page instead of stacking rows on top of each other.
+// The Settings page follows the shape of a desktop settings app: a category
+// sidebar on the left, and one column of grouped cards on the right under the
+// big title of the category in view. Every row keeps the same rhythm, a
+// hairline separates neighbours inside a card, and the footer stays pinned
+// under the viewport, so a long translation or a short window scrolls the page
+// instead of stacking rows on top of each other. Clicking a category in the
+// sidebar brings its card to the top of the viewport.
 
 const (
-	settingsRowH       int32 = 42 // label + one-line hint
-	settingsPinRowH    int32 = 30 // single line: label, value, action
-	settingsNoteH      int32 = 22 // one-line note between rows
-	settingsNameRowH   int32 = 50 // value line + hint
-	settingsLineH      int32 = 26 // label + value on one line
-	settingsPhoneRowH  int32 = 50 // name row + folder line
-	settingsShortcutH  int32 = 30
-	settingsCardHead   int32 = 34 // top padding + title + gap
-	settingsCardFoot   int32 = 10
-	settingsCardGap    int32 = 12
-	settingsCardPad    int32 = 16
-	settingsScrollStep int32 = 44
+	settingsRowH       int32 = 44 // label + one-line hint
+	settingsPinRowH    int32 = 36 // single line: label, value, action
+	settingsNoteH      int32 = 26 // one-line note between rows
+	settingsNameRowH   int32 = 54 // value line + hint
+	settingsLineH      int32 = 32 // label + value on one line
+	settingsPhoneRowH  int32 = 54 // name row + folder line
+	settingsShortcutH  int32 = 40
+	settingsCardTop    int32 = 6  // breathing room above the first row
+	settingsCardFoot   int32 = 6  // breathing room under the last row
+	settingsCardGap    int32 = 12 // space between cards
+	settingsCardPad    int32 = 18 // horizontal padding inside a card
+	settingsScrollStep int32 = 72
+	settingsHeaderH    int32 = 48 // big title above the viewport
 )
+
+// settingsSection is one entry of the category sidebar. The order is the
+// order of the cards on the page and of the keyboard tab walk.
+type settingsSection struct {
+	key, title string
+	icon       chromeMark
+}
+
+func settingsSections() []settingsSection {
+	return []settingsSection{
+		{"transfers", "Transfers", transferMark()},
+		{"security", "Security", lockMark()},
+		{"this-pc", "This PC", screenMark()},
+		{"phones", "Phones", phoneMark()},
+		{"app", "App", slidersMark()},
+		{"shortcuts", "Shortcuts", keyboardMark()},
+	}
+}
 
 // settingsVisible reports whether a row fits wholly inside the scroll
 // viewport. Rows that only half fit are skipped, so no label is ever cut in
-// half by the footer band.
+// half by the viewport edge.
 func settingsVisible(view rect, top, bottom int32) bool {
 	return top >= view.top && bottom <= view.bottom
+}
+
+// settingsRuleAt is the hairline between two rows of a card, inset to the
+// card's text margin so the edge stays quiet.
+func settingsRuleAt(hdc uintptr, left, right, y int32) {
+	fill(hdc, rect{left, y, right, y + 1}, rule)
+}
+
+// settingsCardVisible keeps a card from showing an empty top when its first
+// row does not fit the viewport yet: it paints once that row fits, or as soon
+// as the card has scrolled past the top edge.
+func settingsCardVisible(view rect, card rect, firstRowH int32) bool {
+	top := card.top + settingsCardTop
+	if top >= view.bottom {
+		return false
+	}
+	return card.top < view.top || settingsVisible(view, top, top+firstRowH)
 }
 
 // settingsSwitchRow is one label, its switch on the right and a quiet hint
 // under the label. The caller guarantees the row is inside the viewport.
 func (w *Window) settingsSwitchRow(hdc uintptr, x, y, width int32, label, hint, id string, on bool) {
 	right := x + width
-	sw := rect{right - 54, y - 2, right, y + 26}
-	drawText(hdc, label, rect{x, y, sw.left - 12, y + 20}, w.fonts.body, ink,
-		dtSingleLine|dtVCenter|dtNoPrefix)
+	sw := rect{right - 46, y + 9, right, y + 37}
+	drawText(hdc, label, rect{x, y + 5, sw.left - 12, y + 25}, w.fonts.body, ink,
+		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 	w.switchButton(hdc, id, sw, on)
-	drawText(hdc, hint, rect{x, y + 19, right, y + 37}, w.fonts.small, muted,
+	drawText(hdc, hint, rect{x, y + 24, sw.left - 12, y + 42}, w.fonts.small, muted,
 		dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 }
 
-// settingsCard paints one card and its title. The title is skipped when it
-// sits outside the viewport, like every other row.
-func (w *Window) settingsCard(hdc uintptr, box rect, title string, view rect) {
-	panel(hdc, box, paper2, rule, cardRadius)
-	if settingsVisible(view, box.top+12, box.top+30) {
-		drawText(hdc, title, rect{box.left + settingsCardPad, box.top + 12, box.right - settingsCardPad, box.top + 30},
-			w.fonts.smallBold, ink, dtSingleLine|dtVCenter|dtNoPrefix)
-	}
-}
-
 // settingsActionRow is a single-line row with a label, a muted value and an
-// underlined action on the right, used by Access PIN and Direct link.
+// underlined action on the right, used by Access PIN.
 func (w *Window) settingsActionRow(hdc uintptr, x, y, width int32, label, value, action, id string, showAction bool) {
 	right := x + width
 	labelWide := textWidth(hdc, label, w.fonts.body) + 8
-	drawText(hdc, label, rect{x, y, x + labelWide, y + 20}, w.fonts.body, ink,
+	drawText(hdc, label, rect{x, y + 8, x + labelWide, y + 28}, w.fonts.body, ink,
 		dtSingleLine|dtVCenter|dtNoPrefix)
 	valueLeft := x + labelWide + 10
 	valueRight := right
 	if showAction {
 		actionWide := textWidth(hdc, action, w.fonts.smallBold) + 8
-		btn := rect{right - actionWide, y - 2, right, y + 22}
+		btn := rect{right - actionWide, y + 6, right, y + 30}
 		w.textButton(hdc, id, btn, action)
 		valueRight = btn.left - 10
 	}
 	if valueLeft < valueRight {
-		drawText(hdc, value, rect{valueLeft, y, valueRight, y + 20}, w.fonts.body, muted,
+		drawText(hdc, value, rect{valueLeft, y + 8, valueRight, y + 28}, w.fonts.body, muted,
 			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 	}
 }
 
 // settingsPane draws the Settings page. The viewport is clipped with a GDI
 // region and every row checks the viewport before it draws, so the audit and
-// the hit testing see exactly the rows the person can see.
+// the hit testing see exactly the rows the person can see. The sidebar and the
+// big title stay outside the clip: they are the page's map, not its content.
 func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pauseState, nameEditing bool, nameInput string, nameInvalid bool) {
 	total := box.right - box.left
 	colWidth := settingsColumnWidth(total)
-	pair := colWidth*2 + settingsGap
-	if pair > total {
-		pair = total
+	avail := total - settingsSidebarW - settingsGutter - settingsScrollPad
+	if avail < 0 {
+		avail = 0
 	}
-	origin := box.left + (total-pair)/2
+	origin := box.left + settingsSidebarW + settingsGutter + (avail-colWidth)/2
 	w.mark("settings-column", colWidth)
 
-	// Page heading, aligned with the first column.
-	fill(hdc, rect{origin, box.top + 6, origin + 22, box.top + 8}, accent)
-	drawText(hdc, "This PC", rect{origin + 30, box.top, origin + 300, box.top + 18}, w.fonts.smallBold, accent,
-		dtSingleLine|dtVCenter|dtNoPrefix)
-	drawText(hdc, "Settings", rect{origin, box.top + 22, origin + 340, box.top + 68}, w.fonts.display, ink,
-		dtSingleLine|dtVCenter|dtNoPrefix)
-
-	// The pane footer stays pinned under the viewport.
 	footerY := box.bottom - 8
-	view := rect{origin, box.top + 64, origin + pair, footerY - 26}
+	view := rect{origin, box.top + settingsHeaderH, origin + colWidth, box.bottom - 34}
 
-	leftX, rightX := origin, origin+colWidth+settingsGap
-	padL, padR := leftX+settingsCardPad, leftX+colWidth-settingsCardPad
-	padL2, padR2 := rightX+settingsCardPad, rightX+colWidth-settingsCardPad
-
-	// Measure both columns before drawing so the scroll range is exact.
+	// Measure every card before drawing so the scroll range, the sidebar jump
+	// and the active category are exact.
 	pinNote := !state.SecurityMode && state.PinSet
-	transfersH := settingsCardHead + 4*settingsRowH + settingsCardFoot
-	securityH := settingsCardHead + 2*settingsRowH + settingsPinRowH + settingsCardFoot
+	transfersH := settingsCardTop + 4*settingsRowH + settingsCardFoot
+	securityH := settingsCardTop + 2*settingsRowH + settingsPinRowH + settingsCardFoot
 	if pinNote {
 		securityH += settingsNoteH
 	}
-	leftH := transfersH + settingsCardGap + securityH
-
+	thisPCH := settingsCardTop + settingsNameRowH + settingsRowH + 2*settingsLineH + settingsCardFoot
+	appH := settingsCardTop + 5*settingsRowH + settingsCardFoot
 	phoneRows := len(state.Pairs)
 	collapsed := !w.phonesOpen && phoneRows > 3
 	if collapsed {
@@ -127,17 +146,30 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 	if len(state.Pairs) > 3 {
 		phonesContent += 26
 	}
-	phonesH := settingsCardHead + phonesContent + settingsCardFoot
-	thisPCH := settingsCardHead + settingsNameRowH + settingsRowH + 2*settingsLineH + settingsCardFoot
-	appH := settingsCardHead + 5*settingsRowH + settingsCardFoot
-	shortcutsH := settingsCardHead + 2*settingsShortcutH + settingsCardFoot
-	rightH := thisPCH + settingsCardGap + phonesH + settingsCardGap + appH + settingsCardGap + shortcutsH
+	phonesH := settingsCardTop + phonesContent + settingsCardFoot
+	shortcutsH := settingsCardTop + 2*settingsShortcutH + settingsCardFoot
 
-	contentH := leftH
-	if rightH > contentH {
-		contentH = rightH
+	sections := settingsSections()
+	heights := []int32{transfersH, securityH, thisPCH, phonesH, appH, shortcutsH}
+	tops := make([]int32, len(sections))
+	contentH := int32(0)
+	for i, h := range heights {
+		if i > 0 {
+			contentH += settingsCardGap
+		}
+		tops[i] = contentH
+		contentH += h
+	}
+	topOf := make(map[string]int32, len(sections))
+	for i, section := range sections {
+		topOf[section.key] = tops[i]
 	}
 	viewH := view.bottom - view.top
+	// Room under the last card so the final category can still reach the top
+	// of the viewport when the sidebar asks for it.
+	if tail := viewH - shortcutsH; tail > 0 {
+		contentH += tail
+	}
 	maxScroll := contentH - viewH
 	if maxScroll < 0 {
 		maxScroll = 0
@@ -151,71 +183,138 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 	}
 	w.settingsScroll = int(scroll)
 	w.settingsMax = int(maxScroll)
+	nav := make(map[string]int, len(sections))
+	for i, section := range sections {
+		offset := tops[i]
+		if offset > maxScroll {
+			offset = maxScroll
+		}
+		nav[section.key] = int(offset)
+	}
+	w.settingsNav = nav
 	w.mark("settings-scroll", scroll)
 	w.mark("settings-content", contentH)
 
+	active := sections[0].key
+	activeTitle := sections[0].title
+	for i, section := range sections {
+		if tops[i] <= scroll+24 {
+			active, activeTitle = section.key, section.title
+		}
+	}
+
+	// ---- Sidebar -----------------------------------------------------------
+	side := rect{box.left, box.top, box.left + settingsSidebarW, view.bottom}
+	panel(hdc, side, paper2, rule, 16)
+	drawMark(hdc, side.left+31, side.top+28, chromeDiscRadius, accent, true, paper, dropMark(), paper2)
+	drawText(hdc, "HandDrop", rect{side.left + 54, side.top + 13, side.right - 12, side.top + 31},
+		w.fonts.bodyBold, ink, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+	drawText(hdc, "Settings", rect{side.left + 54, side.top + 30, side.right - 12, side.top + 46},
+		w.fonts.small, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+	fill(hdc, rect{side.left + 12, side.top + 58, side.right - 12, side.top + 59}, rule)
+	itemY := side.top + 68
+	for _, section := range sections {
+		item := rect{side.left + 8, itemY, side.right - 8, itemY + 36}
+		on := section.key == active
+		switch {
+		case on:
+			panel(hdc, item, accentWash, accentWash, 9)
+		case w.hover == "settings-nav:"+section.key:
+			panel(hdc, item, paper3, paper3, 9)
+		}
+		disc, color := paper3, inkSoft
+		if on {
+			disc, color = accent, paper
+		}
+		drawMark(hdc, item.left+22, item.centerY(), 11, disc, true, color, section.icon, paper2)
+		labelColor, font := ink, w.fonts.body
+		if on {
+			labelColor, font = accent, w.fonts.bodyBold
+		}
+		drawText(hdc, section.title, rect{item.left + 42, item.top, item.right - 6, item.bottom}, font, labelColor,
+			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+		w.hit("settings-nav:"+section.key, item)
+		itemY += 38
+	}
+
+	// ---- Big title of the category in view ---------------------------------
+	drawText(hdc, activeTitle, rect{origin, box.top + 2, origin + colWidth, box.top + settingsHeaderH - 4},
+		w.fonts.display, ink, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+
 	contentTop := view.top - scroll
 	saved := clipBox(hdc, view)
+	left, right := origin, origin+colWidth
+	padL, padR := left+settingsCardPad, right-settingsCardPad
+	innerW := padR - padL
 
-	// ---- Left column: Transfers -------------------------------------------
-	top := contentTop
-	card := rect{leftX, top, leftX + colWidth, top + transfersH}
-	w.settingsCard(hdc, card, "Transfers", view)
-	rowY := top + settingsCardHead
+	// ---- Transfers ---------------------------------------------------------
+	top := contentTop + topOf["transfers"]
+	card := rect{left, top, right, top + transfersH}
+	if settingsCardVisible(view, card, settingsRowH) {
+		panel(hdc, card, paper2, rule, 14)
+	}
+	rowY := top + settingsCardTop
 
 	if settingsVisible(view, rowY, rowY+settingsRowH) {
 		folderAction := "Choose folder"
 		actionWide := textWidth(hdc, folderAction, w.fonts.smallBold) + 8
-		btn := rect{padR - actionWide, rowY - 2, padR, rowY + 22}
-		drawText(hdc, "Saving to", rect{padL, rowY, btn.left - 12, rowY + 20}, w.fonts.body, ink,
-			dtSingleLine|dtVCenter|dtNoPrefix)
+		btn := rect{padR - actionWide, rowY + 5, padR, rowY + 29}
+		drawText(hdc, "Saving to", rect{padL, rowY + 6, btn.left - 12, rowY + 26}, w.fonts.body, ink,
+			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 		w.textButton(hdc, "settings:folder", btn, folderAction)
-		drawText(hdc, shortenMiddle(state.ReceiveFolder, 56), rect{padL, rowY + 19, padR, rowY + 37},
+		drawText(hdc, shortenMiddle(state.ReceiveFolder, 56), rect{padL, rowY + 25, padR, rowY + 43},
 			w.fonts.small, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 	}
 	rowY += settingsRowH
 
+	settingsRuleAt(hdc, padL, padR, rowY)
 	if settingsVisible(view, rowY, rowY+settingsRowH) {
-		w.settingsSwitchRow(hdc, padL, rowY, padR-padL, "One ZIP file", "Bundle a batch into one archive.",
+		w.settingsSwitchRow(hdc, padL, rowY, innerW, "One ZIP file", "Bundle a batch into one archive.",
 			"settings:zip", state.ReceiveZip)
 	}
 	rowY += settingsRowH
 
+	settingsRuleAt(hdc, padL, padR, rowY)
 	if settingsVisible(view, rowY, rowY+settingsRowH) {
-		w.settingsSwitchRow(hdc, padL, rowY, padR-padL, "Auto-save", "Save each phone batch straight to the folder.",
+		w.settingsSwitchRow(hdc, padL, rowY, innerW, "Auto-save", "Save each phone batch straight to the folder.",
 			"settings:autosave", state.AutoSave)
 	}
 	rowY += settingsRowH
 
+	settingsRuleAt(hdc, padL, padR, rowY)
 	if settingsVisible(view, rowY, rowY+settingsRowH) {
-		w.settingsSwitchRow(hdc, padL, rowY, padR-padL, "Pause transfers", pauseSettingHint(pause),
+		w.settingsSwitchRow(hdc, padL, rowY, innerW, "Pause transfers", pauseSettingHint(pause),
 			"settings:pause", state.Paused)
 	}
 
-	// ---- Left column: Security --------------------------------------------
-	secTop := top + transfersH + settingsCardGap
-	secCard := rect{leftX, secTop, leftX + colWidth, secTop + securityH}
-	w.settingsCard(hdc, secCard, "Security", view)
-	rowY = secTop + settingsCardHead
+	// ---- Security ----------------------------------------------------------
+	top = contentTop + topOf["security"]
+	card = rect{left, top, right, top + securityH}
+	if settingsCardVisible(view, card, settingsRowH) {
+		panel(hdc, card, paper2, rule, 14)
+	}
+	rowY = top + settingsCardTop
 
 	if settingsVisible(view, rowY, rowY+settingsRowH) {
 		modeHint := "Off. A phone connects without asking."
 		if state.SecurityMode {
 			modeHint = "Ask for the PIN before a phone can connect."
 		}
-		w.settingsSwitchRow(hdc, padL, rowY, padR-padL, "Security mode", modeHint, "settings:security", state.SecurityMode)
+		w.settingsSwitchRow(hdc, padL, rowY, innerW, "Security mode", modeHint, "settings:security", state.SecurityMode)
 	}
 	rowY += settingsRowH
 
 	if pinNote {
+		settingsRuleAt(hdc, padL, padR, rowY)
 		if settingsVisible(view, rowY, rowY+settingsNoteH) {
 			drawText(hdc, "The PIN below is saved and will be asked for once this is on.",
-				rect{padL, rowY, padR, rowY + 18}, w.fonts.small, inkSoft,
+				rect{padL, rowY + 4, padR, rowY + 24}, w.fonts.small, inkSoft,
 				dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 		}
 		rowY += settingsNoteH
 	}
 
+	settingsRuleAt(hdc, padL, padR, rowY)
 	if settingsVisible(view, rowY, rowY+settingsPinRowH) {
 		value := "Not set"
 		if state.PinSet {
@@ -225,10 +324,11 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 		if state.PinSet {
 			action = "Change PIN"
 		}
-		w.settingsActionRow(hdc, padL, rowY, padR-padL, "Access PIN", value, action, "settings:pin-edit", !w.pinEditing)
+		w.settingsActionRow(hdc, padL, rowY, innerW, "Access PIN", value, action, "settings:pin-edit", !w.pinEditing)
 	}
 	rowY += settingsPinRowH
 
+	settingsRuleAt(hdc, padL, padR, rowY)
 	if settingsVisible(view, rowY, rowY+settingsRowH) {
 		httpsHint := "Takes effect after restart."
 		if state.HTTPS == state.HTTPSActive {
@@ -238,14 +338,16 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 				httpsHint = "Plain HTTP on your local network."
 			}
 		}
-		w.settingsSwitchRow(hdc, padL, rowY, padR-padL, "HTTPS", httpsHint, "settings:https", state.HTTPS)
+		w.settingsSwitchRow(hdc, padL, rowY, innerW, "HTTPS", httpsHint, "settings:https", state.HTTPS)
 	}
 
-	// ---- Right column: This PC --------------------------------------------
-	top = contentTop
-	card = rect{rightX, top, rightX + colWidth, top + thisPCH}
-	w.settingsCard(hdc, card, "This PC", view)
-	rowY = top + settingsCardHead
+	// ---- This PC -----------------------------------------------------------
+	top = contentTop + topOf["this-pc"]
+	card = rect{left, top, right, top + thisPCH}
+	if settingsCardVisible(view, card, settingsNameRowH) {
+		panel(hdc, card, paper2, rule, 14)
+	}
+	rowY = top + settingsCardTop
 
 	if settingsVisible(view, rowY, rowY+settingsNameRowH) {
 		if nameEditing {
@@ -257,9 +359,9 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 			if cancelWide < 82 {
 				cancelWide = 82
 			}
-			cancelBox := rect{padR2 - cancelWide, rowY, padR2, rowY + 28}
-			saveBox := rect{cancelBox.left - 8 - saveWide, rowY, cancelBox.left - 8, rowY + 28}
-			field := rect{padL2, rowY, saveBox.left - 10, rowY + 28}
+			cancelBox := rect{padR - cancelWide, rowY + 8, padR, rowY + 36}
+			saveBox := rect{cancelBox.left - 8 - saveWide, rowY + 8, cancelBox.left - 8, rowY + 36}
+			field := rect{padL, rowY + 8, saveBox.left - 10, rowY + 36}
 			border := ruleStrong
 			if nameInvalid {
 				border = bad
@@ -271,7 +373,7 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 			}
 			shown := fitText(hdc, nameInput+"|", w.fonts.body, field.right-field.left-20)
 			drawText(hdc, shown, rect{field.left + 10, field.top, field.right - 10, field.bottom}, w.fonts.body, textColor,
-				dtSingleLine|dtVCenter|dtNoPrefix)
+				dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 			w.button(hdc, "settings:name-save", saveBox, "Save", len([]rune(strings.TrimSpace(nameInput))) > 0)
 			w.button(hdc, "settings:name-cancel", cancelBox, "Cancel", false)
 		} else {
@@ -283,16 +385,17 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 			if changeWide < 72 {
 				changeWide = 72
 			}
-			drawText(hdc, fitText(hdc, name, w.fonts.body, padR2-changeWide-14-padL2),
-				rect{padL2, rowY, padR2 - changeWide - 14, rowY + 26}, w.fonts.body, ink,
+			drawText(hdc, fitText(hdc, name, w.fonts.body, padR-changeWide-14-padL),
+				rect{padL, rowY + 8, padR - changeWide - 14, rowY + 34}, w.fonts.body, ink,
 				dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-			w.textButton(hdc, "settings:name-edit", rect{padR2 - changeWide, rowY + 1, padR2, rowY + 25}, "Change")
+			w.textButton(hdc, "settings:name-edit", rect{padR - changeWide, rowY + 9, padR, rowY + 33}, "Change")
 		}
-		drawText(hdc, "Shown only on phones and other HandDrop PCs.", rect{padL2, rowY + 28, padR2, rowY + 46},
+		drawText(hdc, "Shown only on phones and other HandDrop PCs.", rect{padL, rowY + 34, padR, rowY + 52},
 			w.fonts.small, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 	}
 	rowY += settingsNameRowH
 
+	settingsRuleAt(hdc, padL, padR, rowY)
 	if settingsVisible(view, rowY, rowY+settingsRowH) {
 		directState := "Off"
 		directAction := "Set up"
@@ -309,34 +412,36 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 			directState = "Not available"
 		}
 		actionWide := textWidth(hdc, directAction, w.fonts.smallBold) + 8
-		btn := rect{padR2 - actionWide, rowY - 2, padR2, rowY + 22}
+		btn := rect{padR - actionWide, rowY + 5, padR, rowY + 29}
 		labelWide := textWidth(hdc, "Direct link", w.fonts.body) + 8
-		drawText(hdc, "Direct link", rect{padL2, rowY, padL2 + labelWide, rowY + 20}, w.fonts.body, ink,
+		drawText(hdc, "Direct link", rect{padL, rowY + 6, padL + labelWide, rowY + 26}, w.fonts.body, ink,
 			dtSingleLine|dtVCenter|dtNoPrefix)
 		w.textButton(hdc, "hotspot:open", btn, directAction)
-		stateLeft := padL2 + labelWide + 10
+		stateLeft := padL + labelWide + 10
 		if stateLeft < btn.left-10 {
-			drawText(hdc, shortenMiddle(directState, 40), rect{stateLeft, rowY, btn.left - 10, rowY + 20},
+			drawText(hdc, shortenMiddle(directState, 40), rect{stateLeft, rowY + 6, btn.left - 10, rowY + 26},
 				w.fonts.body, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 		}
-		drawText(hdc, "A private Wi-Fi for a phone without your router.", rect{padL2, rowY + 19, padR2, rowY + 37},
+		drawText(hdc, "A private Wi-Fi for a phone without your router.", rect{padL, rowY + 25, padR, rowY + 43},
 			w.fonts.small, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 	}
 	rowY += settingsRowH
 
+	settingsRuleAt(hdc, padL, padR, rowY)
 	if settingsVisible(view, rowY, rowY+settingsLineH) {
 		address := strings.TrimPrefix(strings.TrimSuffix(state.Address, "/"), "http://")
 		if address == "" {
 			address = "Listening on this network"
 		}
 		labelWide := textWidth(hdc, "Address", w.fonts.body) + 12
-		drawText(hdc, "Address", rect{padL2, rowY, padL2 + labelWide, rowY + 24}, w.fonts.body, ink,
+		drawText(hdc, "Address", rect{padL, rowY + 4, padL + labelWide, rowY + 28}, w.fonts.body, ink,
 			dtSingleLine|dtVCenter|dtNoPrefix)
-		drawText(hdc, shortenMiddle(address, 36), rect{padL2 + labelWide, rowY, padR2, rowY + 24}, w.fonts.small, muted,
+		drawText(hdc, shortenMiddle(address, 36), rect{padL + labelWide, rowY + 4, padR, rowY + 28}, w.fonts.small, muted,
 			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 	}
 	rowY += settingsLineH
 
+	settingsRuleAt(hdc, padL, padR, rowY)
 	if settingsVisible(view, rowY, rowY+settingsLineH) {
 		received := "Nothing yet"
 		if len(state.Received) > 0 {
@@ -348,25 +453,74 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 				plural(len(state.Received), "file", "files"), humanSize(total))
 		}
 		labelWide := textWidth(hdc, "Received", w.fonts.body) + 12
-		drawText(hdc, "Received", rect{padL2, rowY, padL2 + labelWide, rowY + 24}, w.fonts.body, ink,
+		drawText(hdc, "Received", rect{padL, rowY + 4, padL + labelWide, rowY + 28}, w.fonts.body, ink,
 			dtSingleLine|dtVCenter|dtNoPrefix)
-		drawText(hdc, received, rect{padL2 + labelWide, rowY, padR2, rowY + 24}, w.fonts.small, muted,
+		drawText(hdc, received, rect{padL + labelWide, rowY + 4, padR, rowY + 28}, w.fonts.small, muted,
 			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 	}
 
-	// ---- Right column: App and Phones -------------------------------------
-	// App sits above Phones so the three new switches are visible in the
-	// default window; the phone list and Shortcuts follow below the fold.
-	appTop := top + thisPCH + settingsCardGap
-	phonesTop := appTop + appH + settingsCardGap
-	phonesCard := rect{rightX, phonesTop, rightX + colWidth, phonesTop + phonesH}
-	w.settingsCard(hdc, phonesCard, "Phones", view)
-	rowY = phonesTop + settingsCardHead
+	// ---- App ---------------------------------------------------------------
+	top = contentTop + topOf["app"]
+	card = rect{left, top, right, top + appH}
+	if settingsCardVisible(view, card, settingsRowH) {
+		panel(hdc, card, paper2, rule, 14)
+	}
+	rowY = top + settingsCardTop
+	if settingsVisible(view, rowY, rowY+settingsRowH) {
+		w.settingsSwitchRow(hdc, padL, rowY, innerW, "Update checks", "Ask GitHub for new versions in the background.",
+			"settings:updates", state.CheckUpdates)
+	}
+	rowY += settingsRowH
+
+	settingsRuleAt(hdc, padL, padR, rowY)
+	if settingsVisible(view, rowY, rowY+settingsRowH) {
+		w.settingsSwitchRow(hdc, padL, rowY, innerW, "Start with Windows", "Open HandDrop when you sign in.",
+			"settings:startup", state.StartWithWindows)
+	}
+	rowY += settingsRowH
+
+	settingsRuleAt(hdc, padL, padR, rowY)
+	if settingsVisible(view, rowY, rowY+settingsRowH) {
+		w.settingsSwitchRow(hdc, padL, rowY, innerW, "Close to the tray", "Stay in the notification area when you close this window.",
+			"settings:tray", state.CloseToTray)
+	}
+	rowY += settingsRowH
+
+	settingsRuleAt(hdc, padL, padR, rowY)
+	if settingsVisible(view, rowY, rowY+settingsRowH) {
+		w.settingsSwitchRow(hdc, padL, rowY, innerW, "Explorer right-click menu", "Add Send to phone via HandDrop to the file right-click menu.",
+			"settings:menu", state.ContextMenu)
+	}
+	rowY += settingsRowH
+
+	settingsRuleAt(hdc, padL, padR, rowY)
+	if settingsVisible(view, rowY, rowY+settingsRowH) {
+		copyAction := "Copy"
+		actionWide := textWidth(hdc, copyAction, w.fonts.smallBold) + 8
+		if actionWide < 56 {
+			actionWide = 56
+		}
+		btn := rect{padR - actionWide, rowY + 5, padR, rowY + 29}
+		drawText(hdc, "Copy diagnostics", rect{padL, rowY + 6, btn.left - 12, rowY + 26}, w.fonts.body, ink,
+			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+		w.textButton(hdc, "settings:diagnostics", btn, copyAction)
+		drawText(hdc, "Version, settings and connection health. No files or paths.",
+			rect{padL, rowY + 25, padR, rowY + 43}, w.fonts.small, muted,
+			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+	}
+
+	// ---- Phones ------------------------------------------------------------
+	top = contentTop + topOf["phones"]
+	card = rect{left, top, right, top + phonesH}
+	if settingsCardVisible(view, card, settingsPhoneRowH) {
+		panel(hdc, card, paper2, rule, 14)
+	}
+	rowY = top + settingsCardTop
 
 	if len(state.Pairs) == 0 {
-		if settingsVisible(view, rowY, rowY+26) {
-			drawText(hdc, "No phones remembered yet.", rect{padL2, rowY, padR2, rowY + 24}, w.fonts.body, muted,
-				dtSingleLine|dtVCenter|dtNoPrefix)
+		if settingsVisible(view, rowY, rowY+28) {
+			drawText(hdc, "No phones remembered yet.", rect{padL, rowY + 2, padR, rowY + 26}, w.fonts.body, muted,
+				dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 		}
 	} else {
 		// Two phones that both call themselves "iPhone" tell you nothing
@@ -380,7 +534,10 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 		if forgetWide < 72 {
 			forgetWide = 72
 		}
-		for _, device := range state.Pairs[:phoneRows] {
+		for index, device := range state.Pairs[:phoneRows] {
+			if index > 0 {
+				settingsRuleAt(hdc, padL, padR, rowY)
+			}
 			if settingsVisible(view, rowY, rowY+settingsPhoneRowH) {
 				label := device.Label
 				if label == "" {
@@ -392,9 +549,9 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 				if when, err := time.Parse(time.RFC3339, device.LastSeen); err == nil {
 					label += " · " + ago(when)
 				}
-				drawText(hdc, shortenMiddle(label, 34), rect{padL2, rowY, padR2 - forgetWide - 8, rowY + 24},
+				drawText(hdc, shortenMiddle(label, 34), rect{padL, rowY + 6, padR - forgetWide - 8, rowY + 30},
 					w.fonts.body, ink, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-				w.textButton(hdc, "pair:"+device.ID, rect{padR2 - forgetWide, rowY, padR2, rowY + 22}, "Forget")
+				w.textButton(hdc, "pair:"+device.ID, rect{padR - forgetWide, rowY + 6, padR, rowY + 28}, "Forget")
 
 				// Second line: where this phone's files land. Change opens the
 				// folder dialog without touching the default folder; Reset
@@ -404,7 +561,7 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 				if changeWide < 64 {
 					changeWide = 64
 				}
-				changeBox := rect{padR2 - changeWide, rowY + 24, padR2, rowY + 46}
+				changeBox := rect{padR - changeWide, rowY + 30, padR, rowY + 52}
 				w.textButton(hdc, "pair-folder:"+device.ID, changeBox, "Change")
 				valueRight := changeBox.left - 8
 				if folder != "" {
@@ -412,7 +569,7 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 					if resetWide < 56 {
 						resetWide = 56
 					}
-					resetBox := rect{valueRight - resetWide, rowY + 24, valueRight, rowY + 46}
+					resetBox := rect{valueRight - resetWide, rowY + 30, valueRight, rowY + 52}
 					w.textButton(hdc, "pair-default:"+device.ID, resetBox, "Reset")
 					valueRight = resetBox.left - 8
 				}
@@ -421,100 +578,69 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 					shown = "Same as this PC"
 				}
 				labelWide := textWidth(hdc, "Saves to", w.fonts.small) + 8
-				drawText(hdc, "Saves to", rect{padL2, rowY + 24, padL2 + labelWide, rowY + 44}, w.fonts.small, muted,
+				drawText(hdc, "Saves to", rect{padL, rowY + 30, padL + labelWide, rowY + 50}, w.fonts.small, muted,
 					dtSingleLine|dtVCenter|dtNoPrefix)
-				valueLeft := padL2 + labelWide
+				valueLeft := padL + labelWide
 				if valueLeft < valueRight {
-					drawText(hdc, shortenMiddle(shown, 44), rect{valueLeft, rowY + 24, valueRight, rowY + 44},
+					drawText(hdc, shortenMiddle(shown, 44), rect{valueLeft, rowY + 30, valueRight, rowY + 50},
 						w.fonts.small, inkSoft, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 				}
 			}
 			rowY += settingsPhoneRowH
 		}
 		if len(state.Pairs) > 3 {
+			settingsRuleAt(hdc, padL, padR, rowY)
 			if settingsVisible(view, rowY, rowY+26) {
 				if w.phonesOpen {
-					drawText(hdc, "Show less", rect{padL2, rowY, padR2, rowY + 24}, w.fonts.smallBold, muted,
+					drawText(hdc, "Show less", rect{padL, rowY + 2, padR, rowY + 26}, w.fonts.smallBold, muted,
 						dtSingleLine|dtVCenter|dtNoPrefix)
-					fill(hdc, rect{padL2, rowY + 22, padL2 + textWidth(hdc, "Show less", w.fonts.smallBold), rowY + 23}, muted)
-					w.hit("settings:phones-less", rect{padL2, rowY, padR2, rowY + 24})
+					fill(hdc, rect{padL, rowY + 22, padL + textWidth(hdc, "Show less", w.fonts.smallBold), rowY + 23}, muted)
+					w.hit("settings:phones-less", rect{padL, rowY + 2, padR, rowY + 26})
 				} else {
 					more := fmt.Sprintf("and %d more", len(state.Pairs)-phoneRows)
-					drawText(hdc, more, rect{padL2, rowY, padR2, rowY + 24}, w.fonts.smallBold, accent,
+					drawText(hdc, more, rect{padL, rowY + 2, padR, rowY + 26}, w.fonts.smallBold, accent,
 						dtSingleLine|dtVCenter|dtNoPrefix)
-					fill(hdc, rect{padL2, rowY + 22, padL2 + textWidth(hdc, more, w.fonts.smallBold), rowY + 23}, accent)
-					w.hit("settings:phones-more", rect{padL2, rowY, padR2, rowY + 24})
+					fill(hdc, rect{padL, rowY + 22, padL + textWidth(hdc, more, w.fonts.smallBold), rowY + 23}, accent)
+					w.hit("settings:phones-more", rect{padL, rowY + 2, padR, rowY + 26})
 				}
 			}
 		}
 	}
 
-	// ---- Right column: App -------------------------------------------------
-	appCard := rect{rightX, appTop, rightX + colWidth, appTop + appH}
-	w.settingsCard(hdc, appCard, "App", view)
-	rowY = appTop + settingsCardHead
-	if settingsVisible(view, rowY, rowY+settingsRowH) {
-		w.settingsSwitchRow(hdc, padL2, rowY, padR2-padL2, "Update checks", "Ask GitHub for new versions in the background.",
-			"settings:updates", state.CheckUpdates)
+	// ---- Shortcuts ---------------------------------------------------------
+	top = contentTop + topOf["shortcuts"]
+	card = rect{left, top, right, top + shortcutsH}
+	if settingsCardVisible(view, card, settingsShortcutH) {
+		panel(hdc, card, paper2, rule, 14)
 	}
-	rowY += settingsRowH
-	if settingsVisible(view, rowY, rowY+settingsRowH) {
-		w.settingsSwitchRow(hdc, padL2, rowY, padR2-padL2, "Start with Windows", "Open HandDrop when you sign in.",
-			"settings:startup", state.StartWithWindows)
-	}
-	rowY += settingsRowH
-	if settingsVisible(view, rowY, rowY+settingsRowH) {
-		w.settingsSwitchRow(hdc, padL2, rowY, padR2-padL2, "Close to the tray", "Stay in the notification area when you close this window.",
-			"settings:tray", state.CloseToTray)
-	}
-	rowY += settingsRowH
-	if settingsVisible(view, rowY, rowY+settingsRowH) {
-		w.settingsSwitchRow(hdc, padL2, rowY, padR2-padL2, "Explorer right-click menu", "Add Send to phone via HandDrop to the file right-click menu.",
-			"settings:menu", state.ContextMenu)
-	}
-	rowY += settingsRowH
-	if settingsVisible(view, rowY, rowY+settingsRowH) {
-		copyAction := "Copy"
-		actionWide := textWidth(hdc, copyAction, w.fonts.smallBold) + 8
-		if actionWide < 56 {
-			actionWide = 56
-		}
-		btn := rect{padR2 - actionWide, rowY - 2, padR2, rowY + 22}
-		drawText(hdc, "Copy diagnostics", rect{padL2, rowY, btn.left - 12, rowY + 20}, w.fonts.body, ink,
-			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-		w.textButton(hdc, "settings:diagnostics", btn, copyAction)
-		drawText(hdc, "Version, settings and connection health. No files or paths.",
-			rect{padL2, rowY + 19, padR2, rowY + 37}, w.fonts.small, muted,
-			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-	}
-
-	// ---- Right column: Shortcuts ------------------------------------------
-	shortTop := phonesTop + phonesH + settingsCardGap
-	shortCard := rect{rightX, shortTop, rightX + colWidth, shortTop + shortcutsH}
-	w.settingsCard(hdc, shortCard, "Shortcuts", view)
-	rowY = shortTop + settingsCardHead
+	rowY = top + settingsCardTop
 	if settingsVisible(view, rowY, rowY+settingsShortcutH) {
-		w.shortcutRow(hdc, padL2, rowY, padR2, "Send shortcut", state.Hotkey, "send")
+		w.shortcutRow(hdc, padL, rowY, padR, "Send shortcut", state.Hotkey, "send")
 	}
 	rowY += settingsShortcutH
+	settingsRuleAt(hdc, padL, padR, rowY)
 	if settingsVisible(view, rowY, rowY+settingsShortcutH) {
-		w.shortcutRow(hdc, padL2, rowY, padR2, "Receive shortcut", state.ReceiveHotkey, "receive")
+		w.shortcutRow(hdc, padL, rowY, padR, "Receive shortcut", state.ReceiveHotkey, "receive")
 	}
 
 	clipRelease(hdc, saved)
 
-	// A slim scrollbar in the right margin is the visible proof that more
+	// A slim rounded scrollbar in the margin is the visible proof that more
 	// rows exist below the fold.
 	if maxScroll > 0 {
-		track := rect{box.right + 8, view.top, box.right + 11, view.bottom}
-		fill(hdc, track, rule)
+		barX := right + 6
+		if barX+4 > box.right {
+			barX = box.right - 4
+		}
+		track := rect{barX, view.top, barX + 4, view.bottom}
+		panel(hdc, track, rule, rule, 2)
 		trackH := track.bottom - track.top
 		thumbH := trackH * viewH / contentH
-		if thumbH < 24 {
-			thumbH = 24
+		if thumbH < 28 {
+			thumbH = 28
 		}
 		pos := (trackH - thumbH) * scroll / maxScroll
-		fill(hdc, rect{track.left - 1, track.top + pos, track.right + 1, track.top + pos + thumbH}, accentSoft)
+		panel(hdc, rect{track.left, track.top + pos, track.right, track.top + pos + thumbH}, accentSoft, accentSoft, 2)
 	}
 
 	// ---- Pinned footer -----------------------------------------------------
@@ -522,9 +648,6 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 	if state.LocalBuild {
 		version += " · " + translateUI("Local build")
 	}
-	versionWide := textWidth(hdc, version, w.fonts.small)
-	drawText(hdc, version, rect{origin, footerY - 22, origin + versionWide + 2, footerY - 2},
-		w.fonts.small, muted, dtSingleLine|dtVCenter|dtNoPrefix)
 	updLabel := "Check for updates"
 	if state.LocalBuild {
 		// A local build carries changes that no release has. The update door
@@ -533,8 +656,14 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 	}
 	updWide := textWidth(hdc, updLabel, w.fonts.smallBold)
 	logWide := textWidth(hdc, "Open log", w.fonts.smallBold)
-	footerRight := origin + pair
+	footerRight := origin + colWidth
 	logLeft := footerRight - updWide - 26 - logWide
+	versionRoom := logLeft - 16 - origin
+	if versionRoom > 24 {
+		drawText(hdc, fitText(hdc, version, w.fonts.small, versionRoom),
+			rect{origin, footerY - 22, origin + versionRoom, footerY - 2},
+			w.fonts.small, muted, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+	}
 	w.textButton(hdc, "settings:log", rect{logLeft, footerY - 24, footerRight - updWide - 26, footerY}, "Open log")
 	if state.LocalBuild {
 		drawText(hdc, updLabel, rect{footerRight - updWide, footerY - 22, footerRight, footerY - 2},
@@ -552,6 +681,7 @@ func (w *Window) settingsPane(hdc uintptr, box rect, state snapshot, pause pause
 // row in record mode. The label gives way first, so a long translation never
 // pushes the keys over the action.
 func (w *Window) shortcutRow(hdc uintptr, left, y, right int32, label, keys, which string) int32 {
+	top, bottom := y+7, y+33
 	changeWide := textWidth(hdc, "Change", w.fonts.smallBold) + 14
 	if changeWide < 64 {
 		changeWide = 64
@@ -561,10 +691,10 @@ func (w *Window) shortcutRow(hdc uintptr, left, y, right int32, label, keys, whi
 		cancelWide = 56
 	}
 	if w.recording == which {
-		drawText(hdc, label, rect{left, y, left + 120, y + 24}, w.fonts.body, ink, dtSingleLine|dtVCenter|dtNoPrefix)
-		drawText(hdc, "PRESS KEYS…", rect{left + 124, y, right - cancelWide - 12, y + 24}, w.fonts.monoBold, accent,
+		drawText(hdc, label, rect{left, top, left + 120, bottom}, w.fonts.body, ink, dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
+		drawText(hdc, "PRESS KEYS…", rect{left + 124, top, right - cancelWide - 12, bottom}, w.fonts.monoBold, accent,
 			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
-		w.textButton(hdc, "shortcut:cancel", rect{right - cancelWide, y, right, y + 24}, "Cancel")
+		w.textButton(hdc, "shortcut:cancel", rect{right - cancelWide, top, right, bottom}, "Cancel")
 		return y + settingsShortcutH
 	}
 	keysWide := textWidth(hdc, keys, w.fonts.monoBold) + 20
@@ -573,15 +703,15 @@ func (w *Window) shortcutRow(hdc uintptr, left, y, right int32, label, keys, whi
 	if keysLeft < left+90 {
 		keysLeft = left + 90
 	}
-	keysBox := rect{keysLeft, y + 2, keysRight, y + 26}
+	keysBox := rect{keysLeft, top, keysRight, bottom}
 	labelRight := keysBox.left - 10
 	if labelRight > left+8 {
-		drawText(hdc, label, rect{left, y, labelRight, y + 24}, w.fonts.body, ink,
+		drawText(hdc, label, rect{left, top, labelRight, bottom}, w.fonts.body, ink,
 			dtSingleLine|dtVCenter|dtEndEllipse|dtNoPrefix)
 	}
-	panel(hdc, keysBox, paper2, ruleStrong, 6)
+	panel(hdc, keysBox, paper, ruleStrong, 7)
 	drawText(hdc, keys, rect{keysBox.left, keysBox.top, keysBox.right, keysBox.bottom}, w.fonts.monoBold, ink,
 		dtSingleLine|dtVCenter|dtCenter|dtNoPrefix)
-	w.textButton(hdc, "shortcut:"+which, rect{right - changeWide, y, right, y + 24}, "Change")
+	w.textButton(hdc, "shortcut:"+which, rect{right - changeWide, top, right, bottom}, "Change")
 	return y + settingsShortcutH
 }

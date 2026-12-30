@@ -69,6 +69,7 @@
     fetchPromise: null,
     download: null,
     galleryIndex: 0,
+    stageMotion: '',
     completed: false,
   };
 
@@ -568,6 +569,23 @@
     return card;
   };
 
+  // The next original is fetched while the current one is on screen, so the
+  // arrow or Save shows it at once. One image at a time, and only while the
+  // whole batch fits inside the memory budget the stage already assumes.
+  const PRELOAD_MAX = 24 * 1024 * 1024;
+  let preloadedSrc = '';
+  let preloadedImg = null;
+  const preloadNext = () => {
+    const next = state.files[state.galleryIndex + 1];
+    if (!next || !isImage(next) || totalBytes() > PRELOAD_MAX) return;
+    const src = imageUrl(next);
+    if (src === preloadedSrc && preloadedImg) return;
+    preloadedSrc = src;
+    preloadedImg = new Image();
+    preloadedImg.decoding = 'async';
+    preloadedImg.src = src;
+  };
+
   const renderSource = () => {
     const count = state.files.length;
     if (state.galleryIndex >= count) state.galleryIndex = count - 1;
@@ -575,8 +593,12 @@
     const file = state.files[state.galleryIndex];
     el.photoFrame.textContent = '';
 
+    // Set by whoever changed the photo: the arrow direction, or a plain
+    // settle when the list or a discard jumped somewhere else.
+    const motion = state.stageMotion;
+    state.stageMotion = '';
     const stage = document.createElement('figure');
-    stage.className = 'photoStage';
+    stage.className = motion ? `photoStage enter-${motion}` : 'photoStage';
     if (isImage(file)) {
       const img = document.createElement('img');
       img.className = 'photoImage';
@@ -584,6 +606,7 @@
       img.alt = file.name || 'Photo';
       img.loading = 'eager';
       img.decoding = 'async';
+      img.addEventListener('load', preloadNext, { once: true });
       img.addEventListener('error', () => {
         img.hidden = true;
         const note = document.createElement('p');
@@ -668,6 +691,7 @@
     const next = state.galleryIndex + delta;
     if (next < 0 || next >= state.files.length) return;
     state.galleryIndex = next;
+    state.stageMotion = delta > 0 ? 'next' : 'prev';
     renderSource();
   };
 
@@ -711,6 +735,7 @@
     el.sub.textContent = heading.sub;
     el.meta.textContent = formatSize(total);
 
+    state.stageMotion = 'in';
     renderSource();
 
     state.zip = count > ZIP_OVER;
@@ -764,6 +789,7 @@
     const count = state.files.length;
     const next = state.galleryIndex + 1;
     if (next < count) state.galleryIndex = next;
+    state.stageMotion = next < count ? 'next' : 'fade';
     renderSource();
     syncFormat();
     const thing = isImage(savedFile) ? 'Photo' : 'File';
@@ -878,6 +904,7 @@
     el.sub.textContent = heading.sub;
     const noun = imagesOnly() ? 'photo' : 'file';
     el.meta.textContent = formatSize(totalBytes());
+    state.stageMotion = 'fade';
     renderSource();
     syncFormat();
     el.saveHint.textContent = left === 1
@@ -955,6 +982,7 @@
 
       button.append(badge, text);
       button.addEventListener('click', () => {
+        state.stageMotion = index > state.galleryIndex ? 'next' : (index < state.galleryIndex ? 'prev' : 'fade');
         state.galleryIndex = index;
         closeBatch();
         renderSource();
@@ -1049,6 +1077,10 @@
     closePage();
   };
 
+  // iOS only paints :active while the page listens for touchstart; this
+  // empty listener keeps the press feedback instant on every button.
+  document.addEventListener('touchstart', () => {}, { passive: true });
+
   el.save.addEventListener('click', save);
   el.discard.addEventListener('click', discard);
   el.batchBar.addEventListener('click', openBatch);
@@ -1119,6 +1151,7 @@
     el.oneByOne.addEventListener('click', () => {
       state.zip = false;
       syncFormat();
+      state.stageMotion = 'fade';
       renderSource();
       el.saveHint.textContent = 'One photo at a time. Save puts the photo on screen in your gallery, then the next one appears.';
     });

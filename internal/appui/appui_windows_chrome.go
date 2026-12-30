@@ -114,10 +114,11 @@ func (w *Window) isMaximized() bool {
 
 // windowControls paints minimise, maximise and close at the masthead's right.
 // It returns the left edge so the version label and the theme switch sit
-// beside it. The three controls share one grammar: a disc appears under the
-// pointer, and the glyph answers it — accent for the two that keep the window
-// open, red for the one that does not. A bare 1px cross on a rounded square
-// was the thing that read as an accident rather than a button.
+// beside it. The three controls share one grammar: an antialiased disc appears
+// under the pointer, and the glyph answers it — accent for the two that keep
+// the window open, white on red for the one that does not. Each glyph is
+// rasterised with the same centre as its disc (drawChromeMark), so the cross
+// sits exactly in the middle of the red disc and the stroke has real weight.
 func (w *Window) windowControls(hdc uintptr, width int32) int32 {
 	right := width - 28
 	left := right - chromeButtonW*3
@@ -127,48 +128,30 @@ func (w *Window) windowControls(hdc uintptr, width int32) int32 {
 	for index, id := range []string{"win:min", "win:max", "win:close"} {
 		box := rect{left + int32(index)*chromeButtonW, top, left + int32(index+1)*chromeButtonW, bottom}
 		cx, cy := box.centerX(), (box.top+box.bottom)/2
-		color := inkSoft
-		if id == "win:close" {
-			color = ink
+		hover := w.hover == id
+		color, disc := inkSoft, accentWash
+		var mark chromeMark
+		switch id {
+		case "win:min":
+			mark = minMark()
+		case "win:max":
+			if maximized {
+				mark = restoreMark()
+			} else {
+				mark = maxMark()
+			}
+		case "win:close":
+			color, disc = ink, bad
+			mark = closeMark()
 		}
-		if w.hover == id {
+		if hover {
 			if id == "win:close" {
-				circle(hdc, cx, cy, 15, bad)
 				color = paper2
 			} else {
-				circle(hdc, cx, cy, 15, accentWash)
 				color = accent
 			}
 		}
-		// One device pixel: the two-pixel stroke read as a smudge at 100%.
-		thick := max32(1, devicePixels(1, gdiZoom))
-		switch id {
-		case "win:min":
-			fill(hdc, rect{cx - 5, cy + 4, cx + 6, cy + 4 + thick}, color)
-		case "win:max":
-			if maximized {
-				// Restore: the sheet behind shows only its top and its outer
-				// edge, the way the OS draws it — two full squares read as a
-				// smudge at this size.
-				fill(hdc, rect{cx - 1, cy - 5, cx + 5, cy - 5 + thick}, color)
-				fill(hdc, rect{cx + 5 - thick, cy - 5, cx + 5, cy + 1}, color)
-				fill(hdc, rect{cx - 4, cy - 1, cx + 2, cy - 1 + thick}, color)
-				fill(hdc, rect{cx - 4, cy + 5 - thick, cx + 2, cy + 5}, color)
-				fill(hdc, rect{cx - 4, cy - 1, cx - 4 + thick, cy + 5}, color)
-				fill(hdc, rect{cx + 2 - thick, cy - 1, cx + 2, cy + 5}, color)
-			} else {
-				// A 10x10 square, centred on the same optical middle as the
-				// cross beside it.
-				fill(hdc, rect{cx - 4, cy - 5, cx + 5, cy - 5 + thick}, color)
-				fill(hdc, rect{cx - 4, cy + 4, cx + 5, cy + 4 + thick}, color)
-				fill(hdc, rect{cx - 4, cy - 5, cx - 4 + thick, cy + 4 + thick}, color)
-				fill(hdc, rect{cx + 4, cy - 5, cx + 4 + thick, cy + 4 + thick}, color)
-			}
-		case "win:close":
-			// A shade smaller than the squares: two diagonals read heavier than
-			// an outline at the same span.
-			crossMark(hdc, rect{cx - 4, cy - 4, cx + 5, cy + 5}, color, thick)
-		}
+		drawChromeMark(hdc, cx, cy, disc, hover, color, mark)
 		w.hit(id, box)
 	}
 	return left

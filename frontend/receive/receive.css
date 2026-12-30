@@ -191,10 +191,12 @@ h1 {
   color: var(--paper);
 }
 
-.primary:hover {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--paper);
+@media (hover: hover) and (pointer: fine) {
+  .primary:hover {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--paper);
+  }
 }
 
 .ghost {
@@ -204,9 +206,11 @@ h1 {
   color: var(--ink-soft);
 }
 
-.ghost:hover {
-  border-color: var(--ink);
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .ghost:hover {
+    border-color: var(--ink);
+    color: var(--ink);
+  }
 }
 
 .primary:active,
@@ -783,12 +787,14 @@ h1 {
   color: var(--mark-ink);
 }
 
-.primary:hover {
-  border-color: var(--accent-press);
-  background: var(--accent-press);
-  color: var(--mark-ink);
-  box-shadow: none;
-  transform: none;
+@media (hover: hover) and (pointer: fine) {
+  .primary:hover {
+    border-color: var(--accent-press);
+    background: var(--accent-press);
+    color: var(--mark-ink);
+    box-shadow: none;
+    transform: none;
+  }
 }
 
 .ghost {
@@ -799,12 +805,14 @@ h1 {
   box-shadow: none;
 }
 
-.ghost:hover {
-  border-color: var(--ink);
-  background: var(--ink);
-  color: var(--paper-2);
-  box-shadow: none;
-  transform: none;
+@media (hover: hover) and (pointer: fine) {
+  .ghost:hover {
+    border-color: var(--ink);
+    background: var(--ink);
+    color: var(--paper-2);
+    box-shadow: none;
+    transform: none;
+  }
 }
 
 .primary:active,

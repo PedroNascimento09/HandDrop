@@ -164,3 +164,27 @@ func TestSettingsScrollsInsteadOfOverlapping(t *testing.T) {
 		t.Fatalf("scroll above the top = %d, want 0", w.settingsScroll)
 	}
 }
+
+// Clicking a category in the sidebar brings its card to the top of the
+// viewport, so a phone or a shortcut is one click away instead of a spin of
+// the wheel.
+func TestSettingsSidebarJumpsToItsCategory(t *testing.T) {
+	w := proofWindow(paneSettings, true)
+	proofFrame(t, w, 1000, 680, 1)
+	target, ok := w.settingsNav["phones"]
+	if !ok || target <= 0 {
+		t.Fatalf("no scroll offset for Phones: %v", w.settingsNav)
+	}
+	w.settingsFocus = "settings:zip"
+	w.run("settings-nav:phones")
+	frame := proofFrame(t, w, 1000, 680, 1)
+	if w.settingsScroll != target {
+		t.Fatalf("Phones jump left scroll at %d, want %d", w.settingsScroll, target)
+	}
+	if w.settingsFocus != "" {
+		t.Fatalf("the jump left the keyboard focus on %q", w.settingsFocus)
+	}
+	if !settingsHotspotSet(frame)["pair:p1"] {
+		t.Fatal("jumping to Phones never brought its card into view")
+	}
+}

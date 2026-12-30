@@ -16,10 +16,14 @@ const (
 	receiveArtMinTotal  = 700
 	footerRightMinWidth = 940
 
-	// Settings shows two equal columns, capped so a very wide window does not
-	// stretch a column across the whole screen.
-	settingsGap    = 56
-	settingsColMax = 520
+	// Settings keeps a category sidebar on the left and one column of grouped
+	// cards in the rest of the pane. The column is capped so a very wide window
+	// does not stretch a row across the whole screen; the scrollbar reserve and
+	// the gutter keep the bar and the cards apart at the narrowest window.
+	settingsSidebarW  int32 = 196
+	settingsGutter    int32 = 28
+	settingsScrollPad int32 = 16
+	settingsCardMax   int32 = 640
 )
 
 func asideFits(total int32) bool { return total >= asideMinTotal }
@@ -28,15 +32,14 @@ func receiveArtFits(total int32) bool { return total >= receiveArtMinTotal }
 
 func footerRightFits(width int32) bool { return width >= footerRightMinWidth }
 
-// settingsColumnWidth is one column of the Settings drawer for a box of this
-// width. The pair it returns never adds up to more than the box.
-// settingsColumnWidth is one of the two settings columns. Wide windows get
-// two balanced columns instead of one narrow strip with dead air either side;
-// a narrow window keeps a single column that fills it.
+// settingsColumnWidth is the width of the Settings card column for a pane of
+// this width: everything beside the category sidebar, the gutter and the
+// scrollbar reserve, capped so a row never becomes a journey. The widest the
+// column gets, the more the pane centres it in the space that is left.
 func settingsColumnWidth(total int32) int32 {
-	width := (total - settingsGap) / 2
-	if width > settingsColMax {
-		width = settingsColMax
+	width := total - settingsSidebarW - settingsGutter - settingsScrollPad
+	if width > settingsCardMax {
+		width = settingsCardMax
 	}
 	if width < 0 {
 		width = 0

@@ -1,5 +1,37 @@
 /* A drop link is a framed print: one image, or a small contact sheet. */
 
+/* The drop page behaves like an app, not a document: resting a finger on
+   the screen must reach the image's save menu on the first press, never
+   start a text selection or a "copy text" gesture. Only real text fields
+   keep selection, so the PIN can still be pasted or corrected. */
+html,
+body {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: contain;
+}
+
+input,
+textarea {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+/* Buttons and links stay controls: a tap fires on release with no hold delay
+   and no text selection, while the photo keeps its save menu. */
+button,
+a,
+summary,
+[role="button"] {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+
 .preview {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -109,9 +141,11 @@
   transition: background .18s ease, color .18s ease;
 }
 
-.linkish:hover {
-  background: var(--ink);
-  color: var(--paper);
+@media (hover: hover) and (pointer: fine) {
+  .linkish:hover {
+    background: var(--ink);
+    color: var(--paper);
+  }
 }
 
 .card.center .timer {
@@ -439,17 +473,16 @@
   text-transform: none;
 }
 
-.linkish:hover {
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 4px;
-}
-
-.linkish:hover {
-  background: transparent;
-  color: var(--accent-press);
-  box-shadow: none;
-  transform: none;
+@media (hover: hover) and (pointer: fine) {
+  .linkish:hover {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 4px;
+    background: transparent;
+    color: var(--accent-press);
+    box-shadow: none;
+    transform: none;
+  }
 }
 
 .linkish:active {
@@ -525,12 +558,14 @@
   letter-spacing: .1em;
 }
 
-.gallerySaveOne:hover {
-  border-color: var(--accent);
-  background: var(--accent-wash);
-  color: var(--accent);
-  box-shadow: none;
-  transform: none;
+@media (hover: hover) and (pointer: fine) {
+  .gallerySaveOne:hover {
+    border-color: var(--accent);
+    background: var(--accent-wash);
+    color: var(--accent);
+    box-shadow: none;
+    transform: none;
+  }
 }
 
 .gallerySaveOne:active {
@@ -839,9 +874,13 @@
   max-height: 100%;
   border-radius: var(--r-md);
   object-fit: contain;
-  /* Leave the browser's long-press → Save Image menu available. */
+  /* The one place a long press must reach the system: the original photo.
+     Selection is off everywhere else, so the gesture cannot turn into
+     selecting the image or the text near it, and the browser's "Save to
+     Photos" / "Download image" menu opens on the first press. */
   -webkit-touch-callout: default;
-  user-select: auto;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .photoHint {
@@ -920,8 +959,10 @@
   cursor: pointer;
 }
 
-.batchBar:hover {
-  background: var(--paper);
+@media (hover: hover) and (pointer: fine) {
+  .batchBar:hover {
+    background: var(--paper);
+  }
 }
 
 .batchBarArrow {
@@ -1130,4 +1171,100 @@ audio.stageMedia {
 
 #batchShare {
   margin-bottom: var(--space-2);
+}
+
+/* ------------------------------------------------------------------ touch
+   The page answers a finger at once: buttons settle with a short press
+   scale, and hover styles above only exist on devices that really hover (a
+   phone would otherwise leave a button looking hovered after a tap). Every
+   curve and duration comes from the design tokens. */
+.primary,
+.ghost {
+  transition:
+    background .18s var(--ease-out),
+    color .18s var(--ease-out),
+    border-color .18s var(--ease-out),
+    opacity .18s var(--ease-out),
+    transform .12s var(--ease-out);
+}
+
+.primary:active:not(:disabled),
+.ghost:active:not(:disabled) {
+  transform: scale(.985) translateY(1px);
+  transition-duration: 90ms;
+}
+
+.linkish:active,
+.gallerySaveOne:active,
+.batchBar:active {
+  transform: scale(.985);
+  transition: transform 90ms var(--ease-out);
+}
+
+.batchBar,
+.sheetRow,
+.sheetClose {
+  transition: background .15s var(--ease-out), transform 90ms var(--ease-out);
+}
+
+.sheetRow:active,
+.sheetClose:active {
+  background: var(--paper-3);
+}
+
+.themeToggle:active {
+  transform: scale(.94);
+  transition: transform 90ms var(--ease-out);
+}
+
+/* A photo step follows the arrow that asked for it: the new original comes
+   in from the side it lives on, a short and quiet move that keeps the stage
+   from teleporting. A jump (list, discard) just settles in place. */
+@keyframes photo-next {
+  from { opacity: 0; transform: translate3d(14px, 0, 0) scale(.992); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes photo-prev {
+  from { opacity: 0; transform: translate3d(-14px, 0, 0) scale(.992); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes photo-in {
+  from { opacity: 0; transform: scale(.992); }
+  to { opacity: 1; transform: none; }
+}
+
+.photoStage.enter-next {
+  animation: photo-next 200ms var(--ease-out) both;
+}
+
+.photoStage.enter-prev {
+  animation: photo-prev 200ms var(--ease-out) both;
+}
+
+.photoStage.enter-in,
+.photoStage.enter-fade {
+  animation: photo-in 180ms var(--ease-out) both;
+}
+
+/* The file list rises from the bottom edge like the sheet it is; the scrim
+   fades in behind it. Closing stays instant so a tap that starts a download
+   or the share sheet keeps the browser's activation and never waits on CSS. */
+@keyframes sheet-scrim {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes sheet-rise {
+  from { opacity: .7; transform: translate3d(0, 26px, 0); }
+  to { opacity: 1; transform: none; }
+}
+
+.sheet:not([hidden]) {
+  animation: sheet-scrim 180ms var(--ease-out) both;
+}
+
+.sheet:not([hidden]) .sheetCard {
+  animation: sheet-rise 260ms var(--ease-out) both;
 }
