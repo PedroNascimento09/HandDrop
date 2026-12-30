@@ -27,7 +27,7 @@ and print the address for the phone pages; `handdrop help` lists every command,
 `make check` builds the binaries, not the installer. On Windows:
 
 ```bash
-scripts/build-installer.sh 0.1.6
+scripts/build-installer.sh 0.1.7
 ```
 
 It needs Inno Setup 6 (`ISCC.exe` on `PATH`, or in

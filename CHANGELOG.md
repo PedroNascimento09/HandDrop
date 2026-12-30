@@ -3,6 +3,31 @@
 All notable changes to this project are documented here. This project follows
 semantic versioning.
 
+## [0.1.7] - 2026-12-30
+
+### Added
+
+- **Nearby PCs show up on their own.** Besides mDNS, every HandDrop PC now answers a small UDP beacon (`HANDDROP-BEACON-1?`, every 2 s on the HandDrop port), so the other PC is still found when Bonjour or the Windows mDNS service is missing or blocked. Discovery runs on the Home page too, and the window refreshes the list once a second: a PC that opens HandDrop appears within a moment, with no click or restart.
+- **Add PC by address.** On a network where automatic discovery is off, the PC page's **Add PC by address** reads an address from the clipboard (an IP, `host:port` or a URL), asks `/api/peer` who it is and lists the PC like a discovered one. A remembered address stays pickable even when discovery cannot see it, and is saved on this PC only (`beam.json`).
+- **Drop files on the PC page.** Drag files, folders or a ZIP file anywhere on the PC page: with one nearby PC the batch goes at once, with several the chooser keeps those files and sends them on **Send**, and with none the page says why. A drop on that page is meant for a PC, never for the phone.
+- **Send as ZIP per batch.** A **Send as ZIP** tick on the PC page's transfers card asks the receiving PC for one `handdrop-received-<time>.zip`; with the tick off the files land loose even if the receiver's own **One ZIP file** setting is on. A batch already sent as one `.zip` lands under its own name with the same bytes: never a ZIP inside a ZIP. Batches with no choice (CLI, older senders) keep following the receiver's setting.
+- **A Settings page with a category sidebar.** Settings is now a sidebar of categories with their own icons — Transfers, Security, This PC, Phones, App, Shortcuts — and one column of grouped cards under the big title of the category in view. A click on a sidebar category brings its card to the top; the column, the hairline rules inside each card, the rounded scrollbar and the pinned footer share one rhythm in the light and dark rooms. Phones now sits above App so linked phones are one scroll away, and the keyboard walks the single column in that order.
+- **Cleaner window controls.** The theme toggle's hover is now a perfect disc in both rooms (the sun used to repaint a square over it), the icons turn accent blue under the pointer, minimise sits centred with round stroke ends, maximise and restore are rounded outlines, and the close cross has real weight and sits exactly in the middle of the red disc. Every glyph is rasterised with antialiasing at the display scale instead of a 1 px GDI pen.
+
+### Fixed
+
+- **Beam accepts empty files and repeated finishes.** A zero-byte file no longer fails the batch that carries it (a note or a marker file). A `finish` whose reply was lost on a flaky link answers OK on retry instead of turning a saved batch into a failed send.
+- **A stale pairing heals itself.** When the other PC no longer knows the pair (HandDrop was reinstalled or `beam.json` was reset), the sender drops its old token and offers again without it, so one Accept restores the pair. A paired PC that moved to a new address keeps its pair.
+- **Second PC deliveries no longer overwrite each other.** A second job for the same drop (another PC, or a retry while one is in flight) gets its own key, and the remembered address follows a PC that changed its IP.
+- **Phone pages on touch screens.** Hover styles now apply only on devices with a fine pointer, so a tap no longer leaves a button stuck in its hover state; a press answers at once with `:active` feedback.
+- **No accidental text selection on the drop page.** Dragging a photo or pressing near a button no longer starts a text selection or a "copy text" gesture; real text fields keep selection so a PIN can still be pasted or corrected.
+- **The drop gallery shows the next photo at once.** The next image is preloaded while the current one is on screen (up to 24 MB of batch), and the arrows, thumbnails and jumps animate in the direction of travel.
+
+### Changed
+
+- **`docs/pc-to-pc.md`** now documents the beacon, **Add PC by address**, dropping files on the PC page and the per-batch ZIP choice.
+- **New strings** for the PC page are translated in all fifteen languages.
+
 ## [0.1.6] - 2026-12-24
 
 ### Added

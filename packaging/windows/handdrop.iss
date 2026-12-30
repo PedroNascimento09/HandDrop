@@ -2,7 +2,7 @@
 ; the Intel/AMD (x64) payload and the ARM64 payload. Setup picks the right one
 ; on the target PC, so there is a single download for every supported Windows.
 ;
-;   ISCC.exe /DAppVersion=0.1.6 /DPayloadX64=<x64 exe> /DPayloadArm64=<arm64 exe> handdrop.iss
+;   ISCC.exe /DAppVersion=0.1.7 /DPayloadX64=<x64 exe> /DPayloadArm64=<arm64 exe> handdrop.iss
 ;
 ; Inno creates the Start menu entry, the entry in Settings → Apps and the
 ; uninstaller (unins000.exe), which is what winget's "inno" installer type

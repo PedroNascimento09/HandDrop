@@ -26,6 +26,11 @@
   </developer>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.7" date="2026-12-30">
+      <description>
+        <p>Nearby PCs show up on their own with a UDP beacon and refresh every second, add a PC by address, drop files on the PC page, and choose one ZIP file per batch. A Settings page with a category sidebar, cleaner window controls and a perfect theme hover.</p>
+      </description>
+    </release>
     <release version="0.1.6" date="2026-12-24">
       <description>
         <p>One universal Windows installer for Intel/AMD and ARM64, in-app updates that download and restart into the new build, text and links from the window, history export and cleanup, per-phone folders, a redesigned Settings page with keyboard focus, and faster transfers.</p>

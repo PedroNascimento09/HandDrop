@@ -74,7 +74,7 @@ Everything below is the curl equivalent, with no extra install.
 
 ```bash
 ./handdrop discover -timeout 5s
-# HandDrop  http://192.168.1.99:8778  version 0.1.6
+# HandDrop  http://192.168.1.99:8778  version 0.1.7
 ```
 
 The address the window is talking to is `http://127.0.0.1:8778/` (local route). The

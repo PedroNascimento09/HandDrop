@@ -18,13 +18,13 @@ modules:
       - type: archive
         only-arches:
           - x86_64
-        url: https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.6/handdrop_0.1.6_linux_amd64.tar.gz
-        sha256: ebc391af7817fbf755581ee9c4bc2cba3feaea1d0f558f795b5872b7ba58011e
+        url: https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.7/handdrop_0.1.7_linux_amd64.tar.gz
+        sha256: 2c068200d7cc60e2808e4cebbc4ebae4e477907bf2061945eb4ebfe93a5a12d0
       - type: archive
         only-arches:
           - aarch64
-        url: https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.6/handdrop_0.1.6_linux_arm64.tar.gz
-        sha256: 96fc43d7b39e9ae4f034f05f3de74970310899386e914fec4d2cf22dba11a835
+        url: https://github.com/PedroNascimento09/HandDrop/releases/download/v0.1.7/handdrop_0.1.7_linux_arm64.tar.gz
+        sha256: 0ed361495fec3ef03e12c0ff481b3f1d163aa84b669929bb485b2dfb0a1a84cc
       - type: file
         path: org.handdrop.HandDrop.metainfo.xml
       - type: file

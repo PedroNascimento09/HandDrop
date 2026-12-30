@@ -3,7 +3,7 @@
 # Both the Intel/AMD (x64) and the ARM64 build are compiled first and packaged
 # into one Inno Setup file; Setup installs the build that matches the PC.
 #
-#   scripts/build-installer.sh 0.1.6
+#   scripts/build-installer.sh 0.1.7
 #
 # ISCC.exe is found on PATH or in the usual per-machine/per-user Inno Setup 6
 # folder; scripts/ci can install it with "choco install innosetup".
