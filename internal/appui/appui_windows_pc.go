@@ -8,7 +8,7 @@ import "fmt"
 // HandDrop PCs found on the network as whole-row buttons, offers the multi-PC
 // chooser, shows the state of PC transfers and keeps the Beam link one click
 // away for the case where the two PCs are not on the same Wi-Fi.
-func (w *Window) pcPane(hdc uintptr, box rect, state snapshot, busy string, send *drop) {
+func (w *Window) pcPane(hdc uintptr, box rect, state snapshot, busy string, send *drop, beamZip bool) {
 	total := box.right - box.left
 	width := total
 	if width > 1040 {
@@ -47,7 +47,7 @@ func (w *Window) pcPane(hdc uintptr, box rect, state snapshot, busy string, send
 	leftCard := rect{left, cardTop, left + colW, cardTop + cardH}
 	rightCard := rect{left + colW + gap, cardTop, right, cardTop + cardH}
 	w.pcNearbyCard(hdc, leftCard, state)
-	w.pcTransfersCard(hdc, rightCard, state)
+	w.pcTransfersCard(hdc, rightCard, state, beamZip)
 }
 
 // pcNearbyCard lists the HandDrop PCs on this Wi-Fi.
@@ -71,7 +71,18 @@ func (w *Window) pcNearbyCard(hdc uintptr, card rect, state snapshot) {
 	if len(peers) == 0 {
 		drawText(hdc, "No HandDrop PC nearby yet.", rect{innerL, listTop + 4, innerR, listTop + 56}, w.fonts.mid, ink,
 			dtWordBreak|dtNoPrefix)
-		drawText(hdc, "Another PC? Open HandDrop there on the same Wi-Fi.", rect{innerL, listTop + 62, innerR, listTop + 136},
+		// The list is never a one-time snapshot: the server keeps asking the
+		// network every second, so say that the search is still running.
+		searching := fitText(hdc, "Looking for PCs on this Wi-Fi…", w.fonts.smallBold, innerR-innerL)
+		drawText(hdc, searching, rect{innerL, listTop + 58, innerR, listTop + 80}, w.fonts.smallBold, accent,
+			dtSingleLine|dtVCenter|dtNoPrefix)
+		empty := "Another PC? Open HandDrop there on the same Wi-Fi."
+		if state.DiscoveryNote != "" {
+			// Say why the list is empty instead of promising a discovery that
+			// this network blocks.
+			empty = state.DiscoveryNote
+		}
+		drawText(hdc, empty, rect{innerL, listTop + 84, innerR, listTop + 158},
 			w.fonts.small, inkSoft, dtWordBreak|dtNoPrefix)
 	} else {
 		const rowH int32 = 42
@@ -97,16 +108,17 @@ func (w *Window) pcNearbyCard(hdc uintptr, card rect, state snapshot) {
 			// can be cleaned up without opening another screen.
 			nameLimit := row.right - row.left - 84
 			rowHit := row
-			if peer.Paired {
+			removable := peer.Paired || peer.Manual
+			if removable {
 				forgetWide := textWidth(hdc, "Forget", w.fonts.smallBold) + 8
 				nameLimit -= forgetWide
 				rowHit.right = row.right - forgetWide - 14
 			}
-			name := fitText(hdc, peerChipText(peer, peers), w.fonts.bodyBold, nameLimit)
+			name := fitText(hdc, peerRowText(peer, peers), w.fonts.bodyBold, nameLimit)
 			drawText(hdc, name, rect{row.left + 14, row.top, rowHit.right, row.bottom}, w.fonts.bodyBold, color,
 				dtSingleLine|dtVCenter|dtNoPrefix)
 			w.hit(id, rowHit)
-			if peer.Paired {
+			if removable {
 				forgetWide := textWidth(hdc, "Forget", w.fonts.smallBold) + 8
 				w.textButton(hdc, "beam:forget:"+peer.ID, rect{row.right - forgetWide - 8, row.top + 8, row.right - 8, row.bottom - 8}, "Forget")
 			} else {
@@ -125,11 +137,20 @@ func (w *Window) pcNearbyCard(hdc uintptr, card rect, state snapshot) {
 	label := "Different Wi-Fi? Beam link"
 	wide := textWidth(hdc, label, w.fonts.smallBold)
 	w.textButton(hdc, "beam:link:open", rect{innerL, footerTop + 10, innerL + wide, footerTop + 38}, label)
+	// The address entry is the fallback when mDNS cannot find the other PC.
+	// It shares the footer and clips cleanly in a long translation.
+	if room := innerR - (innerL + wide + 14); room > 48 {
+		addLabel := fitText(hdc, "Add PC by address", w.fonts.smallBold, room)
+		if addLabel != "" {
+			addWide := textWidth(hdc, addLabel, w.fonts.smallBold)
+			w.textButton(hdc, "beam:add", rect{innerR - addWide, footerTop + 10, innerR, footerTop + 38}, addLabel)
+		}
+	}
 }
 
 // pcTransfersCard shows what is going to other PCs right now, or the one
 // sentence that explains the flow before a PC is picked.
-func (w *Window) pcTransfersCard(hdc uintptr, card rect, state snapshot) {
+func (w *Window) pcTransfersCard(hdc uintptr, card rect, state snapshot, beamZip bool) {
 	raisedPanel(hdc, card, white, rule, 18)
 	const pad int32 = 20
 	innerL := card.left + pad
@@ -137,18 +158,41 @@ func (w *Window) pcTransfersCard(hdc uintptr, card rect, state snapshot) {
 	drawText(hdc, "SEND TO ANOTHER PC", rect{innerL, card.top + 18, innerR, card.top + 34}, w.fonts.monoBold, accent,
 		dtSingleLine|dtVCenter|dtNoPrefix)
 
+	// The delivery format sits at the foot of the card: loose originals with
+	// folders kept by default, or one ZIP file when the tick is on. It is a
+	// choice for this PC's sends and stays visible with or without jobs.
+	footerTop := card.bottom - 40
+	fill(hdc, rect{innerL, footerTop, innerR, footerTop + 1}, rule)
+	check := rect{innerL, footerTop + 12, innerL + 16, footerTop + 28}
+	zipLabel := fitText(hdc, "Send as ZIP", w.fonts.smallBold, innerR-(check.right+8))
+	zipWide := textWidth(hdc, zipLabel, w.fonts.smallBold)
+	zipHit := rect{innerL, footerTop + 5, check.right + 8 + zipWide, footerTop + 35}
+	if w.hover == "beam:zip" {
+		fill(hdc, zipHit, accentWash)
+	}
+	if beamZip {
+		panel(hdc, check, accent, accent, 4)
+		drawTick(hdc, rect{check.left + 4, check.top + 4, check.right - 4, check.bottom - 4}, paper,
+			max32(1, devicePixels(2, gdiZoom)))
+	} else {
+		stroke(hdc, check, ruleStrong, max32(1, devicePixels(1, gdiZoom)), 0, 4)
+	}
+	drawText(hdc, zipLabel, rect{check.right + 8, footerTop + 8, innerR, footerTop + 32}, w.fonts.smallBold, ink,
+		dtSingleLine|dtVCenter|dtNoPrefix)
+	w.hit("beam:zip", zipHit)
+
 	jobs := state.Beam.Outbound
 	if len(jobs) == 0 {
 		y := card.top + 48
 		drawText(hdc, "Pick a PC, then the files.", rect{innerL, y, innerR, y + 48}, w.fonts.mid, ink,
 			dtWordBreak|dtNoPrefix)
-		drawText(hdc, "HandDrop opens the file chooser and sends straight over Wi-Fi. The other PC accepts once.",
-			rect{innerL, y + 54, innerR, y + 144}, w.fonts.body, inkSoft, dtWordBreak|dtNoPrefix)
+		body := "HandDrop opens the file chooser and sends straight over Wi-Fi. The other PC accepts once. Or drop files and folders on a PC."
+		drawText(hdc, body, rect{innerL, y + 54, innerR, footerTop - 10}, w.fonts.body, inkSoft, dtWordBreak|dtNoPrefix)
 		return
 	}
 
 	const rowH int32 = 52
-	maxRows := int((card.bottom - 16 - (card.top + 44)) / rowH)
+	maxRows := int((footerTop - 8 - (card.top + 44)) / rowH)
 	if maxRows < 1 {
 		maxRows = 1
 	}
@@ -191,6 +235,11 @@ func beamJobStatus(job outboundBeam) (string, uintptr) {
 	case "refused":
 		return "Refused.", bad
 	case "failed":
+		// Say why it failed when the server knows: a firewall, a missing
+		// Accept or an out-of-date PC need different actions from the person.
+		if job.Error != "" {
+			return job.Error, bad
+		}
 		return "Could not send.", bad
 	case "sending":
 		return "Sending…", accent

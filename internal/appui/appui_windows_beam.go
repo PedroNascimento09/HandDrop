@@ -8,6 +8,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/PedroNascimento09/handdrop/internal/native"
 )
 
 // PC to PC in the window: nearby PCs, the multi-PC chooser, the send action,
@@ -20,6 +22,7 @@ type peerInfo struct {
 	URL     string `json:"url"`
 	Paired  bool   `json:"paired"`
 	Link    bool   `json:"link"`
+	Manual  bool   `json:"manual"`
 	Offline bool   `json:"offline"`
 }
 
@@ -104,6 +107,39 @@ func (w *Window) forgetBeamPeer(peerID string) {
 	}
 	w.fetch()
 	w.repaint()
+}
+
+// addBeamPeer reads the other PC's address from the clipboard and asks the
+// server to probe it and list the PC. It is the way in when automatic
+// discovery is off on this network.
+func (w *Window) addBeamPeer() {
+	w.mu.Lock()
+	busy := w.busy != ""
+	w.mu.Unlock()
+	if busy {
+		return
+	}
+	address, err := native.ClipboardText()
+	address = strings.TrimSpace(address)
+	if err != nil || address == "" {
+		w.setError("No PC address on the clipboard.")
+		w.repaint()
+		return
+	}
+	w.setBusy("Working…")
+	go func() {
+		_, err := w.postTimeout("/api/peers/add", map[string]string{"address": address}, 12*time.Second)
+		w.mu.Lock()
+		w.busy = ""
+		w.mu.Unlock()
+		if err != nil {
+			w.setError(err.Error())
+		} else {
+			w.setNotice("PC added. Pick it on the list.")
+		}
+		w.fetch()
+		w.repaint()
+	}()
 }
 
 func (w *Window) pendingBeamOffer() *beamOffer {
@@ -237,6 +273,17 @@ func fitText(hdc uintptr, text string, font syscall.Handle, maxWidth int32) stri
 		return "…"
 	}
 	return ""
+}
+
+// peerRowText is the label under a nearby PC. A PC that came from the saved
+// list (offline or added by address) also shows its address, so the person
+// knows which route the send will take.
+func peerRowText(peer peerInfo, peers []peerInfo) string {
+	label := peerChipText(peer, peers)
+	if (peer.Manual || peer.Offline) && peer.IP != "" && !strings.Contains(label, peer.IP) {
+		label += " · " + peer.IP
+	}
+	return label
 }
 
 // peerChipText adds the network address only when two PCs share a name, so
@@ -514,6 +561,8 @@ func (w *Window) openBeamPicker() {
 	w.beamPicker = true
 	w.beamPick = make(map[string]bool)
 	w.beamPickPage = 0
+	// A manual open starts fresh: files from an earlier drag are not reused.
+	w.beamDrop = nil
 	w.mu.Unlock()
 	w.repaint()
 }
@@ -523,6 +572,16 @@ func (w *Window) closeBeamPicker() {
 	w.beamPicker = false
 	w.beamPick = nil
 	w.beamPickPage = 0
+	w.beamDrop = nil
+	w.mu.Unlock()
+	w.repaint()
+}
+
+// toggleBeamZip flips the delivery format for PC batches: one ZIP file, or
+// loose originals with folders kept.
+func (w *Window) toggleBeamZip() {
+	w.mu.Lock()
+	w.beamZip = !w.beamZip
 	w.mu.Unlock()
 	w.repaint()
 }
@@ -616,12 +675,20 @@ func (w *Window) confirmBeamPick() {
 		w.repaint()
 		return
 	}
+	// Files dropped on the PC page and waiting for the chooser travel with
+	// the chosen PCs; with no waiting files the chooser opens the file picker.
+	items := w.beamDrop
+	w.beamDrop = nil
 	if dropID == "" {
 		w.beamTargets = chosen
 	}
 	w.mu.Unlock()
 	if dropID != "" {
 		w.sendBeamToPeers(dropID, chosen)
+		return
+	}
+	if len(items) > 0 {
+		go w.deliver(items)
 		return
 	}
 	w.chooseFiles()
@@ -680,7 +747,11 @@ func (w *Window) sendBeamToPeers(dropID string, peers []peerInfo) {
 	if len(peers) == 0 {
 		return
 	}
-	body := map[string]any{"dropId": dropID}
+	w.mu.Lock()
+	beamZip := w.beamZip
+	w.notice = ""
+	w.mu.Unlock()
+	body := map[string]any{"dropId": dropID, "zip": beamZip}
 	message := "Sending to " + peers[0].Name + "…"
 	if len(peers) == 1 {
 		body["peerId"] = peers[0].ID
@@ -692,9 +763,6 @@ func (w *Window) sendBeamToPeers(dropID string, peers []peerInfo) {
 		body["peerIds"] = ids
 		message = fmt.Sprintf("Sending to %d PCs…", len(peers))
 	}
-	w.mu.Lock()
-	w.notice = ""
-	w.mu.Unlock()
 	go func() {
 		_, err := w.post("/api/beam", body)
 		if err != nil {

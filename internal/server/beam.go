@@ -14,12 +14,15 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/PedroNascimento09/handdrop/internal/beam"
@@ -44,6 +47,18 @@ type outboundBeam struct {
 	Sent     int64  `json:"sent"`
 	Total    int64  `json:"total"`
 	Error    string `json:"error,omitempty"`
+}
+
+// beamOfferReply is the receiving PC's answer to a new offer.
+type beamOfferReply struct {
+	OK       bool   `json:"ok"`
+	Error    string `json:"error"`
+	ID       string `json:"id"`
+	Accepted bool   `json:"accepted"`
+	E2E      string `json:"e2e"`
+	Eph      string `json:"eph"`
+	Nonce    string `json:"nonce"`
+	AuthAck  string `json:"authAck"`
 }
 
 // SetBeamStore replaces the in-memory beam store with the persisted one.
@@ -72,7 +87,9 @@ func (s *Server) SetPeers(peers []discovery.Service) {
 	s.peersMu.Unlock()
 }
 
-// WatchPeers keeps the nearby PC list fresh in the background.
+// WatchPeers keeps the nearby PC list fresh in the background. It asks once
+// a second and never overlaps two lookups, so a PC that opens HandDrop shows
+// up within a moment instead of waiting for the next slow mDNS round.
 func (s *Server) WatchPeers(ctx context.Context) {
 	s.peersMu.RLock()
 	finder := s.peerFinder
@@ -80,6 +97,7 @@ func (s *Server) WatchPeers(ctx context.Context) {
 	if finder == nil {
 		return
 	}
+	var running atomic.Bool
 	refresh := func() {
 		found, err := finder()
 		if err != nil {
@@ -89,15 +107,24 @@ func (s *Server) WatchPeers(ctx context.Context) {
 		s.peers = found
 		s.peersMu.Unlock()
 	}
-	refresh()
-	ticker := time.NewTicker(3 * time.Second)
+	schedule := func() {
+		if !running.CompareAndSwap(false, true) {
+			return
+		}
+		go func() {
+			defer running.Store(false)
+			refresh()
+		}()
+	}
+	schedule()
+	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			refresh()
+			schedule()
 		}
 	}
 }
@@ -143,6 +170,7 @@ func (s *Server) peersPayload() []map[string]any {
 		base    string
 		paired  bool
 		link    bool
+		manual  bool
 		offline bool
 	}
 	listed := make([]listedPeer, 0, len(peers))
@@ -178,6 +206,21 @@ func (s *Server) peersPayload() []map[string]any {
 			offline: true,
 		})
 	}
+	// PCs added by address stay pickable even when discovery is off or cannot
+	// see them, which is the way in on networks where mDNS is blocked.
+	for _, m := range s.beam.ManualPeers() {
+		if m.PeerID == "" || m.URL == "" || seen[m.PeerID] {
+			continue
+		}
+		seen[m.PeerID] = true
+		base := strings.TrimRight(m.URL, "/")
+		listed = append(listed, listedPeer{
+			service: discovery.Service{ID: m.PeerID, Name: m.Name, URL: base, Beam: true},
+			base:    base,
+			paired:  s.beam.Knows(m.PeerID),
+			manual:  true,
+		})
+	}
 	sort.SliceStable(listed, func(i, j int) bool {
 		if listed[i].paired != listed[j].paired {
 			return listed[i].paired
@@ -199,6 +242,9 @@ func (s *Server) peersPayload() []map[string]any {
 		}
 		if item.link {
 			entry["link"] = true
+		}
+		if item.manual {
+			entry["manual"] = true
 		}
 		if item.offline {
 			entry["offline"] = true
@@ -227,6 +273,12 @@ func (s *Server) findPeer(id string) (discovery.Service, bool) {
 		base := strings.TrimRight(known.URL, "/")
 		return discovery.Service{ID: known.PeerID, Name: known.Name, URL: base, Beam: true}, true
 	}
+	for _, m := range s.beam.ManualPeers() {
+		if m.PeerID == id && m.URL != "" {
+			base := strings.TrimRight(m.URL, "/")
+			return discovery.Service{ID: m.PeerID, Name: m.Name, URL: base, Beam: true}, true
+		}
+	}
 	return discovery.Service{}, false
 }
 
@@ -252,6 +304,113 @@ func (s *Server) handlePeers(w http.ResponseWriter, r *http.Request) {
 		"ok":    true,
 		"self":  s.beam.ID(),
 		"peers": s.peersPayload(),
+	})
+}
+
+// peerAddressCandidates turns what a person copied (an IP, host, host:port or
+// full URL) into the base URLs worth probing. A missing port means the same
+// HandDrop port this PC uses, which is what most pairs share.
+func (s *Server) peerAddressCandidates(raw string) ([]string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || strings.ContainsAny(raw, " \t\r\n<>\"'\\") {
+		return nil, errors.New("paste the other PC's address, like 192.168.1.20:8778")
+	}
+	scheme, rest := "", raw
+	if strings.Contains(raw, "://") {
+		parsed, err := url.Parse(raw)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" ||
+			(parsed.Path != "" && parsed.Path != "/") || parsed.RawQuery != "" || parsed.User != nil {
+			return nil, errors.New("that is not a PC address")
+		}
+		scheme, rest = parsed.Scheme, parsed.Host
+	}
+	if strings.ContainsAny(rest, "/?#@\\ \t\r\n") {
+		return nil, errors.New("that is not a PC address")
+	}
+	host, port := rest, ""
+	if ip := net.ParseIP(rest); ip != nil {
+		host = rest
+	} else if h, p, err := net.SplitHostPort(rest); err == nil {
+		host, port = h, p
+	} else if strings.Count(rest, ":") > 0 {
+		return nil, errors.New("that is not a PC address")
+	}
+	host = strings.TrimSpace(host)
+	if host == "" {
+		return nil, errors.New("that is not a PC address")
+	}
+	if port == "" {
+		s.cfgMu.RLock()
+		port = strconv.Itoa(s.cfg.Port)
+		s.cfgMu.RUnlock()
+	}
+	if number, err := strconv.Atoi(port); err != nil || number < 1 || number > 65535 {
+		return nil, errors.New("that is not a PC port")
+	}
+	address := net.JoinHostPort(host, port)
+	if scheme != "" {
+		return []string{scheme + "://" + address}, nil
+	}
+	return []string{"http://" + address, "https://" + address}, nil
+}
+
+// probePeerBase asks one candidate address who it is. Only a HandDrop PC
+// answers /api/peer with app=HandDrop, so a random web server is refused.
+func probePeerBase(candidates []string) (string, string, string, error) {
+	client := localhttp.Client(4 * time.Second)
+	for _, base := range candidates {
+		response, err := client.Get(base + "/api/peer")
+		if err != nil {
+			continue
+		}
+		var body struct {
+			App  string `json:"app"`
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		}
+		_ = json.NewDecoder(io.LimitReader(response.Body, 16<<10)).Decode(&body)
+		response.Body.Close()
+		if response.StatusCode != http.StatusOK || body.App != "HandDrop" || strings.TrimSpace(body.ID) == "" {
+			continue
+		}
+		return base, strings.TrimSpace(body.ID), strings.TrimSpace(body.Name), nil
+	}
+	return "", "", "", errors.New("no HandDrop PC answered at that address. Check the address and that HandDrop is open on that PC")
+}
+
+// handlePeersAdd adds a PC by the address the person copied. The PC is probed
+// first, so a typo or a different app never becomes a dead row in the list.
+func (s *Server) handlePeersAdd(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Address string `json:"address"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid body"})
+		return
+	}
+	candidates, err := s.peerAddressCandidates(body.Address)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	base, id, name, err := probePeerBase(candidates)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	if id == s.beam.ID() {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "that is this PC. Add the other PC's address."})
+		return
+	}
+	if name == "" {
+		name = "HandDrop PC"
+	}
+	if err := s.beam.AddManual(id, name, base); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not save that PC"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "id": id, "name": name, "url": base, "peers": s.peersPayload(),
 	})
 }
 
@@ -321,6 +480,10 @@ func (s *Server) handleBeamSend(w http.ResponseWriter, r *http.Request) {
 		DropID  string   `json:"dropId"`
 		PeerID  string   `json:"peerId"`
 		PeerIDs []string `json:"peerIds"`
+		// Zip is the sender's delivery choice for this batch: true for one
+		// ZIP file, false for loose originals and folders, nil to leave the
+		// decision to the receiving PC's own setting.
+		Zip *bool `json:"zip"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid body"})
@@ -386,9 +549,16 @@ func (s *Server) handleBeamSend(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "already sending to " + peer.Name})
 			return
 		}
+		// The first job for a drop keeps the drop id as its key. A second job
+		// for the same drop (another PC, or a retry while one is still in
+		// flight) gets a per-PC key, so one send never overwrites another.
 		key := drop.ID
-		if len(peers) > 1 {
-			key = drop.ID + ":" + peer.ID
+		for _, existing := range s.outbound {
+			if existing.DropID == drop.ID && existing.PeerID != peer.ID &&
+				(existing.State == "offering" || existing.State == "waiting" || existing.State == "sending") {
+				key = drop.ID + ":" + peer.ID
+				break
+			}
 		}
 		s.outbound[key] = &outboundBeam{
 			ID: key, DropID: drop.ID, PeerID: peer.ID, PeerName: peer.Name,
@@ -400,7 +570,7 @@ func (s *Server) handleBeamSend(w http.ResponseWriter, r *http.Request) {
 	s.beamMu.Unlock()
 
 	for index, peer := range launch {
-		go s.deliver(drop, peer, jobs[index].ID)
+		go s.deliver(drop, peer, jobs[index].ID, body.Zip)
 	}
 	payload := map[string]any{"ok": true, "id": drop.ID, "peer": peers[0].Name, "jobs": jobs}
 	if len(peers) > 1 {
@@ -435,7 +605,7 @@ func (s *Server) markDropDoneIfFinished(dropID string) {
 	}
 }
 
-func (s *Server) deliver(drop drops.Drop, peer discovery.Service, key string) {
+func (s *Server) deliver(drop drops.Drop, peer discovery.Service, key string, zip *bool) {
 	files := make([]beam.File, 0, len(drop.Files))
 	for _, file := range drop.Files {
 		files = append(files, beam.File{Name: file.Name, Size: file.Size, Type: file.Type, Rel: file.Rel})
@@ -453,38 +623,49 @@ func (s *Server) deliver(drop drops.Drop, peer discovery.Service, key string) {
 		})
 		return
 	}
-	offerBody := map[string]any{
-		"fromId":   s.beam.ID(),
-		"fromName": s.session.Name(),
-		"files":    files,
-		// The sender requires the encrypted protocol. A receiver that does not
-		// confirm it is never sent plaintext.
-		"e2e":   beamE2EVersion,
-		"eph":   senderEph,
-		"nonce": senderNonce,
-	}
+	offerTranscript := beamOfferTranscript(s.beam.ID(), peer.ID, senderEph, senderNonce, beamFilesDigest(files))
 	// A paired sender proves it knows the pairing key; the raw token never
-	// leaves this PC.
+	// leaves this PC. The token belongs to the pair, not to one address: a
+	// paired PC that got a new DHCP lease is still the same pair.
 	var pairKey []byte
-	if known, ok := s.beam.Known(peer.ID); ok && known.URL == base {
+	var pairToken string
+	if known, ok := s.beam.Known(peer.ID); ok && known.Token != "" {
 		if derived := beamPairKeyFromToken(known.Token); len(derived) > 0 {
-			pairKey = derived
-			offerTranscript := beamOfferTranscript(s.beam.ID(), peer.ID, senderEph, senderNonce, beamFilesDigest(files))
-			offerBody["auth"] = beamMAC(pairKey, "offer", offerTranscript)
+			pairKey, pairToken = derived, known.Token
 		}
 	}
-
-	var created struct {
-		OK       bool   `json:"ok"`
-		Error    string `json:"error"`
-		ID       string `json:"id"`
-		Accepted bool   `json:"accepted"`
-		E2E      string `json:"e2e"`
-		Eph      string `json:"eph"`
-		Nonce    string `json:"nonce"`
-		AuthAck  string `json:"authAck"`
+	sendOffer := func(key []byte) (int, beamOfferReply, error) {
+		body := map[string]any{
+			"fromId":   s.beam.ID(),
+			"fromName": s.session.Name(),
+			"files":    files,
+			// The sender requires the encrypted protocol. A receiver that does
+			// not confirm it is never sent plaintext.
+			"e2e":   beamE2EVersion,
+			"eph":   senderEph,
+			"nonce": senderNonce,
+		}
+		if len(key) > 0 {
+			body["auth"] = beamMAC(key, "offer", offerTranscript)
+		}
+		if zip != nil {
+			body["zip"] = *zip
+		}
+		var reply beamOfferReply
+		code, err := beamJSONStatus(base+"/api/beam/offer", body, &reply)
+		return code, reply, err
 	}
-	if err := beamJSON(base+"/api/beam/offer", offerBody, &created); err != nil || !created.OK {
+	code, created, err := sendOffer(pairKey)
+	if len(pairKey) > 0 && err == nil && !created.OK && code == http.StatusUnauthorized {
+		// The other PC no longer knows this pair (HandDrop was reinstalled,
+		// its beam.json was reset, or the pair was forgotten there). Drop the
+		// stale token and offer again without auth, so that PC shows one
+		// Accept and the pair heals itself instead of failing every send.
+		s.beam.Forget(peer.ID)
+		pairKey, pairToken = nil, ""
+		code, created, err = sendOffer(nil)
+	}
+	if err != nil || !created.OK {
 		reason := "the other PC did not answer"
 		if created.Error != "" {
 			reason = created.Error
@@ -494,6 +675,15 @@ func (s *Server) deliver(drop drops.Drop, peer discovery.Service, key string) {
 		}
 		s.setOutbound(key, func(job *outboundBeam) { job.State = "failed"; job.Error = reason })
 		return
+	}
+	// Keep the remembered address current, so a paired PC that moved to a new
+	// address is still known if discovery loses it again.
+	if len(pairKey) > 0 && pairToken != "" {
+		if known, ok := s.beam.Known(peer.ID); !ok || known.URL != base || known.Name != peer.Name {
+			if err := s.beam.Remember(peer.ID, peer.Name, base, pairToken); err != nil {
+				log.Printf("beam pairing save: %v", err)
+			}
+		}
 	}
 	// No silent downgrade: an older receiver that cannot confirm the
 	// encrypted protocol never gets the file, not even in clear text.
@@ -590,40 +780,50 @@ func (s *Server) deliver(drop drops.Drop, peer discovery.Service, key string) {
 
 // beamJSON posts (or gets) a small JSON exchange with a nearby HandDrop.
 func beamJSON(target string, body any, out any) error {
+	_, err := beamJSONStatus(target, body, out)
+	return err
+}
+
+// beamJSONStatus is beamJSON with the HTTP status, so the caller can tell a
+// stale pairing (401) from a network failure.
+func beamJSONStatus(target string, body any, out any) (int, error) {
 	client := localhttp.Client(8 * time.Second)
 	var reader io.Reader
 	method := http.MethodGet
 	if body != nil {
 		raw, err := json.Marshal(body)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		reader = strings.NewReader(string(raw))
 		method = http.MethodPost
 	}
 	req, err := http.NewRequest(method, target, reader)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	if err != nil {
-		return err
+		return resp.StatusCode, err
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
-		return err
+		if resp.StatusCode >= 400 {
+			return resp.StatusCode, nil
+		}
+		return resp.StatusCode, err
 	}
 	if resp.StatusCode >= 400 && !strings.Contains(string(raw), `"error"`) {
-		return fmt.Errorf("status %d", resp.StatusCode)
+		return resp.StatusCode, fmt.Errorf("status %d", resp.StatusCode)
 	}
-	return nil
+	return resp.StatusCode, nil
 }
 
 // uploadBeam sends the drop's originals one file per request. Each file can
@@ -778,6 +978,7 @@ func (s *Server) handleBeamOffer(w http.ResponseWriter, r *http.Request) {
 		Eph      string      `json:"eph"`
 		Nonce    string      `json:"nonce"`
 		Auth     string      `json:"auth"`
+		Zip      *bool       `json:"zip"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid offer"})
@@ -852,6 +1053,9 @@ func (s *Server) handleBeamOffer(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not create the offer"})
 		return
+	}
+	if body.Zip != nil {
+		s.beam.SetZipChoice(offer.ID, body.Zip)
 	}
 	sessionTranscript := beamSessionTranscript(offer.ID, body.FromID, s.beam.ID(), strings.TrimSpace(body.Eph), receiverEph, strings.TrimSpace(body.Nonce), receiverNonce)
 	sessionKey, keyErr := beamSessionKey(receiverPriv, strings.TrimSpace(body.Eph), sessionTranscript)

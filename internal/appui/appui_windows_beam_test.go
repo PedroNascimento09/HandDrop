@@ -4,6 +4,8 @@ package appui
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -537,6 +539,48 @@ func TestBeamLinkDialogTalksBothSides(t *testing.T) {
 	}
 }
 
+// The PC page offers the address fallback for networks where discovery is
+// off, names the address of a PC added that way, and shows the reason a send
+// failed instead of a generic line.
+func TestPCPageExplainsDiscoveryOffAndSendFailures(t *testing.T) {
+	w := beamProofWindow(panePC, false)
+	w.state.DiscoveryNote = "Automatic discovery is off on this network. Use the QR code or the typed address — everything else works."
+	w.state.Beam.Peers = []peerInfo{{
+		ID: "pc-manual", Name: "Studio", IP: "192.168.1.90", URL: "http://192.168.1.90:8778", Manual: true,
+	}}
+	w.state.Beam.Outbound = []outboundBeam{{
+		ID: "job1", DropID: "drop1", PeerID: "pc-office", PeerName: "Office Desktop",
+		State: "failed", Error: "no answer on the other PC",
+	}}
+	frame := proofFrame(t, w, 1000, 680, 1)
+	ids := frameHotspotIDs(frame)
+	if !ids["beam:add"] {
+		t.Fatalf("the PC page has no Add PC by address action: %v", ids)
+	}
+	if !ids["beam:forget:pc-manual"] {
+		t.Fatalf("a PC added by address has no Forget action: %v", ids)
+	}
+	text := frameText(frame)
+	for _, want := range []string{"Add PC by address", "no answer on the other PC", "192.168.1.90"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("the PC page never drew %q", want)
+		}
+	}
+
+	empty := proofWindow(panePC, false)
+	empty.state.DiscoveryNote = "Automatic discovery is off on this network. Use the QR code or the typed address — everything else works."
+	if !strings.Contains(frameText(proofFrame(t, empty, 1000, 680, 1)), "Automatic discovery is off") {
+		t.Fatal("an empty PC page hides why discovery found nothing")
+	}
+
+	if status, _ := beamJobStatus(outboundBeam{State: "failed"}); status != "Could not send." {
+		t.Fatalf("failed without a reason = %q", status)
+	}
+	if status, _ := beamJobStatus(outboundBeam{State: "failed", Error: "no answer on the other PC"}); status != "no answer on the other PC" {
+		t.Fatalf("failed with a reason = %q", status)
+	}
+}
+
 // Dropping files on a nearby PC chip picks that PC for the new batch without
 // a second click; a drop anywhere else leaves the target empty.
 func TestDropOnPeerChipPicksThatPC(t *testing.T) {
@@ -551,5 +595,62 @@ func TestDropOnPeerChipPicksThatPC(t *testing.T) {
 	}
 	if got := w.beamPeerAt(8, 8); got != "" {
 		t.Fatalf("drop on empty space picked %q, want no PC", got)
+	}
+}
+
+// The empty PC page says the search keeps running, and the transfers card
+// carries the "Send as ZIP" tick for the next batch.
+func TestPCPageKeepsSearchingAndOffersZipChoice(t *testing.T) {
+	empty := proofFrame(t, proofWindow(panePC, false), 1000, 680, 1)
+	if !strings.Contains(frameText(empty), "Looking for PCs on this Wi-Fi…") {
+		t.Fatal("the empty PC page does not say it keeps looking for PCs")
+	}
+
+	w := beamProofWindow(panePC, false)
+	frame := proofFrame(t, w, 1000, 680, 1)
+	if !frameHotspotIDs(frame)["beam:zip"] {
+		t.Fatalf("the PC page has no Send as ZIP action: %v", frameHotspotIDs(frame))
+	}
+	if !strings.Contains(frameText(frame), "Send as ZIP") {
+		t.Fatal("the transfers card never drew Send as ZIP")
+	}
+	if w.beamZip {
+		t.Fatal("Send as ZIP must default to loose files")
+	}
+	w.run("beam:zip")
+	if !w.beamZip {
+		t.Fatal("the Send as ZIP tick did not flip the delivery format")
+	}
+	if !frameHotspotIDs(proofFrame(t, w, 1000, 680, 1))["beam:zip"] {
+		t.Fatal("the Send as ZIP action vanished when ticked")
+	}
+}
+
+// A drop on the PC page never falls through to the phone page: with no PC
+// nearby it says so, and with several PCs it keeps the files for the chooser.
+func TestDropOnPCPageAimsAtPCs(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "a.txt")
+	if err := os.WriteFile(file, []byte("hi"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	empty := proofWindow(panePC, false)
+	empty.acceptFilesFor([]string{file}, "")
+	if empty.notice != "No HandDrop PC nearby yet." || !empty.noticeBad {
+		t.Fatalf("a drop with no PC nearby = %q (bad %v)", empty.notice, empty.noticeBad)
+	}
+	if empty.send != nil || empty.beamPicker {
+		t.Fatal("a drop with no PC nearby started a phone upload or a chooser")
+	}
+
+	several := beamProofWindow(panePC, false)
+	several.acceptFilesFor([]string{file}, "")
+	if !several.beamPicker || len(several.beamDrop) != 1 || several.beamDrop[0].Path != file {
+		t.Fatalf("a drop with several PCs = picker %v, files %+v", several.beamPicker, several.beamDrop)
+	}
+	several.closeBeamPicker()
+	if several.beamPicker || len(several.beamDrop) != 0 {
+		t.Fatal("closing the chooser kept the dropped files for a later batch")
 	}
 }

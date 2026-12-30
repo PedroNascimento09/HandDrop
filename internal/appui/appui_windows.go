@@ -251,6 +251,8 @@ type Window struct {
 	// PC-to-PC send choice: chosen PCs waiting for files, the multi-PC picker
 	// and the incoming offer card.
 	beamTargets  []peerInfo
+	beamZip      bool
+	beamDrop     []dropItem
 	beamBusy     string
 	lastOffer    string
 	beamPicker   bool
@@ -316,6 +318,10 @@ type Window struct {
 	// only pane that can scroll as a whole; every other pane fits its box.
 	settingsScroll int
 	settingsMax    int
+	// settingsNav maps each Settings category to the scroll offset that puts
+	// its card at the top of the viewport. The last paint measures it, so a
+	// click on the sidebar lands on the same place a resize would.
+	settingsNav map[string]int
 	// settingsFocus is the id of the Settings control the keyboard is on, or
 	// empty when the pointer owns the page. It is only ever one of the
 	// controls the last paint recorded and drew.

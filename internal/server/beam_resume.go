@@ -97,8 +97,8 @@ func (s *Server) handleBeamFilePart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	expected := offer.Files[index].Size
-	if expected <= 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "empty file"})
+	if expected < 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid file size"})
 		return
 	}
 	// Plaintext bytes are never accepted: a peer that does not speak the
@@ -119,13 +119,40 @@ func (s *Server) handleBeamFilePart(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "encryption unavailable"})
 		return
 	}
-	s.beam.SetState(id, beam.StateUploading)
 
 	offset, _ := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 64)
 	if offset < 0 {
 		offset = 0
 	}
 	part := s.beamPartPath(id, index)
+	if expected == 0 {
+		// An empty file is a real file: keep its zero-byte part so finish can
+		// place it like any other. A batch with a note or a marker file used
+		// to fail on this one entry.
+		if offset != 0 {
+			writeJSON(w, http.StatusConflict, map[string]any{
+				"ok": false, "error": "offset mismatch", "received": 0, "retryable": true,
+			})
+			return
+		}
+		if err := os.MkdirAll(filepath.Dir(part), 0o700); err != nil {
+			writeUploadFailure(w, err, true)
+			return
+		}
+		empty, err := os.OpenFile(part, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+		if err != nil {
+			writeUploadFailure(w, err, true)
+			return
+		}
+		if err := empty.Close(); err != nil {
+			writeUploadFailure(w, err, true)
+			return
+		}
+		s.beam.SetState(id, beam.StateUploading)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "received": 0, "complete": true})
+		return
+	}
+	s.beam.SetState(id, beam.StateUploading)
 	if err := os.MkdirAll(filepath.Dir(part), 0o700); err != nil {
 		writeUploadFailure(w, err, true)
 		return
@@ -218,6 +245,12 @@ func (s *Server) handleBeamProgress(w http.ResponseWriter, r *http.Request) {
 // preference, records history, and removes the staging folder.
 func (s *Server) handleBeamFinish(w http.ResponseWriter, r *http.Request) {
 	id := path.Base(r.PathValue("id"))
+	// A finish that already worked answers OK again, so a lost reply on a
+	// flaky link does not turn a saved batch into a failed send on retry.
+	if current, ok := s.beam.Get(id); ok && current.State == beam.StateDone {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "state": beam.StateDone})
+		return
+	}
 	s.tempMu.RLock()
 	defer s.tempMu.RUnlock()
 	offer, ok := s.beam.Authorize(id, r.Header.Get("X-Beam-Token"))
@@ -231,7 +264,7 @@ func (s *Server) handleBeamFinish(w http.ResponseWriter, r *http.Request) {
 	for index, meta := range offer.Files {
 		part := s.beamPartPath(id, index)
 		info, err := os.Stat(part)
-		if err != nil || !info.Mode().IsRegular() || meta.Size <= 0 || info.Size() != meta.Size {
+		if err != nil || !info.Mode().IsRegular() || meta.Size < 0 || info.Size() != meta.Size {
 			writeJSON(w, http.StatusConflict, map[string]any{
 				"ok": false, "error": "file incomplete", "index": index, "retryable": true,
 			})
@@ -248,7 +281,13 @@ func (s *Server) handleBeamFinish(w http.ResponseWriter, r *http.Request) {
 	}
 
 	folder := s.receiveFolder()
-	placed, cleanup, duplicates, placeErr := s.placeReceived(files, folder, s.receiveZip.Load(), nil)
+	// The sender's choice for this batch wins; with no choice, the receiving
+	// PC's own ZIP setting decides, as it always did.
+	asZip := s.receiveZip.Load()
+	if choice, ok := s.beam.ZipChoice(id); ok && choice != nil {
+		asZip = *choice
+	}
+	placed, cleanup, duplicates, placeErr := s.placeReceived(files, folder, asZip, nil)
 	if placeErr != nil {
 		log.Printf("beam save: %s", logLine.Replace(placeErr.Error()))
 		_ = os.RemoveAll(stage)
@@ -310,11 +349,19 @@ func sendBeamPart(client *http.Client, base, offerID, token string, key []byte, 
 	target := base + "/api/beam/offer/" + url.PathEscape(offerID) + "/file/" + strconv.Itoa(index) +
 		"?offset=" + strconv.FormatInt(offset, 10)
 	reader := newBeamEncryptReader(aead, io.LimitReader(source, remaining), offerID, index, uint64(offset/beamChunkSize), progress)
-	req, err := http.NewRequest(http.MethodPost, target, reader)
+	var body io.Reader = reader
+	if remaining == 0 {
+		// An empty file has no frames; a plain POST with no body asks the
+		// receiver to keep its zero-byte part.
+		body = http.NoBody
+	}
+	req, err := http.NewRequest(http.MethodPost, target, body)
 	if err != nil {
 		return offset, false, err
 	}
-	req.ContentLength = beamEncryptedSize(remaining)
+	if remaining > 0 {
+		req.ContentLength = beamEncryptedSize(remaining)
+	}
 	req.Header.Set("Content-Type", "application/octet-stream")
 	req.Header.Set("X-Beam-Token", token)
 	req.Header.Set("X-Beam-E2E", beamE2EVersion)
@@ -381,16 +428,37 @@ func beamReceived(client *http.Client, base, offerID, token string, index int) (
 	return reply.Received[index], true
 }
 
+// finishBeam asks the receiver to place the batch. A dropped connection or a
+// 5xx answer is retried a few times; the receiver answers OK for a finish that
+// already worked, so the retry can never place the batch twice.
 func finishBeam(client *http.Client, base, offerID, token string) error {
+	var lastErr error
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			time.Sleep(time.Duration(attempt) * 600 * time.Millisecond)
+		}
+		err, retry := finishBeamOnce(client, base, offerID, token)
+		if err == nil {
+			return nil
+		}
+		lastErr = err
+		if !retry {
+			return err
+		}
+	}
+	return lastErr
+}
+
+func finishBeamOnce(client *http.Client, base, offerID, token string) (error, bool) {
 	target := base + "/api/beam/offer/" + url.PathEscape(offerID) + "/finish"
 	req, err := http.NewRequest(http.MethodPost, target, nil)
 	if err != nil {
-		return err
+		return err, false
 	}
 	req.Header.Set("X-Beam-Token", token)
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		return err, true
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
@@ -401,9 +469,9 @@ func finishBeam(client *http.Client, base, offerID, token string) error {
 	_ = json.Unmarshal(raw, &reply)
 	if resp.StatusCode != http.StatusOK || !reply.OK {
 		if reply.Error != "" {
-			return fmt.Errorf("receiver answered %d: %s", resp.StatusCode, reply.Error)
+			return fmt.Errorf("receiver answered %d: %s", resp.StatusCode, reply.Error), resp.StatusCode >= 500
 		}
-		return fmt.Errorf("receiver answered %d", resp.StatusCode)
+		return fmt.Errorf("receiver answered %d", resp.StatusCode), resp.StatusCode >= 500
 	}
-	return nil
+	return nil, false
 }

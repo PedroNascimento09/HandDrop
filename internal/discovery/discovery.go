@@ -250,7 +250,8 @@ func isDigit(value byte) bool {
 
 // resolveNames fills in the display name of private HandDrop services by
 // asking their /api/peer endpoint. Older builds already advertise their name,
-// so they are left untouched; a failed lookup keeps the opaque instance name.
+// so they are left untouched; a failed lookup keeps the opaque instance name
+// and is tried again on the next refresh.
 func resolveNames(services []Service) {
 	client := localhttp.Client(800 * time.Millisecond)
 	var wg sync.WaitGroup
@@ -285,9 +286,34 @@ func resolveNames(services []Service) {
 				return
 			}
 			services[index].Name = name
+			services[index].Generic = false
 		}(index, base)
 	}
 	wg.Wait()
+}
+
+// Merge combines nearby-PC lists and keeps one entry per stable id. Entries
+// from the LAN beacon are Generic: their display name is resolved through
+// /api/peer here, just like private mDNS announcements. Entries already named
+// by mDNS win over the beacon copy.
+func Merge(lists ...[]Service) []Service {
+	out := make([]Service, 0, 8)
+	seen := make(map[string]bool)
+	for _, list := range lists {
+		for _, service := range list {
+			key := service.ID
+			if key == "" {
+				key = service.Name + "|" + service.IP + "|" + strconv.Itoa(service.Port)
+			}
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			out = append(out, service)
+		}
+	}
+	resolveNames(out)
+	return out
 }
 
 func serviceBase(service Service) string {

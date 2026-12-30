@@ -64,8 +64,12 @@ type Offer struct {
 	// secret authorises the byte upload once the offer is accepted. pairGrant
 	// is the encrypted pairing token handed back to the sender on first
 	// accept; it can only be opened with the offer's session key.
-	secret     string
-	pairGrant  string
+	secret    string
+	pairGrant string
+	// zipChoice is the sender's delivery choice: true asks for one ZIP file,
+	// false asks for loose originals with folders kept. nil leaves the choice
+	// to the receiver's own ZIP setting.
+	zipChoice  *bool
 	sessionKey []byte
 }
 
@@ -87,10 +91,19 @@ type Known struct {
 	Token  string `json:"token"`
 }
 
+// Manual is a PC the person added by address, for networks where automatic
+// discovery is off. It is kept on this PC and never leaves it.
+type Manual struct {
+	PeerID string `json:"peerId"`
+	Name   string `json:"name"`
+	URL    string `json:"url"`
+}
+
 type stored struct {
 	ID      string   `json:"id"`
 	Devices []Device `json:"devices"`
 	Known   []Known  `json:"known"`
+	Manual  []Manual `json:"manual,omitempty"`
 }
 
 // Store keeps incoming offers in memory and pairings on disk.
@@ -102,6 +115,7 @@ type Store struct {
 	offers  map[string]*Offer
 	devices map[string]Device
 	known   map[string]Known
+	manual  map[string]Manual
 }
 
 // Open loads pairings saved at path. An empty path keeps them in memory only.
@@ -115,6 +129,7 @@ func Open(path string, ttl time.Duration) (*Store, error) {
 		offers:  make(map[string]*Offer),
 		devices: make(map[string]Device),
 		known:   make(map[string]Known),
+		manual:  make(map[string]Manual),
 	}
 	if path != "" {
 		if raw, err := os.ReadFile(path); err == nil {
@@ -130,6 +145,11 @@ func Open(path string, ttl time.Duration) (*Store, error) {
 				for _, k := range file.Known {
 					if k.PeerID != "" && k.Token != "" {
 						store.known[k.PeerID] = k
+					}
+				}
+				for _, m := range file.Manual {
+					if m.PeerID != "" && m.URL != "" {
+						store.manual[m.PeerID] = m
 					}
 				}
 			}
@@ -268,6 +288,39 @@ func (s *Store) SetPairGrant(id, grant string) bool {
 	}
 	offer.pairGrant = grant
 	return true
+}
+
+// SetZipChoice records the sender's delivery format for this offer. A nil
+// choice keeps the receiver's own setting.
+func (s *Store) SetZipChoice(id string, zip *bool) bool {
+	if zip == nil {
+		return true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	offer, ok := s.offers[id]
+	if !ok {
+		return false
+	}
+	value := *zip
+	offer.zipChoice = &value
+	return true
+}
+
+// ZipChoice reports the sender's delivery choice for an offer, or nil when
+// the receiver's own ZIP preference decides.
+func (s *Store) ZipChoice(id string) (*bool, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	offer, ok := s.offers[id]
+	if !ok {
+		return nil, false
+	}
+	if offer.zipChoice == nil {
+		return nil, true
+	}
+	value := *offer.zipChoice
+	return &value, true
 }
 
 // SetE2E records the derived session key and replaces the random upload
@@ -425,9 +478,34 @@ func (s *Store) KnownPeers() []Known {
 	return out
 }
 
+// AddManual remembers a PC added by address, so it stays pickable when mDNS
+// cannot see it.
+func (s *Store) AddManual(peerID, name, url string) error {
+	peerID = strings.TrimSpace(peerID)
+	url = strings.TrimRight(strings.TrimSpace(url), "/")
+	if peerID == "" || url == "" {
+		return errors.New("missing PC details")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.manual[peerID] = Manual{PeerID: peerID, Name: cleanLabel(name), URL: url}
+	return s.saveLocked()
+}
+
+// ManualPeers lists the PCs added by address.
+func (s *Store) ManualPeers() []Manual {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]Manual, 0, len(s.manual))
+	for _, m := range s.manual {
+		out = append(out, m)
+	}
+	return out
+}
+
 // Forget removes a pairing on both sides kept by this store: the receiver
-// remembered by the sender and the sender paired by the receiver. The next
-// send to that PC asks for Accept again.
+// remembered by the sender and the sender paired by the receiver. A PC added
+// by address is forgotten too. The next send to that PC asks for Accept again.
 func (s *Store) Forget(peerID string) bool {
 	peerID = strings.TrimSpace(peerID)
 	if peerID == "" {
@@ -442,6 +520,10 @@ func (s *Store) Forget(peerID string) bool {
 	}
 	if _, ok := s.devices[peerID]; ok {
 		delete(s.devices, peerID)
+		removed = true
+	}
+	if _, ok := s.manual[peerID]; ok {
+		delete(s.manual, peerID)
 		removed = true
 	}
 	if removed {
@@ -516,6 +598,9 @@ func (s *Store) saveLocked() error {
 	for _, k := range s.known {
 		file.Known = append(file.Known, k)
 	}
+	for _, m := range s.manual {
+		file.Manual = append(file.Manual, m)
+	}
 	raw, err := json.MarshalIndent(file, "", "  ")
 	if err != nil {
 		return err
@@ -552,6 +637,11 @@ func cloneOffer(offer *Offer) Offer {
 	cloned.pairGrant = ""
 	cloned.secret = ""
 	cloned.sessionKey = nil
+	cloned.zipChoice = nil
+	if offer.zipChoice != nil {
+		value := *offer.zipChoice
+		cloned.zipChoice = &value
+	}
 	return cloned
 }
 

@@ -69,7 +69,9 @@ func (s *Server) placeReceived(files []session.File, folder string, asZip bool, 
 		return nil, cleanup, skipped, nil
 	}
 
-	if asZip {
+	// A batch that is already one .zip file lands as that file: wrapping it in
+	// a second archive would hide the name the sender chose.
+	if asZip && !(len(files) == 1 && strings.EqualFold(filepath.Ext(files[0].Name), ".zip")) {
 		if placed, ok := zipReceived(files, abs); ok {
 			for _, file := range files {
 				cleanup = append(cleanup, file.Path)

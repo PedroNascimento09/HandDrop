@@ -125,8 +125,42 @@ func (w *Window) acceptFilesFor(paths []string, peerID string) {
 			}
 		}
 		w.mu.Unlock()
+		go w.deliver(items)
+		return
 	}
-	go w.deliver(items)
+	// A drop anywhere on the PC page is meant for a PC, never for the phone:
+	// one PC takes it at once, several PCs open the chooser with these files,
+	// and none leaves the page saying why. Folders, ZIP files and loose files
+	// all take this road.
+	w.mu.Lock()
+	onPCPage := w.pane == panePC
+	var targets []peerInfo
+	if onPCPage {
+		targets = append(targets, w.state.Beam.Peers...)
+	}
+	if onPCPage && len(targets) > 1 {
+		w.beamDrop = items
+		w.beamPicker = true
+		w.beamPick = make(map[string]bool)
+		w.beamPickPage = 0
+	}
+	if onPCPage && len(targets) == 1 {
+		w.beamTargets = targets
+	}
+	w.mu.Unlock()
+	if !onPCPage {
+		go w.deliver(items)
+		return
+	}
+	switch len(targets) {
+	case 0:
+		w.setError("No HandDrop PC nearby yet.")
+		w.repaint()
+	case 1:
+		go w.deliver(items)
+	default:
+		w.repaint()
+	}
 }
 
 // AcceptFiles hands a drop from another surface of the app, such as the tray

@@ -437,6 +437,7 @@ func (w *Window) compose(dc uintptr, pixels []byte, width, height int32, zoom fl
 	beamPicker := w.beamPicker
 	beamLink := w.beamLink
 	beamPickPage := w.beamPickPage
+	beamZip := w.beamZip
 	homeFocus := w.homeFocus
 	tutorialOpen := w.tutorialOpen
 	tutorialKind := w.tutorialKind
@@ -508,7 +509,7 @@ func (w *Window) compose(dc uintptr, pixels []byte, width, height int32, zoom fl
 		case paneReceive:
 			w.receivePane(dc, box, state, pause, request, receiveQR, busy, showReceiveTutorial)
 		case panePC:
-			w.pcPane(dc, box, state, busy, send)
+			w.pcPane(dc, box, state, busy, send, beamZip)
 		case paneDirect:
 			w.directPane(dc, box, state, busy, hotspotQR, receiveQR, sendQR)
 		case paneSettings:

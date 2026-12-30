@@ -440,6 +440,18 @@ func (w *Window) run(id string) {
 			_, _ = w.post("/api/settings", map[string]any{"last_pane": pane})
 		}
 		w.repaint()
+	case strings.HasPrefix(id, "settings-nav:"):
+		key := strings.TrimPrefix(id, "settings-nav:")
+		w.mu.Lock()
+		offset, ok := w.settingsNav[key]
+		if ok {
+			w.settingsScroll = offset
+			w.settingsFocus = ""
+		}
+		w.mu.Unlock()
+		if ok {
+			w.repaint()
+		}
 	case id == "settings:phones-more":
 		w.phonesOpen = true
 		w.repaint()
@@ -477,6 +489,10 @@ func (w *Window) run(id string) {
 		w.sendNote()
 	case id == "beam:choose":
 		w.openBeamPicker()
+	case id == "beam:zip":
+		w.toggleBeamZip()
+	case id == "beam:add":
+		w.addBeamPeer()
 	case id == "beam:link:open":
 		w.openBeamLink()
 	case id == "beam:link:close":
@@ -1774,9 +1790,12 @@ func (w *Window) chooseFiles() {
 		w.mu.Unlock()
 		return
 	}
-	items := make([]dropItem, 0, len(paths))
-	for _, path := range paths {
-		items = append(items, dropItem{Path: path})
+	items := expandItems(paths)
+	if len(items) == 0 {
+		w.mu.Lock()
+		w.beamTargets = nil
+		w.mu.Unlock()
+		return
 	}
 	w.deliver(items)
 }

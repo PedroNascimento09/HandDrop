@@ -7,13 +7,22 @@ possible: drop the files, click the other PC. Done.
 ## The idea
 
 1. **Both PCs run HandDrop on the same Wi-Fi.** Each one announces itself
-   with mDNS (already on by default) and browses for other HandDrop PCs.
+   with mDNS (already on by default) and with a small UDP beacon, and browses
+   for other HandDrop PCs in the background. The list is live: the window asks
+   once a second and a new PC appears within a moment, with no click or
+   restart. If one PC is already on the Send page of the phone it is still
+   found, because discovery runs on the Home page of every window.
 2. **Open Home → To another PC on PC A.** The nearby PCs appear as rows on
-   the PC page.
+   the PC page; while the list is empty the page says "Looking for PCs on this
+   Wi-Fi…". If automatic discovery is off on that network, copy the other
+   PC's address and press **Add PC by address**: HandDrop checks it and lists
+   the PC like a discovered one.
 3. **Click a nearby PC, or pick several PCs with "Choose…".** HandDrop opens
-   the file picker and sends the batch. PC B receives it, verifies nothing
-   changed, and saves it into its own receive folder. No QR, no PIN, no
-   browser on PC B.
+   the file picker and sends the batch. **Or drag files, folders or a ZIP
+   file anywhere on the PC page**: with one PC the batch goes at once, with
+   several the chooser keeps those files and sends them on **Send**. PC B
+   receives the batch, verifies nothing changed, and saves it into its own
+   receive folder. No QR, no PIN, no browser on PC B.
 
 The first time PC A sends to PC B, PC B asks once:
 
@@ -75,11 +84,20 @@ None of the paths zip the files during the transfer:
   as the offer. The receiver streams it to a staging file and never loads the
   whole batch in memory, and a cut connection can continue from the bytes
   already on disk.
-- **ZIP is a save choice, not a transport choice.** The receiver's existing
-  setting **Settings → One ZIP file** (`receive_zip`) decides how the batch
-  lands in its folder. Off: loose originals in the receive folder. On: one
-  `handdrop-received-<time>.zip` built on PC B with stored entries, so the
-  bytes inside are unchanged. The sender never chooses.
+- **ZIP is a save choice, not a transport choice.** By default the batch
+  lands as loose originals in the receive folder, with folders rebuilt as
+  folders. The receiving PC's **Settings → One ZIP file** (`receive_zip`)
+  still decides for batches that arrive without a choice (CLI, older
+  senders, tests): on builds one `handdrop-received-<time>.zip` with stored
+  entries, so the bytes inside are unchanged.
+- **The sender can ask for one ZIP per batch.** The tick **Send as ZIP** on
+  the PC page's transfers card sends `zip:true` with that batch; the receiver
+  wraps it in one `handdrop-received-<time>.zip` even if its own setting is
+  off. With the tick off (the default) the receiver gets `zip:false` and the
+  files land loose even if its setting is on; folders keep their tree.
+- **A ZIP file stays that ZIP file.** When the batch is already one `.zip`
+  and the receiver would wrap it, the file lands under its own name with
+  the same bytes: never a ZIP inside a ZIP.
 
 ## Behind the scenes
 
@@ -95,15 +113,27 @@ Packages and routes:
   TXT field; HandDrop clients resolve the chosen PC name through
   `GET /api/peer` (public, returns `app`, `id`, `name`). Older builds without
   these fields are ignored.
-- `internal/server/beam.go` adds the local and LAN routes.
+- `internal/discovery/beacon.go` adds a UDP beacon next to mDNS: every
+  PC broadcasts `HANDDROP-BEACON-1?` every 2 s to the limited broadcast and
+  to each interface's subnet broadcast, on UDP port equal to the HandDrop
+  port. Any PC answers with `{app:"HandDrop", id, port, https}` from its
+  real address; the answer is kept for 12 s and the name is resolved through
+  `/api/peer`, so the name never travels in the broadcast. This door does
+  not need Bonjour or the Windows mDNS service, so the other PC is still
+  found when UDP 5353 is blocked. `discovery.Merge` joins the mDNS list and
+  the beacon list with one entry per stable id.
+- `internal/server/beam.go` adds the local and LAN routes; `WatchPeers` asks
+  the finder once a second without overlapping lookups, so the window sees a
+  new PC within a moment.
 
 Local (loopback only, like every PC action):
 
 | Route | What it does |
 | --- | --- |
 | `GET /api/peers` | Nearby HandDrop PCs with `name`, `ip`, `url` and `paired` flag, paired first, one entry per stable id |
+| `POST /api/peers/add` | `{address}` (IP, `host:port` or URL) is probed on `/api/peer`; a HandDrop PC that answers is listed and remembered by address |
 | `GET /view` | Loopback received-video viewer page (scrubber, carousel, original Download) |
-| `POST /api/beam` | `{dropId, peerId}` or `{dropId, peerIds:[...]}` starts one independent delivery per PC in the background |
+| `POST /api/beam` | `{dropId, peerId}` or `{dropId, peerIds:[...]}`, plus optional `zip` (`true` one ZIP, `false` loose originals, absent leaves it to the receiver's setting), starts one independent delivery per PC in the background |
 | `POST /api/beam/link/join` | Join the Wi-Fi named in `{invite}`, register with the host and list it on the PC page |
 | `POST /api/beam/link/leave` | Disconnect and remove the WLAN profile HandDrop created |
 | `GET /api/beam` | Incoming offers and outgoing progress (also in `/api/state` as `beam`) |
@@ -115,11 +145,11 @@ LAN:
 | Route | What it does |
 | --- | --- |
 | `POST /api/beam/join` | Beam link registration: `{invite, id, name, port}` from a PC on the private Wi-Fi. The host checks the invite against its live hotspot and adds the PC to its peer list. |
-| `POST /api/beam/offer` | Offer metadata plus `fromId`, sender name and optional pairing token. A valid token is auto-accepted; otherwise the offer waits as `pending`. |
+| `POST /api/beam/offer` | Offer metadata plus `fromId`, sender name, optional `zip` delivery choice and optional pairing proof. A valid proof is auto-accepted; otherwise the offer waits as `pending`. A stale proof is refused with `401`, and the sender then drops its token and offers again without one, so the pair heals with a single Accept. |
 | `GET /api/beam/offer/{id}` | Sender polls while PC B waits for the Accept click. Returns the upload secret once accepted. |
 | `POST /api/beam/offer/{id}/file/{index}?offset=N` | Streams the bytes of one file from byte N, header `X-Beam-Token`. The receiver checks the secret, appends to `<temp>/beam/<offer>/parts/` and answers how many bytes it holds. |
 | `GET /api/beam/offer/{id}/progress` | How many bytes of each file the receiver already has, so a retry continues from the exact byte. |
-| `POST /api/beam/offer/{id}/finish` | Every file is whole: the receiver applies its folder and ZIP preference, records history and clears the staging folder. |
+| `POST /api/beam/offer/{id}/finish` | Every file is whole: the receiver applies the sender's `zip` choice for this batch, else its own ZIP setting, places a single `.zip` as that same file, records history and clears the staging folder. |
 | `POST /api/beam/offer/{id}/files` | Closed: the old unencrypted multipart door is refused with `426`; current builds use `file/{index}`. |
 
 Placing uses the same `placeReceived` as a phone batch: the receiver's folder,
@@ -218,20 +248,30 @@ transfer. Pausing the receiver refuses new offers (`503 paused`).
 ## In the window
 
 The top bar has only **Home** and **Settings**. **Home → To another PC**
-opens the same-Wi-Fi PC page; dropping files over a nearby PC row there
-addresses the batch to that PC at once: it uploads and leaves with no second
-click. A drop anywhere else opens the usual QR card.
+opens the same-Wi-Fi PC page. A drop there is always meant for a PC, never
+for the phone: over a nearby PC row it addresses that PC at once; anywhere
+else on the page, one nearby PC takes the batch at once and several PCs open
+the chooser with those files kept for **Send**. With no PC nearby the page
+says "No HandDrop PC nearby yet." and keeps the batch out of the phone page.
+Files, folders and `.zip` files all take this road. A drop on any other page
+opens the usual QR card.
 
 - **To another PC page:** eyebrow "PC TO PC · SAME WI-FI", title "Send to
   another PC" and lead "Choose the PC, then the files." The left card
   "NEARBY PCs" lists one whole-row button per nearby HandDrop PC
   (`beam:peer:<id>`), with **Choose…** (`beam:choose`) when several are
-  present and **Different Wi-Fi? Beam link** (`beam:link:open`) at the foot.
-  With no nearby PC it says "No HandDrop PC nearby yet." and "Another PC? Open
-  HandDrop there on the same Wi-Fi." Clicking a row with no live batch opens
-  the file picker and sends straight to that PC. The right card "SEND TO
-  ANOTHER PC" explains the flow or lists the outbound jobs (sending percent,
-  waiting for Accept, sent, refused, failed) newest first.
+  present, **Different Wi-Fi? Beam link** (`beam:link:open`) and **Add PC by
+  address** (`beam:add`, reads the address from the clipboard) at the foot.
+  A PC added by address or paired while offline shows its address on the row.
+  With no nearby PC it says "No HandDrop PC nearby yet.", "Looking for PCs
+  on this Wi-Fi…" while the search keeps running, and either the discovery
+  note (when automatic discovery is off) or "Another PC? Open HandDrop there
+  on the same Wi-Fi." Clicking a row with no live batch opens the file
+  picker and sends straight to that PC. The right card "SEND TO ANOTHER PC"
+  explains the flow or lists the outbound jobs (sending percent, waiting for
+  Accept, sent, refused, failed) newest first; at its foot the tick **Send as
+  ZIP** (`beam:zip`, off by default) switches the next PC batches between
+  loose files with folders and one ZIP archive.
 - **Phone Send page:** reserved for the phone. It says "Files for your
   phone" and draws its QR once a batch exists; it has no PC rows, Beam link
   or Direct link controls. Other Wi-Fi paths live on their own Home cards.
@@ -254,6 +294,12 @@ click. A drop anywhere else opens the usual QR card.
   Wi-Fi, registers, closes the card and announces "Joined the link. Pick the
   PC below." on the PC page. The chooser with no nearby PCs offers the same
   Beam link action.
+- **Paired PCs stay paired.** The pairing token belongs to the pair, not to an
+  address: a paired PC that moves to a new DHCP lease is still accepted with
+  no click and its new address is remembered. If the other PC no longer knows
+  the pair (a reinstall, a reset `beam.json` or Forget), the sender drops its
+  stale token and offers again, so that PC asks for one Accept instead of
+  every send failing.
 - **Several PCs at once:** **Choose…** opens a modal card "PC TO PC · NEARBY
   PCS — Send to which PC?". Every row shows the PC name, its network address
   and a **Linked** pill when it is already paired. Ticking a row toggles it

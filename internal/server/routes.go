@@ -50,6 +50,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 
 	// PC to PC: the sender's local actions and the receivers' LAN door.
 	s.local("GET /api/peers", s.handlePeers)
+	s.local("POST /api/peers/add", s.handlePeersAdd)
 	s.local("POST /api/beam", s.handleBeamSend)
 	s.local("GET /api/beam", s.handleBeamState)
 	s.local("POST /api/beam/forget", s.handleBeamForget)

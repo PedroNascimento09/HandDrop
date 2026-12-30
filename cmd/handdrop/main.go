@@ -244,9 +244,6 @@ func runServe(args []string) {
 	} else {
 		handler.SetBeamStore(beamStore)
 	}
-	handler.SetPeerFinder(func() ([]discovery.Service, error) {
-		return discovery.Find(2500*time.Millisecond, "")
-	})
 	defer handler.Close()
 
 	srv := &http.Server{
@@ -277,6 +274,42 @@ func runServe(args []string) {
 		}
 	}()
 
+	// Nearby PCs come from two doors: mDNS renewed in the background and a
+	// small UDP beacon that does not depend on Bonjour or the Windows mDNS
+	// service. The window asks once a second, so the list refreshes by itself.
+	var lanBeacon *discovery.Beacon
+	if beacon, err := discovery.StartBeacon(actualPort, handler.BeamID(), tlsCfg != nil); err == nil {
+		lanBeacon = beacon
+		defer lanBeacon.Close()
+	} else {
+		log.Printf("lan discovery: %v", err)
+	}
+	var mdnsMu sync.Mutex
+	var mdnsPeers []discovery.Service
+	go func() {
+		for {
+			found, err := discovery.Find(1200*time.Millisecond, "")
+			if err == nil {
+				mdnsMu.Lock()
+				mdnsPeers = found
+				mdnsMu.Unlock()
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(800 * time.Millisecond):
+			}
+		}
+	}()
+	handler.SetPeerFinder(func() ([]discovery.Service, error) {
+		mdnsMu.Lock()
+		found := append([]discovery.Service(nil), mdnsPeers...)
+		mdnsMu.Unlock()
+		if lanBeacon != nil {
+			found = discovery.Merge(found, lanBeacon.Services())
+		}
+		return found, nil
+	})
 	go handler.WatchPeers(ctx)
 	go watchFolders(ctx, cfg, actualPort)
 
